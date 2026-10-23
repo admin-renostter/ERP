@@ -273,6 +273,35 @@ app.use((req, res, next) => {
 //     porque o frontend faz fetch relativo para /api/... e o navegador
 //     precisa carregar o HTML/JS/CSS sem exigir Authorization.
 app.use('/crm', express.static(process.env.FRONTEND_DIR || path.join(__dirname, 'public')));
+
+// ═══════════════════════════════════════════════════════════════
+// ROTAS PÚBLICAS — Servidas ANTES do authMiddleware
+// Sem autenticação JWT necessária
+// ═══════════════════════════════════════════════════════════════
+
+// GET / → Página de login
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'client', 'index.html'))
+        .catch(() => res.status(404).json({ success: false, error: 'Página não encontrada' }));
+});
+
+// GET /login → Página de login
+app.get('/login', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'client', 'login.html'))
+        .catch(() => res.status(404).json({ success: false, error: 'Página de login não encontrada' }));
+});
+
+// GET /change-password → Página de troca de senha
+app.get('/change-password', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'client', 'change-password.html'))
+        .catch(() => res.status(404).json({ success: false, error: 'Página não encontrada' }));
+});
+
+// Servir arquivos estáticos públicos
+app.use('/css', express.static(path.join(__dirname, '..', 'css')));
+app.use('/js', express.static(path.join(__dirname, '..', 'js')));
+app.use('/assets', express.static(path.join(__dirname, '..', 'assets')));
+
 // 3. Auth Middleware (Sprint 0 — JWT real, substitui leitura de headers)
 //    Modos: AUTH_MODE=dual (transição), jwt (padrão prod), legacy (dev only)
 //    Rotas públicas (/health, /api/auth/login, /api/auth/refresh) passam direto.
