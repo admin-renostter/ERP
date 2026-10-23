@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bem-vindo ao Renostter ERP</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 40px 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px 20px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+            font-weight: 700;
+        }
+
+        .header p {
+            font-size: 16px;
+            opacity: 0.95;
+            font-weight: 400;
+        }
+
+        .content {
+            padding: 40px;
+        }
+
+        .greeting {
+            font-size: 18px;
+            color: #333;
+            margin-bottom: 20px;
+            line-height: 1.6;
+        }
+
+        .info-box {
+            background: #f8f9fa;
+            border-left: 4px solid #667eea;
+            padding: 20px;
+            margin: 25px 0;
+            border-radius: 6px;
+        }
+
+        .info-box strong {
+            display: block;
+            color: #667eea;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .temp-password {
+            font-size: 24px;
+            font-weight: 700;
+            font-family: 'Courier New', monospace;
+            color: #764ba2;
+            letter-spacing: 2px;
+            text-align: center;
+            padding: 15px;
+            background: #f0f4ff;
+            border-radius: 6px;
+            margin: 15px 0;
+        }
+
+        .requirements-section {
+            margin: 30px 0;
+        }
+
+        .requirements-section h3 {
+            color: #333;
+            font-size: 16px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+        }
+
+        .requirements-section h3::before {
+            content: '🔒';
+            margin-right: 8px;
+            font-size: 18px;
+        }
+
+        .requirements {
+            list-style: none;
+        }
+
+        .requirements li {
+            padding: 10px 0;
+            padding-left: 30px;
+            position: relative;
+            color: #555;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .requirements li::before {
+            content: '✓';
+            position: absolute;
+            left: 0;
+            color: #667eea;
+            font-weight: bold;
+            font-size: 16px;
+        }
+
+        .button-container {
+            text-align: center;
+            margin: 35px 0;
+        }
+
+        .button {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 14px 40px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 16px;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+
+        .warning-box {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 6px;
+            font-size: 14px;
+            color: #856404;
+            line-height: 1.5;
+        }
+
+        .footer {
+            background: #f8f9fa;
+            padding: 30px 40px;
+            text-align: center;
+            border-top: 1px solid #e9ecef;
+            color: #666;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .footer p {
+            margin-bottom: 10px;
+        }
+
+        .security-tips {
+            background: #e8f4f8;
+            border-left: 4px solid #17a2b8;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #004085;
+            line-height: 1.6;
+        }
+
+        .security-tips strong {
+            display: block;
+            color: #17a2b8;
+            margin-bottom: 8px;
+        }
+
+        .divider {
+            height: 1px;
+            background: #e9ecef;
+            margin: 30px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <h1>Bem-vindo!</h1>
+            <p>Renostter ERP - Sistema Integrado</p>
+        </div>
+
+        <!-- Content -->
+        <div class="content">
+            <p class="greeting">Olá <strong>{{USER_NAME}}</strong>,</p>
+
+            <p style="color: #555; line-height: 1.6; margin-bottom: 20px;">
+                Sua conta no Renostter ERP foi criada com sucesso! Para acessar o sistema, você precisa definir uma nova senha segura.
+            </p>
+
+            <!-- Temporary Password -->
+            <div class="info-box">
+                <strong>Senha Temporária para Primeiro Acesso:</strong>
+                <div class="temp-password">12345678</div>
+            </div>
+
+            <p style="color: #666; font-size: 14px; margin: 20px 0;">
+                Ao fazer login, você será <strong>obrigado a alterar essa senha</strong> por uma senha mais segura de sua escolha.
+            </p>
+
+            <!-- Security Requirements -->
+            <div class="requirements-section">
+                <h3>Requisitos de Senha Segura</h3>
+                <ul class="requirements">
+                    <li>Mínimo de 8 caracteres</li>
+                    <li>Incluir pelo menos 1 letra MAIÚSCULA (A-Z)</li>
+                    <li>Incluir pelo menos 1 letra minúscula (a-z)</li>
+                    <li>Incluir pelo menos 1 número (0-9)</li>
+                    <li>Incluir pelo menos 1 símbolo especial (!@#$%^&*)</li>
+                </ul>
+            </div>
+
+            <!-- Action Button -->
+            <div class="button-container">
+                <a href="{{ERP_URL}}/login" class="button">Acessar o Sistema</a>
+            </div>
+
+            <!-- Important Info -->
+            <div class="warning-box">
+                <strong>⚠️ Importante:</strong> Este link expira em 15 minutos por questões de segurança. Se precisar fazer login novamente, entre em contato com o administrador.
+            </div>
+
+            <!-- Security Tips -->
+            <div class="security-tips">
+                <strong>💡 Dicas de Segurança:</strong>
+                <ul style="margin-top: 8px; padding-left: 20px;">
+                    <li>Não compartilhe sua senha com ninguém</li>
+                    <li>Use uma senha única, não reutilize de outros sistemas</li>
+                    <li>Mude sua senha regularmente (a cada 3 meses)</li>
+                    <li>Nunca salve sua senha em navegadores públicos</li>
+                </ul>
+            </div>
+
+            <div class="divider"></div>
+
+            <p style="color: #666; font-size: 13px; line-height: 1.6;">
+                Se você não criou essa conta ou recebeu este email por engano, entre em contato com o administrador do sistema imediatamente.
+            </p>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer">
+            <p><strong>Renostter ERP</strong> - Seu Sistema Integrado de Gestão</p>
+            <p>Este é um email automático. Não responda este mensagem.</p>
+            <p style="margin-top: 15px; font-size: 11px;">
+                {{DATE_TIME}} | IP: {{IP_ADDRESS}}
+            </p>
+        </div>
+    </div>
+</body>
+</html>
