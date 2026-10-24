@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Renostter ERP - Redirect</title>
+</head>
+<body>
+    <script>
+        // Redirecionar para login se não houver token
+        const token = localStorage.getItem('token');
+        const tempToken = localStorage.getItem('tempToken');
+        
+        if (token) {
+            // Se tem token, ir para dashboard
+            window.location.href = '/dashboard.html';
+        } else if (tempToken) {
+            // Se tem token temporário (primeiro acesso), ir para change-password
+            window.location.href = '/change-password';
+        } else {
+            // Caso contrário, ir para login
+            window.location.href = '/login';
+        }
+    </script>
+    <p>Redirecionando...</p>
+</body>
+</html>
