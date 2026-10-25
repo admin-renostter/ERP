@@ -24,7 +24,7 @@
   if (typeof db === 'undefined') return;
 
   var API = '/api/crm';
-  var SYNCED = { clients: 1, tickets: 1, comments: 1 };
+  var SYNCED = { clients: 1, tickets: 1, comments: 1, users: 1 };
 
   // ─────────────── valores: tela <-> banco ───────────────
   var STATUS_UI_DB = {
@@ -146,6 +146,16 @@
   }
 
   // ─────────────── HTTP (sincrono) ───────────────
+  // Usuarios: a tela admin/users.html grava no banco (POST/PATCH /api/crm/equipe).
+  // Senha NUNCA vai daqui: o servidor cria com a senha inicial e exige a troca.
+  function toUsuario(u) {
+    return { id: u.id, name: u.name, email: u.email, role: u.role === 'tecnico' ? 'tech' : u.role, clientId: u.clientId || null, ativo: !u.deactivated };
+  }
+  function fromUsuario(u) {
+    return { id: u.id, name: u.name, email: u.email, role: u.role === 'tech' ? 'tecnico' : u.role, clientId: u.clientId,
+      deactivated: u.ativo === false, createdAt: u.createdAt || null, pendingFirstAccess: !!u.pendingFirstAccess };
+  }
+
   function token() {
     try { var s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); return s && s.accessToken; } catch (e) { return null; }
   }
@@ -170,7 +180,8 @@
   // ─────────────── carga inicial ───────────────
   var status = { carregado: false, erro: null };
   function carregar() {
-    var eq = req('GET', '/equipe');
+    var telaUsuarios = /\/users\.html$/.test(window.location.pathname);
+    var eq = req('GET', telaUsuarios ? '/equipe?todos=1' : '/equipe');
     var cl = req('GET', '/clientes');
     var ch = req('GET', '/chamados');
     var cm = req('GET', '/comentarios');
@@ -184,9 +195,7 @@
     }
     equipe = {};
     (eq.data || []).forEach(function (u) { equipe[u.id] = u; });
-    db.set('users', (eq.data || []).map(function (u) {
-      return { id: u.id, name: u.name, email: u.email, role: u.role === 'tech' ? 'tecnico' : u.role, clientId: u.clientId };
-    }));
+    db.set('users', (eq.data || []).map(fromUsuario));
     db.set('clients', (cl.data || []).filter(function (r) { return r.status !== 'excluido'; }).map(fromCliente));
     db.set('tickets', (ch.data || []).map(fromChamado));
     db.set('comments', (cm.data || []).map(fromComentario));
@@ -195,9 +204,9 @@
 
   // ─────────────── gravacao ───────────────
   var orig = { insert: db.insert, update: db.update, delete: db.delete };
-  var ROTA = { clients: '/clientes', tickets: '/chamados' };
-  var CONV = { clients: toCliente, tickets: toChamado };
-  var NOME = { clients: 'o cliente', tickets: 'o chamado', comments: 'o comentário' };
+  var ROTA = { clients: '/clientes', tickets: '/chamados', users: '/equipe' };
+  var CONV = { clients: toCliente, tickets: toChamado, users: toUsuario };
+  var NOME = { clients: 'o cliente', tickets: 'o chamado', comments: 'o comentário', users: 'o usuário' };
 
   db.insert = function (col, data) {
     var rec = orig.insert.call(db, col, data);

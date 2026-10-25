@@ -19,7 +19,7 @@ function rootPath() {
 function redirectToDashboard(role) {
     const base = rootPath();
     if (role === 'superadmin' || role === 'admin') window.location.href = base + 'admin/dashboard.html';
-    else if (role === 'tecnico') window.location.href = base + 'tech/dashboard.html';
+    else if (role === 'tecnico' || role === 'tech') window.location.href = base + 'tech/dashboard.html';
     else window.location.href = base + 'client/dashboard.html';
 }
 
@@ -71,6 +71,25 @@ const auth = {
             throw err;
         }
 
+        // Primeiro acesso: o servidor exige a troca da senha inicial antes de
+        // liberar a sessão. Guarda o token temporário (15 min) e avisa o chamador.
+        if (data.mustChangePassword) {
+            sessionStorage.setItem(this.PWD_CHANGE_KEY, JSON.stringify({
+                changeToken: data.changeToken,
+                name: (data.user && data.user.name) || '',
+                email: (data.user && data.user.email) || email,
+                at: Date.now(),
+            }));
+            return { mustChangePassword: true };
+        }
+
+        return this._storeSession(data);
+    },
+
+    PWD_CHANGE_KEY: 'rcrm_pwd_change',
+
+    /** Grava a sessão (formato usado por todas as páginas) a partir da resposta do /login. */
+    _storeSession(data) {
         const session = {
             userId: data.user.id,
             role: data.user.role,
@@ -86,6 +105,53 @@ const auth = {
         };
         sessionStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
         return session;
+    },
+
+    /** Pendência de troca de senha do primeiro acesso (ou null). */
+    pendingPasswordChange() {
+        try {
+            const p = JSON.parse(sessionStorage.getItem(this.PWD_CHANGE_KEY) || 'null');
+            if (!p || !p.changeToken) return null;
+            if (Date.now() - (p.at || 0) > 15 * 60 * 1000) { sessionStorage.removeItem(this.PWD_CHANGE_KEY); return null; }
+            return p;
+        } catch (e) { return null; }
+    },
+
+    /**
+     * Conclui o primeiro acesso: envia a nova senha com o token temporário e,
+     * se aceita, cria a sessão normal.
+     * @throws {Error} com .code (WEAK_PASSWORD, PASSWORD_REUSED, CHANGE_TOKEN_EXPIRED...)
+     */
+    async completePasswordChange(newPassword) {
+        const pending = this.pendingPasswordChange();
+        if (!pending) {
+            const err = new Error('Sua sessão de troca de senha expirou. Entre de novo com a senha inicial.');
+            err.code = 'CHANGE_TOKEN_EXPIRED';
+            throw err;
+        }
+        let res, data;
+        try {
+            res = await fetch('/api/auth/set-password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ changeToken: pending.changeToken, newPassword }),
+            });
+            data = await res.json();
+        } catch (e) {
+            const err = new Error('Não foi possível contatar o servidor. Verifique sua conexão.');
+            err.code = 'NETWORK_ERROR';
+            throw err;
+        }
+        if (!res.ok || !data.success) {
+            const err = new Error(data.error || 'Não foi possível salvar a senha.');
+            err.code = data.code || 'SET_PASSWORD_FAILED';
+            if (['CHANGE_TOKEN_EXPIRED', 'INVALID_CHANGE_TOKEN', 'CHANGE_TOKEN_USED', 'INVALID_USER'].includes(err.code)) {
+                sessionStorage.removeItem(this.PWD_CHANGE_KEY);
+            }
+            throw err;
+        }
+        sessionStorage.removeItem(this.PWD_CHANGE_KEY);
+        return this._storeSession(data);
     },
 
     /** Header pronto para autenticar chamadas reais à API com o token da sessão. */

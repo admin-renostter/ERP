@@ -113,7 +113,9 @@
                 const isSelf = u.id === session.userId;
                 const statusBadge = u.deactivated
                     ? '<span class="badge badge-gray"><span class="status-dot" style="background:#484F58"></span>Inativo</span>'
-                    : '<span class="badge badge-green"><span class="status-dot" style="background:#2EA043"></span>Ativo</span>';
+                    : u.pendingFirstAccess
+                        ? '<span class="badge badge-orange" title="Ainda não trocou a senha inicial 12345678"><span class="status-dot" style="background:#D29922"></span>1º acesso pendente</span>'
+                        : '<span class="badge badge-green"><span class="status-dot" style="background:#2EA043"></span>Ativo</span>';
 
                 // Photo or Initial
                 const avatarThumb = u.photo
@@ -130,7 +132,7 @@
                     actionsHtml = '<span class="lock-icon" title="Apenas o Super Admin pode gerenciar este usuário">🔒</span>';
                 } else {
                     actionsHtml = `<button class="btn btn-ghost btn-sm btn-icon" title="Editar dados" data-on-click="openEdit('${u.id}')">✏️</button>
-                       <button class="btn btn-ghost btn-sm btn-icon" title="Definir senha" data-on-click="openSetPassword('${u.id}')">🔑</button>
+                       <button class="btn btn-ghost btn-sm btn-icon" title="Resetar senha para 12345678" data-on-click="openSetPassword('${u.id}')">🔑</button>
                        ${!u.deactivated
                             ? `<button class="btn btn-danger btn-sm" title="Desativar" data-on-click="promptDeactivate('${u.id}','${u.name.replace(/'/g, "\\'")}')">Desativar</button>`
                             : `<button class="btn btn-success btn-sm" title="Reativar" data-on-click="reactivate('${u.id}')">Reativar</button>`
@@ -176,7 +178,6 @@
         function createUser() {
             const name = document.getElementById('newName').value.trim();
             const email = document.getElementById('newEmail').value.trim().toLowerCase();
-            const pass = document.getElementById('newPassword').value;
             const role = document.getElementById('newRole').value;
             const twofa = document.getElementById('new2FA').checked;
             const clientId = document.getElementById('newClientId').value || null;
@@ -185,19 +186,19 @@
             if (role === 'superadmin' && session.role !== 'superadmin') {
                 return toast('Permissão Negada', 'Você não tem permissão para criar usuários do tipo superadmin', 'error');
             }
-            if (!name || !email || !pass) return toast('Campo obrigatório', 'Preencha nome, e-mail e senha.', 'warning');
+            if (!name || !email) return toast('Campo obrigatório', 'Preencha nome e e-mail.', 'warning');
             if (!validateEmail(email)) return toast('E-mail inválido', '', 'warning');
-            if (pass.length < 8) return toast('Senha fraca', 'Use ao menos 8 caracteres.', 'warning');
             if (db.get('users').find(u => u.email === email)) return toast('E-mail já cadastrado', email, 'error');
 
-            db.insert('users', { name, email, password: pass, role, twofa, clientId, deactivated: false, photo });
-            toast('Usuário criado!', name, 'success');
+            try {
+                db.insert('users', { name, email, role, twofa, clientId, deactivated: false, photo, pendingFirstAccess: true, createdAt: new Date().toISOString() });
+            } catch (e) { return; } // db-remote ja mostrou o erro do servidor
+            toast('Usuário criado!', `${name} — senha inicial 12345678 (troca obrigatória no 1º acesso)`, 'success');
             closeModal('modalNewUser');
 
             // Reset fields
             document.getElementById('newName').value = '';
             document.getElementById('newEmail').value = '';
-            document.getElementById('newPassword').value = '';
             removePhoto('new');
 
             renderTable();
@@ -248,20 +249,40 @@
             if (conflict) return toast('E-mail já em uso', email, 'error');
 
             const updates = { name, email, role, twofa, photo };
-            if (pass) {
-                if (pass.length < 8) return toast('Senha muito curta', 'Mínimo 8 caracteres.', 'warning');
-                if (pass !== passConfirm) return toast('Senhas não coincidem', 'Confirme a nova senha.', 'error');
-                updates.password = pass;
+            if (pass || passConfirm) {
+                return toast('Senha não é alterada aqui', 'Use o botão 🔑 para resetar a senha para 12345678.', 'warning');
             }
 
-            db.update('users', id, updates);
+            try { db.update('users', id, updates); } catch (e) { return; }
             toast('Usuário atualizado!', name, 'success');
             closeModal('modalEditUser');
             renderTable();
         }
 
         /* ─── Quick Set Password ─── */
-        function openSetPassword(id) {
+        // 🔑 Reseta para a senha inicial (12345678) e obriga a troca no próximo login.
+        // O admin não define senhas: cada pessoa cria a sua no primeiro acesso.
+        async function openSetPassword(id) {
+            const u = db.find('users', id);
+            if (!u) return;
+            if (!window.confirm(`Resetar a senha de ${u.name} para 12345678?\n\nNo próximo login a pessoa será obrigada a criar uma nova senha.`)) return;
+            try {
+                const res = await fetch('/api/crm/equipe/' + encodeURIComponent(id) + '/reset-senha', {
+                    method: 'POST',
+                    headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success) return toast('Não foi possível resetar', data.error || ('Erro ' + res.status), 'error');
+                const all = db.get('users'); const i = all.findIndex(x => x.id === id);
+                if (i >= 0) { all[i].pendingFirstAccess = true; db.set('users', all); }
+                toast('Senha resetada', `${u.name} entra com 12345678 e define uma nova senha.`, 'success');
+                renderTable();
+            } catch (e) {
+                toast('Sem conexão com o servidor', '', 'error');
+            }
+        }
+
+        function openSetPasswordLegacyModal(id) {
             const u = db.find('users', id);
             if (!u) return;
             document.getElementById('setPwdUserId').value = id;
@@ -324,7 +345,7 @@
 
         function confirmDeactivate() {
             if (!deactivatingId) return;
-            db.update('users', deactivatingId, { deactivated: true });
+            try { db.update('users', deactivatingId, { deactivated: true }); } catch (e) { return; }
             toast('Usuário desativado', '', 'warning');
             closeModal('modalConfirmDelete');
             deactivatingId = null;
@@ -332,7 +353,7 @@
         }
 
         function reactivate(id) {
-            db.update('users', id, { deactivated: false });
+            try { db.update('users', id, { deactivated: false }); } catch (e) { return; }
             toast('Usuário reativado!', '', 'success');
             renderTable();
         }

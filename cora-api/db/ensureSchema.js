@@ -39,6 +39,17 @@ const STATEMENTS = [
         tenant_id TEXT DEFAULT 'tnt_default'
     )`,
     `CREATE INDEX IF NOT EXISTS idx_chamado_comentarios_chamado ON chamado_comentarios(chamado_id)`,
+    // Primeiro acesso / politica de senha: troca obrigatoria e historico
+    // (impede reutilizar as 5 ultimas senhas). Usuarios existentes ficam com 0.
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS must_change_password INTEGER DEFAULT 0`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP`,
+    `CREATE TABLE IF NOT EXISTS password_history (
+        id SERIAL PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_password_history_usuario ON password_history(usuario_id, created_at)`,
     // Empresa padrao. Sem esta linha o tenantContext responde
     // "Tenant não encontrado: tnt_default" (404) para TODA rota autenticada da
     // API. O modo SQLite ja criava esta linha no database.js; o Postgres nao.

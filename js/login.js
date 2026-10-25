@@ -58,6 +58,11 @@ async function doLogin() {
     // texto puro contra o localStorage do proprio navegador — ver
     // js/auth.js para detalhes e o achado de seguranca original.
     const session = await auth.login(email, pass);
+    if (session.mustChangePassword) {
+      // Primeiro acesso (ou senha resetada pelo admin): troca obrigatoria
+      window.location.href = 'trocar-senha.html';
+      return;
+    }
     redirectToDashboard(session.role);
   } catch (err) {
     const messages = {

@@ -334,8 +334,8 @@
                         <input class="form-input" id="newEmail" type="email" placeholder="usuario@renostter.com" />
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Senha *</label>
-                        <input class="form-input" id="newPassword" type="password" placeholder="Mínimo 8 caracteres" />
+                        <label class="form-label">Senha inicial</label>
+                        <div class="form-input" style="opacity:.85;cursor:default">12345678 <span style="color:var(--text-muted)">— a pessoa cria a própria senha no 1º acesso</span></div>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Perfil *</label>
@@ -401,7 +401,7 @@
                         <label class="form-label">E-mail</label>
                         <input class="form-input" id="editEmail" type="email" />
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" style="display:none">
                         <label class="form-label">Nova senha <span
                                 style="color:var(--text-muted);font-weight:400">(deixe em branco para
                                 manter)</span></label>

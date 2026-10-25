@@ -275,36 +275,13 @@ app.use((req, res, next) => {
 app.use('/crm', express.static(process.env.FRONTEND_DIR || path.join(__dirname, 'public')));
 
 // ═══════════════════════════════════════════════════════════════
-// ROTAS PÚBLICAS — Servidas ANTES do authMiddleware
-// Sem autenticação JWT necessária
+// ROTAS PÚBLICAS — antes do authMiddleware.
+// O login real do ERP é /crm/index.html (js/auth.js + /api/auth/login).
+// Estes atalhos levam para ele e para a tela de troca de senha do 1º acesso.
 // ═══════════════════════════════════════════════════════════════
-
-// Diretório do frontend: na imagem Docker fica em /app/public (Dockerfile copia
-// client/, css/, js/, assets/ para public/); em dev local fica na raiz do repo.
-const PUBLIC_ROOT = [process.env.FRONTEND_DIR, path.join(__dirname, 'public'), path.join(__dirname, '..')]
-    .filter(Boolean)
-    .find(dir => require('fs').existsSync(path.join(dir, 'client', 'login.html')))
-    || path.join(__dirname, 'public');
-
-function servePage(file, label) {
-    return (req, res) => {
-        res.sendFile(path.join(PUBLIC_ROOT, 'client', file), err => {
-            if (err && !res.headersSent) {
-                console.error(`[Public] Falha ao servir ${file}:`, err.message);
-                res.status(404).json({ success: false, error: `${label} não encontrada` });
-            }
-        });
-    };
-}
-
-app.get('/', servePage('index.html', 'Página'));                       // redireciona p/ login ou dashboard
-app.get('/login', servePage('login.html', 'Página de login'));
-app.get('/change-password', servePage('change-password.html', 'Página de troca de senha'));
-
-// Arquivos estáticos públicos
-app.use('/css', express.static(path.join(PUBLIC_ROOT, 'css')));
-app.use('/js', express.static(path.join(PUBLIC_ROOT, 'js')));
-app.use('/assets', express.static(path.join(PUBLIC_ROOT, 'assets')));
+app.get('/', (req, res) => res.redirect(302, '/crm/'));
+app.get('/login', (req, res) => res.redirect(302, '/crm/'));
+app.get('/change-password', (req, res) => res.redirect(302, '/crm/trocar-senha.html'));
 
 // 3. Auth Middleware (Sprint 0 — JWT real, substitui leitura de headers)
 //    Modos: AUTH_MODE=dual (transição), jwt (padrão prod), legacy (dev only)

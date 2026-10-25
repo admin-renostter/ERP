@@ -58,6 +58,7 @@ const PUBLIC_PATHS = new Set([
     '/health/ready',
     '/api/auth/login',
     '/api/auth/refresh',
+    '/api/auth/set-password', // primeiro acesso: valida o changeToken no proprio handler
     '/api/auth/signup', // Modelo Híbrido — self-signup do trial SaaS (sem JWT prévio)
     // UI estática (auth é feita via Authorization header no fetch)
     '/crm',
@@ -284,10 +285,13 @@ function authMiddleware(req, res, next) {
         try {
             const payload = verifyToken(token);
             // Garante que é access token (não refresh)
-            if (payload.aud === 'renostter-refresh') {
+            // So aceita access token da equipe. Antes so o refresh era barrado:
+            // tokens do portal (renostter-portal / -portal-refresh) e o token de
+            // troca de senha (renostter-pwd-change) passavam como acesso.
+            if (payload.aud !== 'renostter-api') {
                 return res.status(401).json({
                     success: false,
-                    error: 'Refresh token não pode ser usado como access token',
+                    error: 'Este token não pode ser usado como access token',
                     code: 'INVALID_TOKEN_TYPE',
                 });
             }

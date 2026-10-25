@@ -44,6 +44,10 @@ const { getUserTenants, userHasAccessTo } = TenantService;
 const { getPlan } = require('../config/plans');
 const crypto = require('crypto');
 const RateLimiter = require('../middleware/rateLimiter');
+const PasswordPolicy = require('../services/PasswordPolicy');
+
+// Troca de senha do primeiro acesso: 10 tentativas / 15 min / IP.
+const setPasswordLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 10, message: 'Muitas tentativas de troca de senha. Aguarde alguns minutos.' });
 
 // Modelo Híbrido: signup cria tenant+usuário sem JWT prévio — limita abuso
 // (10 tentativas / hora / IP, bem mais apertado que o login já limitado).
@@ -236,6 +240,74 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
 });
 
 /**
+ * Gera a sessão completa (access + refresh token) — usada pelo login e pela
+ * troca de senha do primeiro acesso.
+ */
+async function buildSession(user, ip) {
+    // Sprint 13: resolve o tenant ativo do usuário.
+    // Ordem: (1) primeiro tenant ativo; (2) tenant default.
+    let tenantId = TenantService.DEFAULT_TENANT_ID;
+    let tenantRole = 'legacy-default';
+    try {
+        const userTenants = await getUserTenants(user.id);
+        if (userTenants && userTenants.length > 0) {
+            tenantId = userTenants[0].id;
+            tenantRole = userTenants[0].role;
+        }
+    } catch (e) {
+        console.warn('[Auth] Falha ao resolver tenant do user; usando default:', e.message);
+    }
+
+    const payload = {
+        userId: user.id,
+        username: user.username,
+        email: user.email,
+        role: user.role,
+        name: user.name,
+        clientId: user.client_id || null,
+        tenantId,             // Sprint 13
+        tenantRole,           // Sprint 13
+    };
+
+    const accessToken = signAccessToken(payload);
+    const refreshToken = signRefreshToken({
+        userId: user.id,
+        tokenVersion: user.token_version || 0,
+    });
+
+    // Log de auditoria (não bloqueia resposta se falhar)
+    try {
+        await dbRun(
+            `INSERT INTO logs_auditoria
+             (entidade, entidade_id, acao, usuario_id, usuario_nome, ip, detalhes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+            ['auth', user.id, 'LOGIN', user.id, user.name, ip, JSON.stringify({ method: 'jwt', tenantId })]
+        );
+    } catch (e) {
+        console.warn('[Auth] Falha ao logar auditoria de login:', e.message);
+    }
+
+    return {
+        success: true,
+        accessToken,
+        refreshToken,
+        tokenType: 'Bearer',
+        expiresIn: process.env.JWT_ACCESS_TTL || '2h',
+        user: {
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            clientId: user.client_id,
+            photo: user.photo || null,
+            tenantId,           // Sprint 13
+            tenantRole,         // Sprint 13
+        },
+    };
+}
+
+/**
  * POST /api/auth/login
  * Body: { email OR username, password, totp? }
  * Returns: { accessToken, refreshToken, user, expiresIn }
@@ -267,7 +339,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
     try {
         // Tenta achar o usuário (email ou username)
         const user = await dbGet(
-            `SELECT id, username, email, name, role, password, client_id, photo, ativo
+            `SELECT *
              FROM usuarios
              WHERE LOWER(email) = ? OR LOWER(username) = ?
              LIMIT 1`,
@@ -319,67 +391,19 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         // Sucesso — limpa tentativas
         clearFailedAttempts(ip);
 
-        // Sprint 13: resolve o tenant ativo do usuário.
-        // Ordem: (1) primeiro tenant ativo; (2) tenant default.
-        let tenantId = TenantService.DEFAULT_TENANT_ID;
-        let tenantRole = 'legacy-default';
-        try {
-            const userTenants = await getUserTenants(user.id);
-            if (userTenants && userTenants.length > 0) {
-                tenantId = userTenants[0].id;
-                tenantRole = userTenants[0].role;
-            }
-        } catch (e) {
-            console.warn('[Auth] Falha ao resolver tenant do user; usando default:', e.message);
+        // Primeiro acesso: com troca obrigatória, a sessão NÃO é entregue.
+        // Só um changeToken (15 min) que serve apenas para /api/auth/set-password.
+        const mustChange = Number(user.must_change_password) === 1 || password === PasswordPolicy.DEFAULT_PASSWORD;
+        if (mustChange) {
+            return res.json({
+                success: true,
+                mustChangePassword: true,
+                changeToken: PasswordPolicy.signChangeToken(user),
+                user: { name: user.name || user.nome, email: user.email },
+            });
         }
 
-        const payload = {
-            userId: user.id,
-            username: user.username,
-            email: user.email,
-            role: user.role,
-            name: user.name,
-            clientId: user.client_id || null,
-            tenantId,             // Sprint 13
-            tenantRole,           // Sprint 13
-        };
-
-        const accessToken = signAccessToken(payload);
-        const refreshToken = signRefreshToken({
-            userId: user.id,
-            tokenVersion: user.token_version || 0,
-        });
-
-        // Log de auditoria (não bloqueia resposta se falhar)
-        try {
-            await dbRun(
-                `INSERT INTO logs_auditoria
-                 (entidade, entidade_id, acao, usuario_id, usuario_nome, ip, detalhes, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-                ['auth', user.id, 'LOGIN', user.id, user.name, ip, JSON.stringify({ method: 'jwt', tenantId })]
-            );
-        } catch (e) {
-            console.warn('[Auth] Falha ao logar auditoria de login:', e.message);
-        }
-
-        return res.json({
-            success: true,
-            accessToken,
-            refreshToken,
-            tokenType: 'Bearer',
-            expiresIn: process.env.JWT_ACCESS_TTL || '2h',
-            user: {
-                id: user.id,
-                username: user.username,
-                email: user.email,
-                name: user.name,
-                role: user.role,
-                clientId: user.client_id,
-                photo: user.photo || null,
-                tenantId,           // Sprint 13
-                tenantRole,         // Sprint 13
-            },
-        });
+        return res.json(await buildSession(user, ip));
     } catch (err) {
         console.error('[Auth] Erro no login:', err);
         return res.status(500).json({
@@ -387,6 +411,78 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
             error: 'Erro interno ao autenticar',
             code: 'AUTH_INTERNAL_ERROR',
         });
+    }
+});
+
+/**
+ * POST /api/auth/set-password — troca obrigatória do primeiro acesso.
+ * Body: { changeToken, newPassword }
+ * Returns: a mesma sessão do /login (accessToken, refreshToken, user...).
+ * Rota pública (o changeToken é validado aqui): ver PUBLIC_PATHS em authJWT.
+ */
+router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) => {
+    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const { changeToken, newPassword } = req.body || {};
+    if (!changeToken || !newPassword || typeof newPassword !== 'string') {
+        return res.status(400).json({ success: false, error: 'Informe a nova senha.', code: 'MISSING_FIELDS' });
+    }
+
+    let tokenPayload;
+    try {
+        tokenPayload = PasswordPolicy.verifyChangeToken(changeToken);
+    } catch (e) {
+        const expired = e.name === 'TokenExpiredError';
+        return res.status(401).json({
+            success: false,
+            error: expired ? 'O tempo para trocar a senha expirou. Entre de novo com a senha inicial.' : 'Link de troca de senha inválido. Entre de novo.',
+            code: expired ? 'CHANGE_TOKEN_EXPIRED' : 'INVALID_CHANGE_TOKEN',
+        });
+    }
+
+    try {
+        const user = await dbGet(`SELECT * FROM usuarios WHERE id = ? LIMIT 1`, [tokenPayload.userId]);
+        if (!user || user.ativo === 0 || user.ativo === false || user.ativo === '0') {
+            return res.status(401).json({ success: false, error: 'Usuário inválido ou desativado.', code: 'INVALID_USER' });
+        }
+        // Uso único: se a senha já mudou desde a emissão, o token não vale mais.
+        if (PasswordPolicy.fingerprint(user.password) !== tokenPayload.ph) {
+            return res.status(401).json({ success: false, error: 'Esta troca de senha já foi concluída. Entre com a nova senha.', code: 'CHANGE_TOKEN_USED' });
+        }
+
+        const problems = PasswordPolicy.validateStrength(newPassword);
+        if (problems.length) {
+            return res.status(400).json({ success: false, error: 'A senha precisa de: ' + problems.join(', ') + '.', code: 'WEAK_PASSWORD', requirements: problems });
+        }
+        if (await PasswordPolicy.isReused(user.id, newPassword, user.password)) {
+            return res.status(400).json({
+                success: false,
+                error: `Escolha uma senha diferente das últimas ${PasswordPolicy.HISTORY_SIZE}.`,
+                code: 'PASSWORD_REUSED',
+            });
+        }
+
+        const newHash = await PasswordPolicy.hashPassword(newPassword);
+        await PasswordPolicy.recordHistory(user.id, user.password);
+        await dbRun(
+            `UPDATE usuarios SET password = ?, must_change_password = 0, password_changed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [newHash, user.id]
+        );
+
+        try {
+            await dbRun(
+                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, ?, ?, ?)`,
+                [user.id, user.name || '', 'PRIMEIRO_ACESSO_SENHA_DEFINIDA', 'usuarios', user.id, JSON.stringify({ ip })]
+            );
+        } catch (e) {
+            console.warn('[Auth] auditoria da troca de senha falhou:', e.message);
+        }
+
+        user.password = newHash;
+        user.must_change_password = 0;
+        return res.json(await buildSession(user, ip));
+    } catch (err) {
+        console.error('[Auth] Erro ao definir senha:', err);
+        return res.status(500).json({ success: false, error: 'Erro interno ao definir a senha.', code: 'SET_PASSWORD_ERROR' });
     }
 });
 
