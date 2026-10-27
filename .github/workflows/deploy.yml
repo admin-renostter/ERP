@@ -6,19 +6,51 @@ on:
       - main
   workflow_dispatch:
 
+# Um deploy por vez: um push novo espera o anterior terminar.
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Deploy to VPS
-        uses: appleboy/ssh-action@master
+        # Versao travada por commit (v1.2.2): esta action recebe a chave SSH do
+        # servidor, entao nao pode mudar sozinha (antes era @master).
+        uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: 22
+          script_stop: true
           script: |
+            set -e
             cd /opt/renostter-erp
-            git pull origin main
-            docker-compose restart nginx
-            docker-compose ps
+            # So avanca se o historico for linear (nunca faz merge no servidor)
+            git pull --ff-only origin main
+            echo "Commit: $(git log --oneline -1)"
+
+            # App: rebuild e troca do container
+            docker compose build app
+            docker compose up -d --no-deps app
+            s=none
+            for i in $(seq 1 30); do
+              s=$(docker inspect -f '{{.State.Health.Status}}' erp-app 2>/dev/null || echo none)
+              [ "$s" = "healthy" ] && break
+              sleep 2
+            done
+            echo "erp-app: $s"
+            [ "$s" = "healthy" ]
+
+            # nginx: valida antes e recarrega sem derrubar conexoes
+            docker exec erp-nginx nginx -t
+            docker exec erp-nginx nginx -s reload
+
+            docker compose ps
+            curl -fsS -o /dev/null -w "site: HTTP %{http_code}\n" https://erp.renostter.com/crm/
