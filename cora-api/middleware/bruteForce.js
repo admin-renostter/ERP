@@ -181,7 +181,7 @@ class BruteForceProtection {
      */
     static ipRateLimit() {
         return async (req, res, next) => {
-            const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
+            const ip = req.ip || req.socket.remoteAddress;
             if (await this.isIpBlocked(ip)) {
                 await SecurityLogger.suspiciousActivity({
                     ip, reason: 'ip_rate_limit_exceeded',

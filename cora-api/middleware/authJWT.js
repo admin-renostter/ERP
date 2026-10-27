@@ -272,7 +272,7 @@ function authMiddleware(req, res, next) {
     const isPortalAdmin = req.path === '/api/portal/admin' || req.path.startsWith('/api/portal/admin/');
     if (!isPortalAdmin && CUSTOM_AUTH_PATHS.some(p => req.path === p || req.path.startsWith(p + '/'))) {
         req.auditInfo = req.auditInfo || {};
-        req.auditInfo.ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+        req.auditInfo.ip = req.ip;
         return next();
     }
 

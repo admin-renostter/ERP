@@ -118,3 +118,12 @@ backups/
 *.bak
 *.backup
 *.pre-sprint*
+
+# Segredos que estavam versionados (senha do VPS, chave SSH, chave TLS).
+# Ficam so na maquina local, nesta pasta - nunca no git.
+_segredos-fora-do-git/
+renostter_erp_deploy*
+conectar-vps.*
+configurar-putty.ps1
+deploy-vps.bat
+deploy-vps.vbs

@@ -12,7 +12,11 @@ services:
 
   nginx:
     container_name: erp-nginx
-    ports: !reset []
+    # Portas publicadas pelo proprio Docker (antes: socat no host). O Docker faz
+    # DNAT e preserva o IP real do visitante; o socat abria uma conexao nova e
+    # todo visitante chegava com o mesmo IP. Tambem nao depende mais do IP
+    # interno do container, que muda a cada restart.
+    # Sem "ports" aqui: vale o do docker-compose.yml (80:80 e 443:443).
     networks:
       - renostter-net
       - erp-cloudflare-net

@@ -43,7 +43,7 @@ const { validate, schemas } = require('../middleware/validate');
 const { dbGet } = require('../database');
 
 function getClientIp(req) {
-    return req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
+    return req.ip || req.socket.remoteAddress;
 }
 
 function asyncHandler(fn) {

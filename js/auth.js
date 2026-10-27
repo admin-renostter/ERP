@@ -57,7 +57,7 @@ const auth = {
             res = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password, totp: totp || undefined }),
+                body: JSON.stringify({ email, password, totp: totp || undefined, deviceToken: this._deviceToken() || undefined }),
             });
             data = await res.json();
         } catch (e) {
@@ -88,8 +88,18 @@ const auth = {
 
     PWD_CHANGE_KEY: 'rcrm_pwd_change',
 
+    DEVICE_KEY: 'rcrm_device',
+
+    /** Token de dispositivo confiável (emitido pelo servidor após login válido). */
+    _deviceToken() {
+        try { return localStorage.getItem(this.DEVICE_KEY); } catch (e) { return null; }
+    },
+
     /** Grava a sessão (formato usado por todas as páginas) a partir da resposta do /login. */
     _storeSession(data) {
+        if (data.deviceToken) {
+            try { localStorage.setItem(this.DEVICE_KEY, data.deviceToken); } catch (e) { /* navegador sem storage */ }
+        }
         const session = {
             userId: data.user.id,
             role: data.user.role,

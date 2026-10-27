@@ -174,7 +174,7 @@ function handleError(res, err, opts = {}) {
         // Detalhes do request (se fornecido)
         userId: opts.req?.auditInfo?.userId,
         userRole: opts.req?.auditInfo?.role,
-        ip: opts.req?.headers?.['x-forwarded-for'] || opts.req?.socket?.remoteAddress,
+        ip: opts.req?.ip || opts.req?.socket?.remoteAddress,
         method: opts.req?.method,
         path: opts.req?.originalUrl || opts.req?.path,
     };

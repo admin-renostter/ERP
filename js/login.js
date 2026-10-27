@@ -67,7 +67,7 @@ async function doLogin() {
   } catch (err) {
     const messages = {
       MISSING_CREDENTIALS: 'Preencha e-mail e senha.',
-      TOO_MANY_ATTEMPTS: 'Muitas tentativas. Tente novamente em alguns minutos.',
+      TOO_MANY_ATTEMPTS: err.message || 'Muitas tentativas. Tente novamente em alguns minutos.',
       INVALID_CREDENTIALS: 'E-mail ou senha incorretos.',
       INVALID_2FA: 'Codigo de verificacao invalido.',
       NETWORK_ERROR: 'Nao foi possivel contatar o servidor. Verifique sua conexao.',

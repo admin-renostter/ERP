@@ -30,7 +30,7 @@ class RateLimiter {
      */
     middleware() {
         return (req, res, next) => {
-            const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown';
+            const ip = req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
             const key = `${ip}:${req.method}:${req.path}`;
             const now = Date.now();
             let bucket = this.buckets.get(key);

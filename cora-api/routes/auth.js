@@ -45,6 +45,8 @@ const { getPlan } = require('../config/plans');
 const crypto = require('crypto');
 const RateLimiter = require('../middleware/rateLimiter');
 const PasswordPolicy = require('../services/PasswordPolicy');
+const LoginGuard = require('../services/LoginGuard');
+const SecurityLogger = require('../services/SecurityLogger');
 
 // Troca de senha do primeiro acesso: 10 tentativas / 15 min / IP.
 const setPasswordLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 10, message: 'Muitas tentativas de troca de senha. Aguarde alguns minutos.' });
@@ -54,37 +56,28 @@ const setPasswordLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 10, mes
 const signupLimiter = new RateLimiter({ windowMs: 60 * 60_000, max: 10, message: 'Muitas tentativas de cadastro. Tente novamente mais tarde.' });
 
 const BCRYPT_PREFIX_RE = /^\$2[aby]\$\d{2}\$.{53}$/;
-const FAILED_LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 min
-const FAILED_LOGIN_MAX = 5;                    // 5 tentativas
 
-// Rate-limit em memória por IP. Sprint 3 vai migrar pra Redis/KV.
-const _failedAttempts = new Map();
+// Proteção contra força bruta: services/LoginGuard.js (por IP, por conta+IP e
+// bloqueio progressivo da conta, em Redis). O antigo Map em memória por IP foi
+// removido: atrás do socat todos os visitantes tinham o mesmo IP.
 
-function checkFailedAttempts(ip) {
-    const now = Date.now();
-    const entry = _failedAttempts.get(ip);
-    if (!entry) return { ok: true, remaining: FAILED_LOGIN_MAX };
-    if (now - entry.firstAt > FAILED_LOGIN_WINDOW_MS) {
-        _failedAttempts.delete(ip);
-        return { ok: true, remaining: FAILED_LOGIN_MAX };
-    }
-    const remaining = FAILED_LOGIN_MAX - entry.count;
-    return { ok: remaining > 0, remaining: Math.max(0, remaining) };
+// Hash fixo para igualar o tempo de resposta quando a conta não existe
+// (evita descobrir e-mails cadastrados pelo tempo de resposta).
+const DUMMY_HASH = bcrypt.hashSync('renostter-timing-equalizer', parseInt(process.env.BCRYPT_ROUNDS || '10', 10));
+
+function clientIp(req) {
+    return String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').replace(/^::ffff:/, '');
 }
 
-function recordFailedAttempt(ip) {
-    const now = Date.now();
-    const entry = _failedAttempts.get(ip) || { count: 0, firstAt: now };
-    if (now - entry.firstAt > FAILED_LOGIN_WINDOW_MS) {
-        entry.count = 0;
-        entry.firstAt = now;
-    }
-    entry.count++;
-    _failedAttempts.set(ip, entry);
-}
-
-function clearFailedAttempts(ip) {
-    _failedAttempts.delete(ip);
+function tooManyAttempts(res, check) {
+    const sec = Math.max(60, Math.ceil(check.retryAfterSec || 900));
+    res.setHeader('Retry-After', String(sec));
+    return res.status(429).json({
+        success: false,
+        error: `Muitas tentativas. Tente novamente em ${Math.ceil(sec / 60)} minuto${sec > 60 ? 's' : ''}.`,
+        code: 'TOO_MANY_ATTEMPTS',
+        retryAfterSec: sec,
+    });
 }
 
 function isBcryptHash(s) {
@@ -111,7 +104,7 @@ async function verifyPassword(plain, stored) {
  * Returns: mesmo formato de /login (accessToken, refreshToken, user)
  */
 router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup), async (req, res) => {
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     const { nome, email, password, empresa } = req.body;
     const emailNorm = String(email).trim().toLowerCase();
 
@@ -291,6 +284,7 @@ async function buildSession(user, ip) {
         success: true,
         accessToken,
         refreshToken,
+        deviceToken: LoginGuard.issueDeviceToken(user.id), // dispositivo confiável (ver LoginGuard)
         tokenType: 'Bearer',
         expiresIn: process.env.JWT_ACCESS_TTL || '2h',
         user: {
@@ -313,8 +307,9 @@ async function buildSession(user, ip) {
  * Returns: { accessToken, refreshToken, user, expiresIn }
  */
 router.post('/login', validate(schemas.authLogin), async (req, res) => {
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-    const { email, username, password, totp } = req.body;
+    const ip = clientIp(req);
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+    const { email, username, password, totp, deviceToken } = req.body;
     const identifier = (email || username || '').trim().toLowerCase();
 
     if (!identifier || !password) {
@@ -325,16 +320,20 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         });
     }
 
-    // Rate-limit
-    const rl = checkFailedAttempts(ip);
-    if (!rl.ok) {
-        return res.status(429).json({
-            success: false,
-            error: 'Muitas tentativas. Tente novamente em 15 minutos.',
-            code: 'TOO_MANY_ATTEMPTS',
-            retryAfterSec: Math.ceil(FAILED_LOGIN_WINDOW_MS / 1000),
-        });
-    }
+    // 1) Limite por IP — barato, antes de tocar no banco
+    const ipCheck = await LoginGuard.checkIp(ip);
+    if (!ipCheck.allowed) return tooManyAttempts(res, ipCheck);
+
+    // Falha de credencial: mesma resposta para "conta não existe" e "senha errada"
+    const fail = async (reason, user) => {
+        const r = await LoginGuard.recordFailure(identifier, ip);
+        SecurityLogger.loginFailed({ email: identifier, ip, userAgent, reason }).catch(() => {});
+        if (r.locked) {
+            SecurityLogger.accountLocked({ userId: user && user.id, email: identifier, ip, until: new Date(Date.now() + r.lockSec * 1000).toISOString() }).catch(() => {});
+            console.warn(`[Auth] Conta bloqueada por ${Math.round(r.lockSec / 60)} min após falhas de vários IPs (último: ${ip})`);
+        }
+        return res.status(401).json({ success: false, error: 'Credenciais inválidas', code: reason === 'invalid_2fa' ? 'INVALID_2FA' : 'INVALID_CREDENTIALS' });
+    };
 
     try {
         // Tenta achar o usuário (email ou username)
@@ -346,29 +345,23 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
             [identifier, identifier]
         );
 
-        if (!user || user.ativo === 0 || user.ativo === false) {
-            recordFailedAttempt(ip);
-            return res.status(401).json({
-                success: false,
-                error: 'Credenciais inválidas',
-                code: 'INVALID_CREDENTIALS',
-            });
+        // 2) Limites da conta (por conta+IP e bloqueio da conta). Um dispositivo
+        //    em que o dono já entrou não é barrado pelo bloqueio da conta.
+        const trusted = !!user && LoginGuard.isTrustedDevice(deviceToken, user.id);
+        const accCheck = await LoginGuard.checkAccount(identifier, ip, trusted);
+        if (!accCheck.allowed) return tooManyAttempts(res, accCheck);
+
+        const ativo = user && !(user.ativo === 0 || user.ativo === false || user.ativo === '0');
+        if (!ativo) {
+            await bcrypt.compare(password, DUMMY_HASH); // mesmo tempo de resposta de uma conta real
+            return fail(user ? 'inactive' : 'unknown_user', user);
         }
 
         const passwordOk = await verifyPassword(password, user.password);
-        if (!passwordOk) {
-            recordFailedAttempt(ip);
-            return res.status(401).json({
-                success: false,
-                error: 'Credenciais inválidas',
-                code: 'INVALID_CREDENTIALS',
-            });
-        }
+        if (!passwordOk) return fail('wrong_password', user);
 
         // 2FA — Sprint 1 vai implementar TOTP real. Por ora, aceita se o campo
         // for nulo (legado) OU se bater com código válido do user.twofa_secret.
-        // Para evitar quebrar dev, deixamos passar se o usuário não tem
-        // twofa_secret configurado.
         // (Sprint 1.7 vai tornar TOTP obrigatório para admin/superadmin)
         if (user.twofa_secret && totp) {
             const speakeasy = require('speakeasy');
@@ -378,18 +371,11 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
                 token: totp,
                 window: 1,
             });
-            if (!ok) {
-                recordFailedAttempt(ip);
-                return res.status(401).json({
-                    success: false,
-                    error: 'Código 2FA inválido',
-                    code: 'INVALID_2FA',
-                });
-            }
+            if (!ok) return fail('invalid_2fa', user);
         }
 
-        // Sucesso — limpa tentativas
-        clearFailedAttempts(ip);
+        // Sucesso — zera os contadores desta conta
+        await LoginGuard.recordSuccess(identifier, ip);
 
         // Primeiro acesso: com troca obrigatória, a sessão NÃO é entregue.
         // Só um changeToken (15 min) que serve apenas para /api/auth/set-password.
@@ -403,6 +389,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
             });
         }
 
+        SecurityLogger.loginSuccess({ userId: user.id, email: user.email, ip, userAgent }).catch(() => {});
         return res.json(await buildSession(user, ip));
     } catch (err) {
         console.error('[Auth] Erro no login:', err);
@@ -421,7 +408,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
  * Rota pública (o changeToken é validado aqui): ver PUBLIC_PATHS em authJWT.
  */
 router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) => {
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     const { changeToken, newPassword } = req.body || {};
     if (!changeToken || !newPassword || typeof newPassword !== 'string') {
         return res.status(400).json({ success: false, error: 'Informe a nova senha.', code: 'MISSING_FIELDS' });
@@ -596,7 +583,7 @@ router.get('/me', async (req, res) => {
 router.post('/logout', async (req, res) => {
     const userId = req.auditInfo?.userId;
     const jti = req.auditInfo?.jti;
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const ip = clientIp(req);
 
     try {
         // 1. Adiciona o token à blacklist (revoga imediatamente)
@@ -639,7 +626,7 @@ router.post('/logout', async (req, res) => {
  */
 router.post('/logout-all', async (req, res) => {
     const userId = req.auditInfo?.userId;
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const ip = clientIp(req);
 
     if (!userId) {
         return res.status(401).json({ success: false, error: 'Não autenticado', code: 'NO_AUTH' });

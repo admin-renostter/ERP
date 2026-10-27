@@ -207,6 +207,16 @@ const manager = new CobrancaManager();
 
 const app = express();
 
+// IP real do visitante. O app fica atrás de 1 proxy (o nginx do ERP), que
+// repassa o IP do cliente em X-Forwarded-For. Com 'trust proxy' = 1 o Express
+// usa a entrada adicionada pelo nginx e IGNORA o que o próprio cliente mandar
+// nesse cabeçalho (antes o código lia o cabeçalho cru, falsificável).
+// TRUST_PROXY aceita número de saltos ou lista de IPs/CIDRs (ex.: atrás de Cloudflare).
+(() => {
+    const tp = process.env.TRUST_PROXY;
+    app.set('trust proxy', tp === undefined || tp === '' ? 1 : (/^\d+$/.test(tp) ? Number(tp) : tp.split(',').map(x => x.trim())));
+})();
+
 // 1. Security Headers (Helmet + CSP) — Hotfix Camada 1 (C2)
 //    CSP está calibrado para o frontend atual do CRM (HTML estático servido
 //    por http-server, Chart.js via jsDelivr). Ajuste conforme necessário.
@@ -260,7 +270,7 @@ app.use(helmet({
 // 2. Audit Middleware (Sprint 0 — captura IP; user/role agora vêm do JWT)
 app.use((req, res, next) => {
     req.auditInfo = {
-        ip: req.headers['x-forwarded-for'] || req.socket.remoteAddress,
+        ip: req.ip,
         // userId/role/userName serão populados pelo authMiddleware (próximo)
         userId: 'pending',
         userName: '',
