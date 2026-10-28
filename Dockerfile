@@ -65,7 +65,7 @@ COPY --from=deps --chown=renostter:nodejs /app/cora-api/node_modules ./node_modu
 # Copia código-fonte
 COPY --chown=renostter:nodejs cora-api/ ./
 
-COPY --chown=renostter:nodejs index.html 404.html forgot-password.html trocar-senha.html ./public/
+COPY --chown=renostter:nodejs index.html 404.html forgot-password.html trocar-senha.html privacidade.html ./public/
 COPY --chown=renostter:nodejs admin/ ./public/admin/
 COPY --chown=renostter:nodejs assets/ ./public/assets/
 COPY --chown=renostter:nodejs client/ ./public/client/
