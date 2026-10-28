@@ -1,0 +1,11 @@
+[Unit]
+Description=Renostter ERP - confere o GitHub a cada 2 minutos
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
