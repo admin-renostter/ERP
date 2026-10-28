@@ -32,6 +32,7 @@ jobs:
           script: |
             set -e
             cd /opt/renostter-erp
+            ANTES=$(git rev-parse HEAD)
             # So avanca se o historico for linear (nunca faz merge no servidor)
             git pull --ff-only origin main
             echo "Commit: $(git log --oneline -1)"
@@ -48,9 +49,23 @@ jobs:
             echo "erp-app: $s"
             [ "$s" = "healthy" ]
 
-            # nginx: valida antes e recarrega sem derrubar conexoes
-            docker exec erp-nginx nginx -t
-            docker exec erp-nginx nginx -s reload
+            # nginx: valida ANTES de aplicar.
+            # nginx.conf e montado como arquivo unico: o git pull troca o arquivo
+            # e o container continua vendo o antigo -> precisa de restart.
+            # conf.d e montado como pasta -> basta reload (sem derrubar conexoes).
+            docker run --rm --add-host erp-app:127.0.0.1 \
+              -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+              -v "$PWD/nginx/conf.d:/etc/nginx/conf.d:ro" \
+              -v "$PWD/nginx/certs:/etc/nginx/certs:ro" \
+              nginx:1.27-alpine nginx -t
+            if git diff --quiet "$ANTES" HEAD -- nginx/nginx.conf; then
+              docker exec erp-nginx nginx -s reload
+              echo "nginx: reload"
+            else
+              docker restart erp-nginx
+              sleep 3
+              echo "nginx: restart (nginx.conf mudou)"
+            fi
 
             docker compose ps
             curl -fsS -o /dev/null -w "site: HTTP %{http_code}\n" https://erp.renostter.com/crm/
