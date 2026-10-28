@@ -56,10 +56,8 @@ function switchTab(tab) {
 
 async function api(url, opts = {}) {
   // 1. Garante token (auto-login se não tiver)
-  let token = localStorage.getItem('jwt');
-  if (!token) {
-    token = await ensureLoggedIn();
-  }
+  // Prefere a sessao atual do login; o 'jwt' antigo do localStorage e so reserva
+  let token = (await ensureLoggedIn()) || localStorage.getItem('jwt');
 
   // 2. Headers padrão
   const headers = {
@@ -105,33 +103,18 @@ async function api(url, opts = {}) {
 }
 
 async function ensureLoggedIn() {
-  // Tenta múltiplas combinações. Em dev/stage, sempre funciona com demo.
-  const candidates = [
-    { email: 'demo@renostter.com', password: 'senha123' },  // SQLite demo
-    { email: localStorage.getItem('user_email') || '', password: localStorage.getItem('user_password') || '' },
-  ].filter(c => c.email && c.password);
-
-  for (const creds of candidates) {
-    try {
-      const r = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(creds),
-      });
-      if (!r.ok) continue;
-      const j = await r.json();
-      if (j.accessToken) {
-        localStorage.setItem('jwt', j.accessToken);
-        localStorage.setItem('user_email', creds.email);
-        localStorage.setItem('user_password', creds.password);
-        if (j.refreshToken) localStorage.setItem('refresh', j.refreshToken);
-        if (j.user) localStorage.setItem('user', JSON.stringify(j.user));
-        console.log('[Auth] Auto-login OK como', creds.email);
-        return j.accessToken;
-      }
-    } catch (_) {}
-  }
-  console.warn('[Auth] Auto-login falhou — abra /crm/ para fazer login manual');
+  // Usa a sessao do login real (js/auth.js grava em sessionStorage 'rcrm_session').
+  // NUNCA faz login automatico nem guarda senha no navegador.
+  try { localStorage.removeItem('user_password'); } catch (_) {}
+  try {
+    const s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null');
+    if (s && s.accessToken) {
+      localStorage.setItem('jwt', s.accessToken);
+      if (s.refreshToken) localStorage.setItem('refresh', s.refreshToken);
+      return s.accessToken;
+    }
+  } catch (_) {}
+  console.warn('[Auth] Sem sessao - abra /crm/ para fazer login');
   return null;
 }
 

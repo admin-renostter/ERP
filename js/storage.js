@@ -270,20 +270,22 @@ function seedDatabase() {
         COLLECTIONS.forEach(c => localStorage.removeItem(db._store(c)));
     }
 
-    /* USERS — all emails lowercase to match doLogin() normalization.
+    /* USERS — apenas para exibicao offline (demonstracao). SEM senha: o login real
+       e feito no servidor (POST /api/auth/login) e nunca usa estes dados.
+       all emails lowercase to match doLogin() normalization.
        IMPORTANTE: id 'u1' é o Admin (Carlos), id 'u0' é Superadmin (Administrador Master).
        A partir de 2026-07-05 incluímos o Financeiro (read-only no fluxo de aprovação).
        OBS: o seed só roda na primeira vez (SEED_VERSION mismatch = wipe). Para forçar,
        mude SEED_VERSION em cima deste arquivo. */
     const users = [
-        { id: 'u0', name: 'Administrador Master', email: 'administrator@renostter.com', password: 'Renostter@', role: 'superadmin', twofa: true },
-        { id: 'u1', name: 'Carlos Admin', email: 'admin@renostter.com', password: 'admin123', role: 'admin', twofa: true },
-        { id: 'u2', name: 'Marina Silva', email: 'tecnico@renostter.com', password: 'tech123', role: 'tecnico', twofa: false },
-        { id: 'u3', name: 'João Empresa', email: 'joao@techcorp.com', password: 'client123', role: 'cliente', clientId: 'c1' },
-        { id: 'u4', name: 'Ana Clínica', email: 'ana@clinicaboa.com', password: 'client123', role: 'cliente', clientId: 'c2' },
-        { id: 'u5', name: 'Pedro Loja', email: 'pedro@lojacenter.com', password: 'client123', role: 'cliente', clientId: 'c3' },
-        { id: 'u6', name: 'Lucas Apt', email: 'lucas@email.com', password: 'client123', role: 'cliente', clientId: 'c4' },
-        { id: 'u7', name: 'Beatriz Financeiro', email: 'financeiro@renostter.com', password: 'fin123', role: 'financeiro', twofa: false },
+        { id: 'u0', name: 'Administrador Master', email: 'administrator@renostter.com', role: 'superadmin', twofa: true },
+        { id: 'u1', name: 'Carlos Admin', email: 'admin@renostter.com', role: 'admin', twofa: true },
+        { id: 'u2', name: 'Marina Silva', email: 'tecnico@renostter.com', role: 'tecnico', twofa: false },
+        { id: 'u3', name: 'João Empresa', email: 'joao@techcorp.com', role: 'cliente', clientId: 'c1' },
+        { id: 'u4', name: 'Ana Clínica', email: 'ana@clinicaboa.com', role: 'cliente', clientId: 'c2' },
+        { id: 'u5', name: 'Pedro Loja', email: 'pedro@lojacenter.com', role: 'cliente', clientId: 'c3' },
+        { id: 'u6', name: 'Lucas Apt', email: 'lucas@email.com', role: 'cliente', clientId: 'c4' },
+        { id: 'u7', name: 'Beatriz Financeiro', email: 'financeiro@renostter.com', role: 'financeiro', twofa: false },
     ];
     db.set('users', users.map(u => ({ ...u, createdAt: randomDate(90) })));
 
@@ -693,7 +695,6 @@ seedDatabase();
             id: 'u7',
             name: 'Beatriz Financeiro',
             email: 'financeiro@renostter.com',
-            password: 'fin123',
             role: 'financeiro',
             twofa: false,
             createdAt: new Date().toISOString()
