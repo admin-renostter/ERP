@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
 
-const API_BASE = 'http://184.107.156.130';
-const LOGIN_EMAIL = 'joaopaulo_pmartins@outlook.com';
-const LOGIN_PASSWORD = 'Grazi@17';
+// Credenciais e endereco vem do ambiente - NUNCA escrever senha aqui.
+//   E2E_BASE_URL=https://erp.renostter.com E2E_EMAIL=... E2E_PASSWORD=... npx playwright test
+const API_BASE = process.env.E2E_BASE_URL || 'https://erp.renostter.com';
+const LOGIN_EMAIL = process.env.E2E_EMAIL || '';
+const LOGIN_PASSWORD = process.env.E2E_PASSWORD || '';
 
 test.describe('Renostter ERP - Testes E2E', () => {
   
@@ -65,6 +67,7 @@ test.describe('Renostter ERP - Testes E2E', () => {
     });
 
     test('Login com credenciais válidas deve retornar token', async ({ page }) => {
+      test.skip(!LOGIN_EMAIL || !LOGIN_PASSWORD, 'defina E2E_EMAIL e E2E_PASSWORD para testar o login');
       await page.goto('/');
       
       const emailInput = page.locator('input[type="email"], input[name="email"]').first();

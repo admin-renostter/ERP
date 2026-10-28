@@ -12,7 +12,7 @@ export default defineConfig({
     ['junit', { outputFile: 'test-results/junit.xml' }],
   ],
   use: {
-    baseURL: 'http://184.107.156.130',
+    baseURL: process.env.E2E_BASE_URL || 'https://erp.renostter.com',
     trace: 'on-first-retry',
   },
   projects: [
