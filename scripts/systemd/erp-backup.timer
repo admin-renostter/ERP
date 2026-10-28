@@ -1,0 +1,10 @@
+[Unit]
+Description=Renostter ERP - backup diario as 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

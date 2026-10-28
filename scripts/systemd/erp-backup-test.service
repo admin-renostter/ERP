@@ -1,0 +1,10 @@
+[Unit]
+Description=Renostter ERP - teste mensal de restauracao do backup
+After=docker.service erp-backup.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/local/sbin/erp-backup-restore-test
+TimeoutStartSec=30min

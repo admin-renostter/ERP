@@ -1,0 +1,12 @@
+[Unit]
+Description=Renostter ERP - backup diario (banco + arquivos enviados)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/local/sbin/erp-backup
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle

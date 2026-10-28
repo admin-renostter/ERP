@@ -1,0 +1,9 @@
+[Unit]
+Description=Renostter ERP - teste de restauracao todo dia 2 as 05:00
+
+[Timer]
+OnCalendar=*-*-02 05:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
