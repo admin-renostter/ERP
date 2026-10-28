@@ -51,10 +51,11 @@ echo "pacote: $DEST/daily/$NAME.tar ($(du -h "$DEST/daily/$NAME.tar" | cut -f1))
 prune() { { ls -1t "$DEST/$1"/erp-*.tar 2>/dev/null || true; } | tail -n +$(( $2 + 1 )) | while read -r f; do rm -f "$f"; done; }
 prune daily "$KEEP_DAILY"; prune weekly "$KEEP_WEEKLY"; prune monthly "$KEEP_MONTHLY"
 
-# 6) Fora do servidor (fase 2, opcional)
+date -Iseconds > "$DEST/last-success"
+echo "=== Backup local concluido: $(ls "$DEST"/daily | wc -l) diarias, $(ls "$DEST"/weekly | wc -l) semanais, $(ls "$DEST"/monthly | wc -l) mensais"
+
+# 6) Fora do servidor (fase 2). Se falhar, o servico fica "failed" no journal,
+#    mas a copia local acima ja esta garantida.
 if [ -x /usr/local/sbin/erp-backup-offsite ]; then
     /usr/local/sbin/erp-backup-offsite "$DEST/daily/$NAME.tar"
 fi
-
-date -Iseconds > "$DEST/last-success"
-echo "=== Backup concluido: $(ls "$DEST"/daily | wc -l) diarias, $(ls "$DEST"/weekly | wc -l) semanais, $(ls "$DEST"/monthly | wc -l) mensais"
