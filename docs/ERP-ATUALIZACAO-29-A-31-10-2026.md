@@ -162,11 +162,11 @@ const tk=signAccessToken({userId:'diag',role:'superadmin',name:'diag',tenantId:'
 
 ## 8. Pendências
 
-1. ⏳ Commit/Push de `scripts/vps-auto-deploy.sh` e reinstalação no VPS (seção 6).
-2. ⏳ **Item 6 — Cora:** certificados reais (`CORA_CERT_PATH`/`CORA_KEY_PATH` ainda `dummy`) e `CORA_CLIENT_ID`; `/api/cobrancas/extrato` responde "Cora Authentication Failed" até lá.
-3. ⏳ Apagar `.env.bak-*` antigos no VPS.
-4. 🟡 Limpeza: container órfão `erp-webhook`; volumes `renostter-backups/logs/uploads/postgres-data/redis-data` (conferir que não têm dados úteis antes de remover); páginas e pastas antigas listadas no documento anterior.
-5. 🟡 `CORS_ORIGIN` / `CRM_FRONTEND_URL` ainda incluem endereços `localhost` — restringir à produção.
+1. ✅ Deploy tolera 502 passageiro — script reinstalado no VPS (31/10, laço de 6 tentativas na linha 96).
+2. ⏳ **Item 6 — Cora:** certificados reais (`CORA_CERT_PATH`/`CORA_KEY_PATH` ainda `dummy`) e `CORA_CLIENT_ID`; `/api/cobrancas/extrato` responde "Cora Authentication Failed" até lá. Plano: arquivos em `/opt/renostter-erp/secrets/cora/` (só root, fora do git), montados só leitura no app.
+3. ⏳ Apagar `.env.bak-*` antigos no VPS (lembrete agendado para 03/11/2026).
+4. ✅ Limpeza (31/10): removidos o container `erp-webhook` e 9 volumes abandonados (`renostter-backups/logs/uploads/postgres-data/redis-data`, `renostter-erp_erp-nginx-logs/redis-data/postgres-data`, `renostter-nginx-logs`) — todos sem uso; o único com banco (`renostter-erp_erp-postgres-data`, PG 15) foi inspecionado numa cópia isolada: **0 tabelas**. Volumes `renostter_*` (com sublinhado) são do outro sistema da VPS (Django/Carreiras, Portainer, Uptime Kuma) — não mexer. 🟡 Ainda restam páginas e pastas antigas listadas no documento anterior.
+5. ✅ CORS (31/10): `CRM_FRONTEND_URL=https://erp.renostter.com,https://carreiras.renostter.com` (sem `localhost`); `CORS_ORIGIN` removido do `.env` (não era usado pelo código). Chamada de outra origem é recusada. Confirmar se `carreiras.renostter.com` realmente usa a API; se não, retirar.
 6. 🟡 2FA continua só no navegador (não implementado no servidor).
 7. 🟡 Certificado Let's Encrypt vence ~30/12/2026 — confirmar renovação.
 8. 🟡 Lembrete: renovar a chave SMTP do Brevo antes de 31/10/2027.
