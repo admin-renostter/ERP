@@ -89,8 +89,16 @@ else
     echo "nginx: restart (nginx.conf mudou)"
 fi
 
-# 3) Conferencia final
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SITE" || true)
+# 3) Conferencia final. Logo apos o reload o nginx pode responder 502 por
+#    alguns segundos (workers novos ainda resolvendo o IP do app recriado):
+#    tenta ate 6 vezes, com 5 s de intervalo, antes de reverter.
+code=000
+for i in 1 2 3 4 5 6; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SITE" || true)
+    [ "$code" = "200" ] && break
+    echo "site: HTTP $code (tentativa $i/6)"
+    sleep 5
+done
 echo "site: HTTP $code"
 [ "$code" = "200" ] || rollback "site respondeu HTTP $code"
 
