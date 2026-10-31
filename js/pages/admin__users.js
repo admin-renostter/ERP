@@ -10,6 +10,9 @@
   def('confirmDeactivate', function () { return typeof confirmDeactivate !== 'undefined' ? confirmDeactivate : undefined; }, function (v) { confirmDeactivate = v; });
   def('confirmSetPassword', function () { return typeof confirmSetPassword !== 'undefined' ? confirmSetPassword : undefined; }, function (v) { confirmSetPassword = v; });
   def('createUser', function () { return typeof createUser !== 'undefined' ? createUser : undefined; }, function (v) { createUser = v; });
+  def('openLixeira', function () { return typeof openLixeira !== 'undefined' ? openLixeira : undefined; }, function (v) { openLixeira = v; });
+  def('restoreUser', function () { return typeof restoreUser !== 'undefined' ? restoreUser : undefined; }, function (v) { restoreUser = v; });
+  def('purgeUser', function () { return typeof purgeUser !== 'undefined' ? purgeUser : undefined; }, function (v) { purgeUser = v; });
   def('deleteUser', function () { return typeof deleteUser !== 'undefined' ? deleteUser : undefined; }, function (v) { deleteUser = v; });
   def('exportUsers', function () { return typeof exportUsers !== 'undefined' ? exportUsers : undefined; }, function (v) { exportUsers = v; });
   def('g', function () { return typeof g !== 'undefined' ? g : undefined; }, function (v) { g = v; });
@@ -139,7 +142,7 @@
                             : `<button class="btn btn-success btn-sm" title="Reativar" data-on-click="reactivate('${u.id}')">Reativar</button>`
                         }
                        ${session.role === 'superadmin'
-                            ? `<button class="btn btn-ghost btn-sm btn-icon" title="Excluir usuário (definitivo)" aria-label="Excluir usuário" data-on-click="deleteUser('${u.id}')">🗑️</button>`
+                            ? `<button class="btn btn-ghost btn-sm btn-icon" title="Excluir (vai para Usuários excluídos)" aria-label="Excluir usuário" data-on-click="deleteUser('${u.id}')">🗑️</button>`
                             : ''}`;
                 }
 
@@ -367,22 +370,97 @@
             renderTable();
         }
 
-        // Exclusão definitiva — só Super Admin (o servidor também confere).
-        // Confirmação nominal: é preciso digitar o e-mail do usuário.
+        // ── Exclusão (lixeira) — só Super Admin; o servidor também confere ──
         function deleteUser(id) {
             if (session.role !== 'superadmin') return toast('Permissão negada', 'Só o Super Admin pode excluir usuários.', 'error');
             const u = db.find('users', id);
             if (!u) return;
-            const digitado = window.prompt(
-                `Excluir definitivamente "${u.name}"?\n\nO acesso é removido na hora e não pode ser desfeito. ` +
-                `O histórico (chamados, auditoria) é mantido.\n\nPara confirmar, digite o e-mail: ${u.email}`);
-            if (digitado === null) return;
-            if (digitado.trim().toLowerCase() !== String(u.email).toLowerCase()) {
-                return toast('Exclusão cancelada', 'O e-mail digitado não confere.', 'warning');
-            }
+            if (!window.confirm(`Excluir "${u.name}" (${u.email})?\n\nO acesso é bloqueado na hora. Você pode restaurar depois em "Usuários excluídos".`)) return;
             try { db.delete('users', id); } catch (e) { return; } // db-remote já mostrou o erro do servidor
-            toast('Usuário excluído', `${u.name} (${u.email}) foi removido.`, 'success');
+            toast('Usuário excluído', `${u.name} foi para "Usuários excluídos". Dá para restaurar quando quiser.`, 'success');
             renderTable();
+            atualizarContagemLixeira();
+        }
+
+        let lixeira = [];
+        async function apiLixeira(method, path) {
+            const res = await fetch('/api/crm/equipe' + path, {
+                method,
+                headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) throw new Error(data.error || ('Erro ' + res.status));
+            return data;
+        }
+        async function atualizarContagemLixeira() {
+            if (session.role !== 'superadmin') return;
+            try {
+                lixeira = (await apiLixeira('GET', '?excluidos=1')).data || [];
+                const el = document.getElementById('lixeiraCount');
+                if (el) el.textContent = String(lixeira.length);
+            } catch (e) { /* silencioso: o botão continua funcionando */ }
+        }
+        function renderLixeira() {
+            const body = document.getElementById('lixeiraBody');
+            if (!lixeira.length) {
+                body.innerHTML = '<tr><td colspan="6" class="td-muted" style="text-align:center;padding:24px">Nenhum usuário excluído.</td></tr>';
+                return;
+            }
+            const fmt = (d) => d ? new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+            body.innerHTML = lixeira.map(u => `<tr>
+                    <td style="font-weight:600">${esc(u.name)}</td>
+                    <td>${esc(u.role)}</td>
+                    <td>${esc(u.email)}</td>
+                    <td>${fmt(u.excluidoEm)}</td>
+                    <td>${esc(u.excluidoPor || '—')}</td>
+                    <td style="white-space:nowrap">
+                        <button class="btn btn-success btn-sm" data-on-click="restoreUser('${u.id}')">Restaurar</button>
+                        <button class="btn btn-danger btn-sm" data-on-click="purgeUser('${u.id}')">Apagar de vez</button>
+                    </td>
+                </tr>`).join('');
+        }
+        async function openLixeira() {
+            if (session.role !== 'superadmin') return toast('Permissão negada', 'Só o Super Admin pode ver os usuários excluídos.', 'error');
+            openModal('modalLixeira');
+            document.getElementById('lixeiraBody').innerHTML = '<tr><td colspan="6" class="td-muted" style="text-align:center;padding:24px">Carregando…</td></tr>';
+            try {
+                lixeira = (await apiLixeira('GET', '?excluidos=1')).data || [];
+                document.getElementById('lixeiraCount').textContent = String(lixeira.length);
+                renderLixeira();
+            } catch (e) {
+                document.getElementById('lixeiraBody').innerHTML = `<tr><td colspan="6" class="td-muted" style="text-align:center;padding:24px">Não foi possível carregar: ${esc(e.message)}</td></tr>`;
+            }
+        }
+        async function restoreUser(id) {
+            const u = lixeira.find(x => x.id === id); if (!u) return;
+            if (!window.confirm(`Restaurar "${u.name}" (${u.email})?\n\nO usuário volta ativo, com a senha inicial e troca obrigatória no próximo login.`)) return;
+            try {
+                const r = await apiLixeira('POST', '/' + encodeURIComponent(id) + '/restaurar');
+                avisoConvite('Usuário restaurado', u.name, u.email, r.conviteEmail);
+                lixeira = lixeira.filter(x => x.id !== id);
+                document.getElementById('lixeiraCount').textContent = String(lixeira.length);
+                renderLixeira();
+                if (window.dbRemote && window.dbRemote.recarregar) window.dbRemote.recarregar();
+                renderTable();
+            } catch (e) { toast('Não foi possível restaurar', e.message, 'error'); }
+        }
+        async function purgeUser(id) {
+            const u = lixeira.find(x => x.id === id); if (!u) return;
+            const digitado = window.prompt(`Apagar "${u.name}" DE VEZ?\n\nIsso não pode ser desfeito. Para confirmar, digite o e-mail: ${u.email}`);
+            if (digitado === null) return;
+            if (digitado.trim().toLowerCase() !== String(u.email).toLowerCase()) return toast('Cancelado', 'O e-mail digitado não confere.', 'warning');
+            try {
+                await apiLixeira('DELETE', '/' + encodeURIComponent(id) + '/definitivo');
+                toast('Usuário apagado', `${u.name} foi removido definitivamente.`, 'success');
+                lixeira = lixeira.filter(x => x.id !== id);
+                document.getElementById('lixeiraCount').textContent = String(lixeira.length);
+                renderLixeira();
+            } catch (e) { toast('Não foi possível apagar', e.message, 'error'); }
+        }
+        if (session && session.role === 'superadmin') {
+            const btn = document.getElementById('btnLixeira');
+            if (btn) btn.style.display = '';
+            atualizarContagemLixeira();
         }
 
         function reactivate(id) {

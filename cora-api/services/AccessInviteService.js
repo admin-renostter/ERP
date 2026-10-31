@@ -45,10 +45,12 @@ function ttlEmTexto(ttl) {
 function montarEmail({ nome, email, perfil, link, motivo }) {
     const primeiroNome = esc(String(nome || '').trim().split(/\s+/)[0] || 'olá');
     const validade = ttlEmTexto(PasswordPolicy.INVITE_TOKEN_TTL);
-    const titulo = motivo === 'reset' ? 'Sua senha do Renostter ERP foi redefinida' : 'Seu acesso ao Renostter ERP foi liberado';
-    const intro = motivo === 'reset'
-        ? 'Um administrador redefiniu a sua senha. Para voltar a entrar, crie uma senha nova pelo botão abaixo.'
-        : 'Um administrador criou o seu usuário. Para começar, crie a sua senha pessoal pelo botão abaixo.';
+    const TEXTOS = {
+        reset: ['Sua senha do Renostter ERP foi redefinida', 'Um administrador redefiniu a sua senha. Para voltar a entrar, crie uma senha nova pelo botão abaixo.'],
+        restaurado: ['Seu acesso ao Renostter ERP foi restaurado', 'Um administrador restaurou o seu usuário. Por segurança, crie uma senha nova pelo botão abaixo.'],
+        novo: ['Seu acesso ao Renostter ERP foi liberado', 'Um administrador criou o seu usuário. Para começar, crie a sua senha pessoal pelo botão abaixo.'],
+    };
+    const [titulo, intro] = TEXTOS[motivo] || TEXTOS.novo;
     const html = `
 <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;background:#0D1117;color:#E6EDF3;border:1px solid #30363D;border-radius:10px;overflow:hidden">
   <div style="padding:22px 28px;border-bottom:1px solid #30363D;font-size:18px;font-weight:700">renostter <span style="font-weight:400;color:#8B949E">ERP</span></div>
@@ -74,7 +76,7 @@ function montarEmail({ nome, email, perfil, link, motivo }) {
 /**
  * Envia o convite. Nunca lança erro (a criação do usuário não pode falhar por causa do e-mail).
  * @param {{id:string,password:string,name?:string,nome?:string,email:string,role:string}} user  linha atual de `usuarios`
- * @param {'novo'|'reset'} motivo
+ * @param {'novo'|'reset'|'restaurado'} motivo
  * @returns {Promise<{mode:'smtp'|'log'|'falhou', error?:string}>}
  */
 async function enviarConvite(user, motivo = 'novo') {

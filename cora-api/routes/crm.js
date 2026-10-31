@@ -70,6 +70,9 @@ async function audit(req, acao, entidade, entidadeId, detalhes) {
 // ?todos=1 (tela de Usuarios): inclui inativos e o status do primeiro acesso.
 async function listarUsuarios() {
     try {
+        return await dbAll('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password, excluido_em, excluido_por FROM usuarios');
+    } catch (e0) { /* colunas da lixeira ainda nao existem */ }
+    try {
         return await dbAll('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password FROM usuarios');
     } catch (e) {
         // must_change_password ainda nao existe (ensureSchema nao rodou): lista sem ela
@@ -87,14 +90,34 @@ function usuarioPublico(u) {
         ativo: ativoDe(u),
         createdAt: u.created_at || null,
         pendingFirstAccess: Number(u.must_change_password) === 1,
+        excluidoEm: u.excluido_em || null,
     };
+}
+function excluidoDe(u) { return !!(u && u.excluido_em); }
+// Linha de exclusão do usuário (null se não está na lixeira ou a coluna não existe)
+async function infoExclusao(id) {
+    try {
+        const r = await dbGet('SELECT excluido_em, excluido_por FROM usuarios WHERE id = ?', [id]);
+        return r && r.excluido_em ? r : null;
+    } catch (e) { return null; }
 }
 
 router.get('/equipe', LER, async (req, res) => {
     try {
-        const todos = req.query.todos === '1';
         const rows = await listarUsuarios();
-        const data = rows.filter(u => todos || ativoDe(u)).map(usuarioPublico);
+        // ?excluidos=1 → lixeira (só Super Admin)
+        if (req.query.excluidos === '1') {
+            if (!req.auditInfo || req.auditInfo.role !== 'superadmin') {
+                return res.status(403).json({ success: false, error: 'Só o Super Admin pode ver os usuários excluídos.' });
+            }
+            const nomes = {}; rows.forEach(u => { nomes[u.id] = u.name || u.nome || u.email; });
+            const data = rows.filter(excluidoDe)
+                .map(u => ({ ...usuarioPublico(u), excluidoPor: nomes[u.excluido_por] || u.excluido_por || null }))
+                .sort((a, b) => String(b.excluidoEm).localeCompare(String(a.excluidoEm)));
+            return res.json({ success: true, data });
+        }
+        const todos = req.query.todos === '1';
+        const data = rows.filter(u => !excluidoDe(u) && (todos || ativoDe(u))).map(usuarioPublico);
         res.json({ success: true, data });
     } catch (e) { fail(res, e); }
 });
@@ -122,7 +145,12 @@ router.post('/equipe', ADMIN, async (req, res) => {
         if (role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode criar outro Super Admin.' });
 
         const existe = await dbGet('SELECT id FROM usuarios WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1', [email, email]);
-        if (existe) return res.status(409).json({ success: false, error: 'Já existe um usuário com este e-mail.' });
+        if (existe) {
+            const naLixeira = await infoExclusao(existe.id);
+            return res.status(409).json({ success: false, error: naLixeira
+                ? 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".'
+                : 'Já existe um usuário com este e-mail.' });
+        }
 
         const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
         await dbRun(
@@ -151,6 +179,7 @@ router.patch('/equipe/:id', ADMIN, async (req, res) => {
         const id = req.params.id;
         const alvo = await dbGet('SELECT id, role FROM usuarios WHERE id = ?', [id]);
         if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+        if (await infoExclusao(id)) return res.status(409).json({ success: false, error: 'Usuário excluído. Restaure-o antes de alterar.' });
         if (alvo.role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode alterar um Super Admin.' });
 
         const b = req.body || {};
@@ -188,6 +217,7 @@ router.post('/equipe/:id/reset-senha', ADMIN, async (req, res) => {
         const id = req.params.id;
         const alvo = await dbGet('SELECT id, role, password, name, nome, email FROM usuarios WHERE id = ?', [id]);
         if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+        if (await infoExclusao(id)) return res.status(409).json({ success: false, error: 'Usuário excluído. Use "Restaurar" em Usuários excluídos.' });
         if (alvo.role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode resetar a senha de um Super Admin.' });
         if (id === req.auditInfo.userId) return res.status(400).json({ success: false, error: 'Para trocar a sua própria senha, use o seu perfil.' });
 
@@ -200,32 +230,73 @@ router.post('/equipe/:id/reset-senha', ADMIN, async (req, res) => {
     } catch (e) { fail(res, e); }
 });
 
-// Exclusão definitiva de usuário — SÓ Super Admin.
-// Regras: não exclui a própria conta nem o último Super Admin; revoga as sessões
-// do usuário; histórico (chamados, auditoria) é preservado (FK SET NULL / nome gravado no log).
+// ───────── Exclusão de usuários (lixeira) — SÓ Super Admin ─────────
+// DELETE /equipe/:id            → move para "Usuários excluídos" (reversível)
+// POST   /equipe/:id/restaurar  → volta a ser ativo, com nova senha inicial + e-mail de acesso
+// DELETE /equipe/:id/definitivo → apaga de vez (só quem já está na lixeira)
+// Regras: não exclui a própria conta nem o último Super Admin; a exclusão derruba as sessões.
 const SUPER = requireRole('superadmin');
+
+async function revogarSessoes(id, motivo, por) {
+    try { await require('../services/JWTBlacklistService').revokeAllForUser(id, motivo, por); }
+    catch (e) { console.warn('[crm] revogar sessões falhou:', e.message); }
+}
+async function validarExclusao(req, res) {
+    const id = req.params.id;
+    if (id === req.auditInfo.userId) { res.status(400).json({ success: false, error: 'Você não pode excluir a própria conta.' }); return null; }
+    const alvo = await dbGet('SELECT id, name, nome, email, role, password FROM usuarios WHERE id = ?', [id]);
+    if (!alvo) { res.status(404).json({ success: false, error: 'Usuário não encontrado.' }); return null; }
+    if (alvo.role === 'superadmin') {
+        const r = await dbGet("SELECT COUNT(*) AS n FROM usuarios WHERE role = 'superadmin' AND ativo = 1 AND id <> ?", [id]);
+        if (!r || Number(r.n) < 1) { res.status(400).json({ success: false, error: 'Não é possível excluir o último Super Admin.' }); return null; }
+    }
+    return alvo;
+}
+
 router.delete('/equipe/:id', SUPER, async (req, res) => {
     try {
-        const id = req.params.id;
-        if (id === req.auditInfo.userId) return res.status(400).json({ success: false, error: 'Você não pode excluir a própria conta.' });
-        const alvo = await dbGet('SELECT id, name, nome, email, role FROM usuarios WHERE id = ?', [id]);
-        if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-        if (alvo.role === 'superadmin') {
-            const r = await dbGet("SELECT COUNT(*) AS n FROM usuarios WHERE role = 'superadmin' AND id <> ?", [id]);
-            if (!r || Number(r.n) < 1) return res.status(400).json({ success: false, error: 'Não é possível excluir o último Super Admin.' });
-        }
+        const alvo = await validarExclusao(req, res); if (!alvo) return;
+        if (await infoExclusao(alvo.id)) return res.status(409).json({ success: false, error: 'Este usuário já está em "Usuários excluídos".' });
+        await dbRun('UPDATE usuarios SET ativo = 0, excluido_em = CURRENT_TIMESTAMP, excluido_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [req.auditInfo.userId || null, alvo.id]);
+        await revogarSessoes(alvo.id, 'user_deleted', req.auditInfo.userId);
+        await audit(req, 'USUARIO_EXCLUIDO', 'usuarios', alvo.id, { email: alvo.email, nome: alvo.name || alvo.nome, role: alvo.role });
+        res.json({ success: true, lixeira: true });
+    } catch (e) { fail(res, e); }
+});
 
-        try { await require('../services/JWTBlacklistService').revokeAllForUser(id, 'user_deleted', req.auditInfo.userId); }
-        catch (e) { console.warn('[crm] revogar sessões do usuário excluído falhou:', e.message); }
+router.post('/equipe/:id/restaurar', SUPER, async (req, res) => {
+    try {
+        const id = req.params.id;
+        const alvo = await dbGet('SELECT id, name, nome, email, role, password FROM usuarios WHERE id = ?', [id]);
+        if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+        if (!(await infoExclusao(id))) return res.status(409).json({ success: false, error: 'Este usuário não está em "Usuários excluídos".' });
+        // Por segurança volta com a senha inicial e troca obrigatória (a senha antiga não vale mais)
+        await PasswordPolicy.recordHistory(id, alvo.password);
+        const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
+        await dbRun(`UPDATE usuarios SET ativo = 1, excluido_em = NULL, excluido_por = NULL, password = ?, must_change_password = 1,
+                     updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [hash, id]);
+        const convite = await AccessInvite.enviarConvite({ ...alvo, password: hash }, 'restaurado');
+        await audit(req, 'USUARIO_RESTAURADO', 'usuarios', id, { email: alvo.email, conviteEmail: convite.mode });
+        const u = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password FROM usuarios WHERE id = ?', [id]);
+        res.json({ success: true, data: usuarioPublico(u), conviteEmail: convite.mode });
+    } catch (e) { fail(res, e); }
+});
+
+router.delete('/equipe/:id/definitivo', SUPER, async (req, res) => {
+    try {
+        const alvo = await validarExclusao(req, res); if (!alvo) return;
+        if (!(await infoExclusao(alvo.id))) return res.status(409).json({ success: false, error: 'Mova o usuário para "Usuários excluídos" antes de apagar de vez.' });
+        await revogarSessoes(alvo.id, 'user_purged', req.auditInfo.userId);
         for (const sql of ['DELETE FROM password_history WHERE usuario_id = ?', 'DELETE FROM tenant_users WHERE usuario_id = ?']) {
-            try { await dbRun(sql, [id]); } catch (e) { /* tabela pode não existir */ }
+            try { await dbRun(sql, [alvo.id]); } catch (e) { /* tabela pode não existir */ }
         }
-        await dbRun('DELETE FROM usuarios WHERE id = ?', [id]);
-        await audit(req, 'USUARIO_EXCLUIDO', 'usuarios', id, { email: alvo.email, nome: alvo.name || alvo.nome, role: alvo.role });
+        await dbRun('DELETE FROM usuarios WHERE id = ?', [alvo.id]);
+        await audit(req, 'USUARIO_EXCLUIDO_DEFINITIVO', 'usuarios', alvo.id, { email: alvo.email, nome: alvo.name || alvo.nome, role: alvo.role });
         res.json({ success: true });
     } catch (e) {
         if (e && e.code === '23503') {
-            return res.status(409).json({ success: false, error: 'Este usuário tem registros vinculados e não pode ser excluído. Use "Desativar".' });
+            return res.status(409).json({ success: false, error: 'Este usuário tem registros vinculados e não pode ser apagado de vez. Ele pode continuar em "Usuários excluídos".' });
         }
         fail(res, e);
     }

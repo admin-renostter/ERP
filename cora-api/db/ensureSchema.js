@@ -43,6 +43,9 @@ const STATEMENTS = [
     // (impede reutilizar as 5 ultimas senhas). Usuarios existentes ficam com 0.
     `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS must_change_password INTEGER DEFAULT 0`,
     `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP`,
+    // Lixeira de usuários: exclusão reversível (área "Usuários excluídos", só Super Admin)
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS excluido_em TIMESTAMP`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS excluido_por TEXT`,
     `CREATE TABLE IF NOT EXISTS password_history (
         id SERIAL PRIMARY KEY,
         usuario_id TEXT NOT NULL,

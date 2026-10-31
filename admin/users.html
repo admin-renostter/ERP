@@ -270,6 +270,10 @@
                         </svg>
                         Exportar CSV
                     </button>
+                    <button class="btn btn-ghost btn-sm" id="btnLixeira" style="display:none" data-on-click="openLixeira()"
+                        title="Usuários excluídos — restaurar ou apagar de vez">
+                        🗑️ Usuários excluídos <span class="badge badge-gray" id="lixeiraCount" style="margin-left:4px">0</span>
+                    </button>
                 </div>
 
                 <!-- Table -->
@@ -455,6 +459,41 @@
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalConfirmDelete')">Cancelar</button>
                 <button class="btn btn-danger" data-on-click="confirmDeactivate()">Desativar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Modal: Usuários excluídos (lixeira — só Super Admin) ── -->
+    <div class="modal-overlay" id="modalLixeira">
+        <div class="modal" style="max-width:900px;width:calc(100% - 32px)">
+            <div class="modal-header">
+                <h3 class="modal-title">🗑️ Usuários excluídos</h3>
+                <button class="modal-close" data-on-click="closeModal('modalLixeira')">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="td-muted" style="margin:0 0 12px">Usuários excluídos não conseguem entrar. <strong>Restaurar</strong>
+                    devolve o acesso com a senha inicial e troca obrigatória (e envia o e-mail de acesso).
+                    <strong>Apagar de vez</strong> remove o cadastro definitivamente; o histórico de chamados e a auditoria são mantidos.</p>
+                <div class="table-wrapper" style="overflow-x:auto">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Usuário</th>
+                                <th>Perfil</th>
+                                <th>E-mail</th>
+                                <th>Excluído em</th>
+                                <th>Excluído por</th>
+                                <th>Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lixeiraBody">
+                            <tr><td colspan="6" class="td-muted" style="text-align:center;padding:24px">Carregando…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalLixeira')">Fechar</button>
             </div>
         </div>
     </div>
