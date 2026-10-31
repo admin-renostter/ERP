@@ -193,7 +193,7 @@
             try {
                 db.insert('users', { name, email, role, twofa, clientId, deactivated: false, photo, pendingFirstAccess: true, createdAt: new Date().toISOString() });
             } catch (e) { return; } // db-remote ja mostrou o erro do servidor
-            toast('Usuário criado!', `${name} — senha inicial 12345678 (troca obrigatória no 1º acesso)`, 'success');
+            avisoConvite('Usuário criado!', name, email, (db.ultimaResposta || {}).conviteEmail);
             closeModal('modalNewUser');
 
             // Reset fields
@@ -275,10 +275,21 @@
                 if (!res.ok || !data.success) return toast('Não foi possível resetar', data.error || ('Erro ' + res.status), 'error');
                 const all = db.get('users'); const i = all.findIndex(x => x.id === id);
                 if (i >= 0) { all[i].pendingFirstAccess = true; db.set('users', all); }
-                toast('Senha resetada', `${u.name} entra com 12345678 e define uma nova senha.`, 'success');
+                avisoConvite('Senha resetada', u.name, u.email, data.conviteEmail);
                 renderTable();
             } catch (e) {
                 toast('Sem conexão com o servidor', '', 'error');
+            }
+        }
+
+        // Aviso ao admin conforme o resultado do e-mail de acesso
+        function avisoConvite(titulo, nome, email, modo) {
+            if (modo === 'smtp') {
+                toast(titulo, `E-mail de acesso enviado para ${email}. ${nome} cria a própria senha pelo link (válido por 72h).`, 'success');
+            } else if (modo === 'falhou') {
+                toast(titulo + ' (e-mail não enviado)', `Falha no envio para ${email}. ${nome} pode entrar com 12345678 e criar a senha.`, 'warning');
+            } else {
+                toast(titulo + ' (sem envio de e-mail)', `O e-mail do sistema ainda não está configurado. ${nome} entra com 12345678 e cria a senha.`, 'warning');
             }
         }
 

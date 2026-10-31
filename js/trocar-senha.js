@@ -3,6 +3,15 @@
 // As regras espelham services/PasswordPolicy.js (o servidor valida de novo).
 
 (function () {
+  // Link do e-mail de acesso: trocar-senha.html#convite=<token>
+  const m = /[#&]convite=([^&]+)/.exec(window.location.hash || '');
+  if (m) {
+    try {
+      sessionStorage.setItem(auth.PWD_CHANGE_KEY, JSON.stringify({ changeToken: decodeURIComponent(m[1]), at: Date.now(), name: '', convite: true }));
+    } catch (e) { /* sessionStorage indisponível */ }
+    // Tira o token da barra de endereços e do histórico
+    history.replaceState(null, '', window.location.pathname);
+  }
   const pending = auth.pendingPasswordChange();
   if (!pending) {
     // Sem troca pendente (abriu a página direto ou o prazo de 15 min passou)
@@ -17,7 +26,9 @@
   const btn = $('btnSave');
   const errEl = $('pwdError');
 
-  if (pending.name) {
+  if (pending.convite) {
+    $('pwdLead').textContent = 'Bem-vindo ao Renostter ERP! Crie a sua senha pessoal para entrar.';
+  } else if (pending.name) {
     $('pwdLead').innerHTML = 'Olá, <strong></strong>. Este é o seu primeiro acesso: crie uma senha pessoal para ' +
       'continuar. A senha inicial <strong>12345678</strong> deixa de funcionar depois disso.';
     $('pwdLead').querySelector('strong').textContent = pending.name.split(' ')[0];

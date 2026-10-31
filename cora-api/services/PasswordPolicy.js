@@ -22,6 +22,8 @@ const { getJwtSecrets } = require('../middleware/authJWT');
 const DEFAULT_PASSWORD = process.env.DEFAULT_FIRST_PASSWORD || '12345678';
 const HISTORY_SIZE = 5;
 const CHANGE_TOKEN_TTL = '15m';
+// Link de convite enviado por e-mail ao criar/resetar usuário (uso único: invalida quando a senha muda)
+const INVITE_TOKEN_TTL = process.env.INVITE_TOKEN_TTL || '72h';
 const CHANGE_AUDIENCE = 'renostter-pwd-change';
 const ISSUER = 'renostter-crm';
 const ALGS = ['HS256', 'HS384', 'HS512'];
@@ -80,12 +82,12 @@ async function recordHistory(userId, oldHash) {
     }
 }
 
-function signChangeToken(user) {
+function signChangeToken(user, ttl = CHANGE_TOKEN_TTL) {
     const { current } = getJwtSecrets();
     return jwt.sign(
         { userId: user.id, purpose: 'pwd-change', ph: fingerprint(user.password) },
         current,
-        { algorithm: 'HS256', expiresIn: CHANGE_TOKEN_TTL, issuer: ISSUER, audience: CHANGE_AUDIENCE }
+        { algorithm: 'HS256', expiresIn: ttl, issuer: ISSUER, audience: CHANGE_AUDIENCE }
     );
 }
 
@@ -117,4 +119,5 @@ module.exports = {
     recordHistory,
     signChangeToken,
     verifyChangeToken,
+    INVITE_TOKEN_TTL,
 };

@@ -219,6 +219,7 @@
       avisar('Não foi possível salvar ' + NOME[col], r.error);
       throw new Error(r.error);
     }
+    db.ultimaResposta = r.data || null; // ex.: { conviteEmail: 'smtp' | 'log' | 'falhou' } ao criar usuário
     return rec;
   };
 

@@ -103,6 +103,7 @@ router.get('/equipe', LER, async (req, res) => {
 // Todo usuario novo (ou resetado) recebe a senha inicial e e obrigado a
 // troca-la no primeiro login (ver services/PasswordPolicy.js e /api/auth/set-password).
 const PasswordPolicy = require('../services/PasswordPolicy');
+const AccessInvite = require('../services/AccessInviteService');
 const PAPEIS = new Set(['superadmin', 'admin', 'tech', 'financeiro', 'cliente']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function papelDe(r) { return r === 'tecnico' ? 'tech' : r; }
@@ -137,9 +138,11 @@ router.post('/equipe', ADMIN, async (req, res) => {
             );
         } catch (e) { console.warn('[crm] vinculo tenant_users falhou:', e.message); }
 
-        await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role });
-        const u = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password FROM usuarios WHERE id = ?', [id]);
-        res.status(201).json({ success: true, data: usuarioPublico(u), senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
+        const u = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password, password FROM usuarios WHERE id = ?', [id]);
+        // E-mail "acesso liberado" com link de uso único para o usuário criar a senha
+        const convite = await AccessInvite.enviarConvite(u, 'novo');
+        await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode });
+        res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
     } catch (e) { fail(res, e); }
 });
 
@@ -183,7 +186,7 @@ router.patch('/equipe/:id', ADMIN, async (req, res) => {
 router.post('/equipe/:id/reset-senha', ADMIN, async (req, res) => {
     try {
         const id = req.params.id;
-        const alvo = await dbGet('SELECT id, role, password FROM usuarios WHERE id = ?', [id]);
+        const alvo = await dbGet('SELECT id, role, password, name, nome, email FROM usuarios WHERE id = ?', [id]);
         if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
         if (alvo.role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode resetar a senha de um Super Admin.' });
         if (id === req.auditInfo.userId) return res.status(400).json({ success: false, error: 'Para trocar a sua própria senha, use o seu perfil.' });
@@ -191,8 +194,9 @@ router.post('/equipe/:id/reset-senha', ADMIN, async (req, res) => {
         await PasswordPolicy.recordHistory(id, alvo.password);
         const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
         await dbRun('UPDATE usuarios SET password = ?, must_change_password = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [hash, id]);
-        await audit(req, 'USUARIO_SENHA_RESETADA', 'usuarios', id, {});
-        res.json({ success: true, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
+        const convite = await AccessInvite.enviarConvite({ ...alvo, password: hash }, 'reset');
+        await audit(req, 'USUARIO_SENHA_RESETADA', 'usuarios', id, { conviteEmail: convite.mode });
+        res.json({ success: true, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD, conviteEmail: convite.mode });
     } catch (e) { fail(res, e); }
 });
 

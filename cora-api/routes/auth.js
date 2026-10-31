@@ -336,7 +336,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         const user = await dbGet(
             `SELECT *
              FROM usuarios
-             WHERE LOWER(email) = ? OR LOWER(username) = ?
+             WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(username)) = ?
              LIMIT 1`,
             [identifier, identifier]
         );
@@ -417,7 +417,7 @@ router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) =
         const expired = e.name === 'TokenExpiredError';
         return res.status(401).json({
             success: false,
-            error: expired ? 'O tempo para trocar a senha expirou. Entre de novo com a senha inicial.' : 'Link de troca de senha inválido. Entre de novo.',
+            error: expired ? 'O prazo para criar a senha expirou. Peça ao administrador para reenviar o acesso ou entre com a senha inicial.' : 'Link de criação de senha inválido. Peça ao administrador para reenviar o acesso.',
             code: expired ? 'CHANGE_TOKEN_EXPIRED' : 'INVALID_CHANGE_TOKEN',
         });
     }

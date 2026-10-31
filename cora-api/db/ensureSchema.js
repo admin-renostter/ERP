@@ -50,6 +50,12 @@ const STATEMENTS = [
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_password_history_usuario ON password_history(usuario_id, created_at)`,
+    // E-mails/login salvos com espaço ou maiúscula impediam o login ("usuário não encontrado").
+    // Normaliza, exceto se isso criar duplicidade com outro usuário.
+    `UPDATE usuarios SET email = LOWER(TRIM(email)), username = LOWER(TRIM(COALESCE(username, email)))
+        WHERE email IS NOT NULL
+          AND (email <> LOWER(TRIM(email)) OR username IS NULL OR username <> LOWER(TRIM(username)))
+          AND NOT EXISTS (SELECT 1 FROM usuarios o WHERE o.id <> usuarios.id AND LOWER(TRIM(o.email)) = LOWER(TRIM(usuarios.email)))`,
     // Empresa padrao. Sem esta linha o tenantContext responde
     // "Tenant não encontrado: tnt_default" (404) para TODA rota autenticada da
     // API. O modo SQLite ja criava esta linha no database.js; o Postgres nao.
