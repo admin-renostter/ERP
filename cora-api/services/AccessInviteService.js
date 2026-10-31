@@ -12,29 +12,14 @@
  *
  * Sem SMTP configurado (SMTP_HOST/SMTP_USER no .env) o envio fica em modo LOG.
  */
-const nodemailer = require('nodemailer');
+const Mailer = require('./Mailer');
 const PasswordPolicy = require('./PasswordPolicy');
 
 const APP_URL = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
-const PERFIS = { superadmin: 'Super Admin', admin: 'Administrador', tech: 'Técnico', tecnico: 'Técnico', financeiro: 'Financeiro', cliente: 'Cliente' };
-
-let transporter = null;
-function smtpConfigurado() { return !!(process.env.SMTP_HOST && process.env.SMTP_USER); }
-function getTransporter() {
-    if (!transporter) {
-        const port = parseInt(process.env.SMTP_PORT, 10) || 587;
-        transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port,
-            secure: port === 465 || process.env.SMTP_SECURE === 'true',
-            auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-        });
-    }
-    return transporter;
-}
+const PERFIS = { superadmin: 'Super Admin', admin: 'Administrador', tech: 'Técnico', tecnico: 'Técnico', financeiro: 'Financeiro', cliente: 'Cliente', rh: 'RH' };
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const mascara = (email) => String(email).replace(/^(.).*(@.*)$/, '$1***$2');
+const mascara = Mailer.mascararEmail;
 
 function ttlEmTexto(ttl) {
     const m = /^(\d+)\s*([hd])$/.exec(String(ttl));
@@ -87,20 +72,9 @@ async function enviarConvite(user, motivo = 'novo', ttl = PasswordPolicy.INVITE_
         const link = `${APP_URL}/crm/trocar-senha.html#convite=${encodeURIComponent(token)}`;
         const { subject, html, text } = montarEmail({ nome: user.name || user.nome, email: user.email, perfil: user.role, link, motivo, ttl });
 
-        if (!smtpConfigurado()) {
-            // Modo LOG: registra o envio, mas NÃO imprime o link (é uma credencial).
-            console.log(`[Convite] [LOG MODE] SMTP não configurado — e-mail "${subject}" não enviado para ${mascara(user.email)}.`);
-            return { mode: 'log' };
-        }
-        const info = await getTransporter().sendMail({
-            from: process.env.SMTP_FROM || process.env.SMTP_USER,
-            to: user.email,
-            subject,
-            text,
-            html,
-        });
-        console.log(`[Convite] E-mail "${subject}" enviado para ${mascara(user.email)} — ${info.messageId}`);
-        return { mode: 'smtp' };
+        const r = await Mailer.enviarEmail({ to: user.email, subject, html, text });
+        if (r.mode === 'log') console.log(`[Convite] [LOG MODE] "${subject}" não enviado para ${mascara(user.email)}.`);
+        return r.mode === 'falhou' ? { mode: 'falhou', error: r.error } : { mode: r.mode };
     } catch (e) {
         console.error(`[Convite] Falha ao enviar para ${mascara(user && user.email)}:`, e.message);
         return { mode: 'falhou', error: e.message };

@@ -1,0 +1,38 @@
+// App Express mínimo com /api/rh atrás do authMiddleware, para testes de rota em PG real.
+// Chamar SÓ depois de prepararBanco() (database.js lê DB_DRIVER/DATABASE_URL ao carregar).
+const { load } = require('./_stubs');
+
+async function startRhApp() {
+    const express = require('express');
+    process.env.AUTH_MODE = 'jwt';
+    const app = express();
+    app.set('trust proxy', 1);
+    app.use(express.json());
+    app.use(load('middleware/authJWT').authMiddleware);
+    app.use('/api/rh', load('routes/rh'));
+    const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const base = 'http://127.0.0.1:' + srv.address().port;
+    const { signAccessToken } = load('middleware/authJWT');
+    const token = (userId, role) => signAccessToken({ userId, role, name: 'Teste ' + role, tenantId: 'tnt_default' });
+    const call = async (method, url, { tk, body, form } = {}) => {
+        const headers = tk ? { Authorization: 'Bearer ' + tk } : {};
+        let payload;
+        if (form) payload = form;
+        else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+        const r = await fetch(base + url, { method, headers, body: payload });
+        const ct = r.headers.get('content-type') || '';
+        const data = ct.includes('application/json') ? await r.json() : Buffer.from(await r.arrayBuffer());
+        return { status: r.status, body: data, headers: r.headers };
+    };
+    return { base, token, call, close: () => new Promise((r) => srv.close(r)) };
+}
+
+/** Grava usuários de teste (necessários para nomes de gestor e auditoria). */
+async function criarUsuarios(dbRun, lista) {
+    for (const [id, role] of lista) {
+        await dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo) VALUES (?, ?, ?, ?, ?, ?, 1)`,
+            [id, 'Usuário ' + id, 'Usuário ' + id, id + '@teste.com', id + '@teste.com', role]);
+    }
+}
+
+module.exports = { startRhApp, criarUsuarios };

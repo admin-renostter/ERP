@@ -19,6 +19,7 @@ function rootPath() {
 function redirectToDashboard(role) {
     const base = rootPath();
     if (role === 'superadmin' || role === 'admin') window.location.href = base + 'admin/dashboard.html';
+    else if (role === 'rh') window.location.href = base + 'admin/rh-vagas.html';
     else if (role === 'tecnico' || role === 'tech') window.location.href = base + 'tech/dashboard.html';
     else window.location.href = base + 'client/dashboard.html';
 }

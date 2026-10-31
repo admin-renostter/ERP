@@ -83,7 +83,7 @@ function startPoolWatchdog() {
         poolRef.end().catch(() => {});
       }
     });
-  }, 20_000);
+  }, 20_000).unref(); // não segura o processo aberto (scripts e testes terminam sozinhos)
 }
 
 // Proxy "pool" lazy — só tenta conectar quando alguém usar
@@ -244,7 +244,10 @@ async function dbAll(sql, params = []) {
  * Fecha o pool (usar em scripts de migração / shutdown).
  */
 async function close() {
-    await pool.end();
+    if (!_pool) return;
+    const p = _pool;
+    _pool = null;
+    await p.end();
 }
 
 module.exports = {

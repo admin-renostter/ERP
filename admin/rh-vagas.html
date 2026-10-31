@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Renostter CRM — Recrutamento</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <style>
+        .vagas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+        .vaga-card { display: flex; flex-direction: column; gap: 10px; padding: 18px; }
+        .vaga-card h3 { margin: 0; font-size: 1rem; line-height: 1.3; }
+        .vaga-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
+        .vaga-etapas { display: flex; flex-wrap: wrap; gap: 6px; }
+        .vaga-etapas span { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-tertiary, rgba(255,255,255,.06)); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+        .vaga-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); }
+        .vaga-aviso { font-size: 0.78rem; color: var(--orange); background: rgba(255,107,0,.08); border-radius: 6px; padding: 6px 10px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label" data-so-admin="1">Principal</div>
+                <a class="nav-item" href="dashboard.html" data-so-admin="1">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
+                    <span>Dashboard</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">–</strong>
+                        <span id="sidebarUserRole">–</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="hamburger" id="hamburger" aria-label="Abrir menu">☰</button>
+                    <span class="page-title">Recrutamento — Vagas</span>
+                </div>
+                <div class="topbar-right">
+                    <button class="btn btn-primary btn-sm" id="btnNovaVaga" style="display:none" data-on-click="abrirNovaVaga()">+ Nova vaga</button>
+                </div>
+            </header>
+
+            <div class="page-body">
+                <div class="filters-bar" style="margin-bottom:16px">
+                    <div class="search-box">
+                        <input type="text" id="busca" placeholder="Buscar por título ou área…" data-on-input="renderVagas()" />
+                    </div>
+                    <select class="filter-select" id="filtroSituacao" data-on-change="renderVagas()">
+                        <option value="">Todas as situações</option>
+                        <option value="rascunho">Rascunho</option>
+                        <option value="em_aprovacao">Em aprovação</option>
+                        <option value="ajustes_solicitados">Ajustes solicitados</option>
+                        <option value="aberta">Aberta</option>
+                        <option value="pausada">Pausada</option>
+                        <option value="preenchida">Preenchida</option>
+                        <option value="encerrada">Encerrada</option>
+                        <option value="rejeitada">Rejeitada</option>
+                    </select>
+                </div>
+                <div id="vagas" class="vagas-grid">
+                    <div class="td-muted" style="padding:32px">Carregando vagas…</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: criar/editar vaga -->
+    <div class="modal-overlay" id="modalVaga">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalVagaTitulo">Nova vaga</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalVaga')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="vagaId" />
+                <div class="form-group">
+                    <label class="form-label" for="vTitulo">Título <span class="form-required">*</span></label>
+                    <input class="form-input" id="vTitulo" maxlength="150" placeholder="Ex.: Técnico de refrigeração" />
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="vTipo">Tipo de contrato <span class="form-required">*</span></label>
+                        <select class="form-input" id="vTipo">
+                            <option value="CLT">CLT</option>
+                            <option value="PJ">PJ</option>
+                            <option value="Estagio">Estágio</option>
+                            <option value="Freelancer">Freelancer</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="vModalidade">Modalidade</label>
+                        <select class="form-input" id="vModalidade">
+                            <option value="presencial">Presencial</option>
+                            <option value="hibrido">Híbrido</option>
+                            <option value="remoto">Remoto</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="vArea">Área</label>
+                        <input class="form-input" id="vArea" maxlength="100" placeholder="Ex.: Operação" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="vLocal">Local</label>
+                        <input class="form-input" id="vLocal" maxlength="100" placeholder="Ex.: São Paulo – SP" />
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="vSalarioTipo">Informação salarial</label>
+                        <select class="form-input" id="vSalarioTipo" data-on-change="toggleSalario()">
+                            <option value="a_combinar">A combinar</option>
+                            <option value="valor">Valor ou faixa</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="grupoSalario" style="display:none">
+                        <label class="form-label" for="vSalario">Valor ou faixa</label>
+                        <input class="form-input" id="vSalario" maxlength="80" placeholder="Ex.: R$ 3.200 a R$ 3.800" />
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label" for="vQuantidade">Quantidade de vagas</label>
+                        <input class="form-input" id="vQuantidade" type="number" min="1" max="50" value="1" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="vExpira">Expira em</label>
+                        <input class="form-input" id="vExpira" type="date" />
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="vGestor">Gestor da área (avalia os candidatos)</label>
+                    <select class="form-input" id="vGestor"><option value="">— Sem gestor —</option></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="vDescricao">Descrição <span class="form-required">*</span></label>
+                    <textarea class="form-input form-textarea" id="vDescricao" rows="4"></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="vRequisitos">Requisitos (um por linha — os 5 primeiros entram na nota de aderência)</label>
+                    <textarea class="form-input form-textarea" id="vRequisitos" rows="4" placeholder="NR-10&#10;Experiência com split e VRF&#10;CNH B"></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="vBeneficios">Benefícios</label>
+                    <textarea class="form-input form-textarea" id="vBeneficios" rows="2"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalVaga')">Cancelar</button>
+                <button class="btn btn-primary" id="btnSalvarVaga" data-on-click="salvarVaga()">Salvar rascunho</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: motivo (pedir ajustes / rejeitar) -->
+    <div class="modal-overlay" id="modalMotivo">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalMotivoTitulo">Pedir ajustes</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalMotivo')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label" for="motivoTexto">Motivo <span class="form-required">*</span></label>
+                    <textarea class="form-input form-textarea" id="motivoTexto" rows="4"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalMotivo')">Cancelar</button>
+                <button class="btn btn-danger" id="btnConfirmarMotivo" data-on-click="confirmarMotivo()">Enviar</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/pages/admin__rh-vagas.js"></script>
+</body>
+
+</html>

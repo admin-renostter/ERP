@@ -184,6 +184,8 @@ function initSidebar() {
             superadmin: '👑 Super Admin',
             tecnico: 'Técnico',
             cliente: 'Cliente',
+            rh: 'RH',
+            financeiro: 'Financeiro',
         };
         if (nameEl) nameEl.textContent = session.name;
         if (roleEl) roleEl.textContent = roleLabels[session.role] || session.role;
@@ -201,7 +203,8 @@ function initSidebar() {
         // Inject "Usuários" nav link dynamically for superadmin and admin
         if (session.role === 'superadmin' || session.role === 'admin') {
             const nav = document.querySelector('.sidebar-nav');
-            if (nav && !document.getElementById('navUsers')) {
+            // Não duplica: várias páginas já trazem o link "Usuários" fixo no HTML
+            if (nav && !document.getElementById('navUsers') && !nav.querySelector('a[href$="users.html"]')) {
                 // Add "Sistema" section before injecting
                 const sectionLabel = document.createElement('div');
                 sectionLabel.className = 'nav-section-label';
@@ -220,6 +223,10 @@ function initSidebar() {
                 nav.appendChild(link);
             }
         }
+
+        // Módulo de RH: link "Recrutamento" para RH/Admin/Super Admin; para os demais,
+        // só se a pessoa for gestora de alguma vaga (a API filtra as vagas dela).
+        injetarLinkRh(session);
 
         // Hide 'Financeiro' link for technicians strictly on the 'Base de Conhecimento' page
         if (session.role === 'tecnico' && window.location.pathname.endsWith('knowledge.html')) {
@@ -276,6 +283,32 @@ function initSidebar() {
 }
 
 /** Resolve relative path to users.html from any admin/* page */
+function injetarLinkRh(session) {
+    const nav = document.querySelector('.sidebar-nav');
+    if (!nav || document.getElementById('navRh') || session.role === 'cliente') return;
+    const isInAdmin = window.location.pathname.includes('/admin/');
+    const href = isInAdmin ? 'rh-vagas.html' : '../admin/rh-vagas.html';
+    const adicionar = () => {
+        if (document.getElementById('navRh')) return;
+        const label = document.createElement('div');
+        label.className = 'nav-section-label';
+        label.textContent = 'RH';
+        const link = document.createElement('a');
+        link.id = 'navRh';
+        link.className = 'nav-item';
+        link.href = href;
+        link.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Recrutamento</span>';
+        if (/\/rh-vaga(s)?\.html$/.test(window.location.pathname)) link.classList.add('active');
+        nav.appendChild(label);
+        nav.appendChild(link);
+    };
+    if (['superadmin', 'admin', 'rh'].includes(session.role)) return adicionar();
+    fetch('/api/rh/vagas?minhas=1', { headers: auth.authHeader() })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && Array.isArray(d.data) && d.data.length) adicionar(); })
+        .catch(() => { /* sem RH para este usuário */ });
+}
+
 function resolveUsersPath() {
     const depth = window.location.pathname.replace(/\\/g, '/').split('/').length - 2;
     // If already in admin folder, just 'users.html'; if at root, 'admin/users.html'

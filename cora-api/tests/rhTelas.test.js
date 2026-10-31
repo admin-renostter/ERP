@@ -1,0 +1,40 @@
+// RH — telas: sem script inline nem on*= (CSP), e todo handler data-on-* existe no __cspScope da página.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const RAIZ = path.join(__dirname, '..', '..');
+const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+const TELAS = [
+    ['admin/rh-vagas.html', 'js/pages/admin__rh-vagas.js'],
+    ['admin/rh-vaga.html', 'js/pages/admin__rh-vaga.js'],
+];
+
+for (const [html, js] of TELAS) {
+    test(`${html}: compatível com a CSP`, () => {
+        const h = ler(html);
+        const j = ler(js);
+        assert.doesNotMatch(h, /<script(?![^>]*\bsrc=)[^>]*>/i, 'sem <script> inline');
+        assert.doesNotMatch(h, /\son[a-z]+\s*=/i, 'sem atributos on*=');
+        assert.ok(h.includes(`../${js}`), 'carrega o JS da página');
+        assert.ok(h.includes('../js/csp-events.js') && h.includes('../js/api-auth.js'), 'carrega csp-events e api-auth');
+        const escopo = new Set([...j.matchAll(/def\('([A-Za-z_$][\w$]*)'/g)].map((m) => m[1]));
+        const usados = new Set();
+        const htmlEJs = h + '\n' + j; // HTML gerado pelo JS também usa data-on-*
+        for (const m of htmlEJs.matchAll(/data-on-[a-z]+="([^"]*)"/g)) {
+            for (const f of m[1].matchAll(/(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*\(/g)) usados.add(f[1]);
+        }
+        for (const nome of usados) assert.ok(escopo.has(nome), `"${nome}" usado em data-on-* precisa estar no __cspScope de ${js}`);
+    });
+}
+
+test('menu, redirecionamento e perfil RH ligados', () => {
+    const utils = ler('js/utils.js');
+    assert.match(utils, /navRh/, 'initSidebar injeta o link do RH');
+    assert.match(utils, /rh:\s*'RH'/, 'rótulo do perfil RH');
+    assert.match(ler('js/auth.js'), /role === 'rh'[^\n]*rh-vagas\.html/, 'perfil rh entra pela tela de vagas');
+    const users = ler('admin/users.html');
+    assert.equal((users.match(/<option value="rh">RH<\/option>/g) || []).length, 3, 'opção RH em cadastro, edição e filtro');
+    assert.match(ler('js/pages/admin__users.js'), /rh:\s*'<span class="badge/, 'etiqueta do perfil RH');
+});

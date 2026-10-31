@@ -127,7 +127,7 @@ router.get('/equipe', LER, async (req, res) => {
 // troca-la no primeiro login (ver services/PasswordPolicy.js e /api/auth/set-password).
 const PasswordPolicy = require('../services/PasswordPolicy');
 const AccessInvite = require('../services/AccessInviteService');
-const PAPEIS = new Set(['superadmin', 'admin', 'tech', 'financeiro', 'cliente']);
+const PAPEIS = new Set(['superadmin', 'admin', 'tech', 'financeiro', 'cliente', 'rh']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function papelDe(r) { return r === 'tecnico' ? 'tech' : r; }
 function ehSuper(req) { return req.auditInfo && req.auditInfo.role === 'superadmin'; }

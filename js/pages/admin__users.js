@@ -52,6 +52,7 @@
                 admin: '<span class="badge badge-blue">Admin</span>',
                 tecnico: '<span class="badge badge-orange">Técnico</span>',
                 financeiro: '<span class="badge badge-gray">Financeiro</span>',
+                rh: '<span class="badge badge-blue">RH</span>',
                 cliente: '<span class="badge badge-green">Cliente</span>',
             };
             return map[role] || `<span class="badge badge-gray">${role}</span>`;
