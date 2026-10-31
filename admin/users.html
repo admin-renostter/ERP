@@ -254,6 +254,7 @@
                         <option value="superadmin">Super Admin</option>
                         <option value="admin">Admin</option>
                         <option value="tecnico">Técnico</option>
+                        <option value="financeiro">Financeiro</option>
                         <option value="cliente">Cliente</option>
                     </select>
                     <select class="filter-select" id="filterStatus" data-on-change="renderTable()">
@@ -344,8 +345,10 @@
                     <div class="form-group">
                         <label class="form-label">Perfil *</label>
                         <select class="form-input" id="newRole" data-on-change="toggleClientField()">
+                            <!-- Padrão = menor acesso (Técnico). Admin/Super Admin só se escolhido de propósito. -->
+                            <option value="tecnico" selected>Técnico</option>
+                            <option value="financeiro">Financeiro</option>
                             <option value="admin">Admin</option>
-                            <option value="tecnico">Técnico</option>
                             <option value="cliente">Cliente</option>
                             <option value="superadmin">Super Admin</option>
                         </select>
@@ -421,8 +424,9 @@
                     <div class="form-group">
                         <label class="form-label">Perfil</label>
                         <select class="form-input" id="editRole">
-                            <option value="admin">Admin</option>
                             <option value="tecnico">Técnico</option>
+                            <option value="financeiro">Financeiro</option>
+                            <option value="admin">Admin</option>
                             <option value="cliente">Cliente</option>
                             <option value="superadmin">Super Admin</option>
                         </select>

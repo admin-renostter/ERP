@@ -80,14 +80,6 @@ async function doLogin() {
   }
 }
 
-function toggleDemo() {
-  const box = document.getElementById('demoCreds');
-  const btn = document.getElementById('demoToggle');
-  const visible = box.style.display !== 'none';
-  box.style.display = visible ? 'none' : 'block';
-  btn.textContent = visible ? '▼ Mostrar credenciais de demo' : '▲ Ocultar demo';
-}
-
 // ---- Ligacao dos eventos (antes feita via onclick="" inline no HTML,
 // bloqueado pelo CSP) ----
 document.querySelectorAll('.portal-tab').forEach(btn => {
@@ -103,13 +95,6 @@ if (loginPasswordEl) {
 
 const btnLoginEl = document.getElementById('btnLogin');
 if (btnLoginEl) btnLoginEl.addEventListener('click', doLogin);
-
-document.querySelectorAll('.copy-btn-demo').forEach(btn => {
-  btn.addEventListener('click', () => fillCreds(btn.dataset.email, btn.dataset.pass, btn.dataset.role));
-});
-
-const demoToggleEl = document.getElementById('demoToggle');
-if (demoToggleEl) demoToggleEl.addEventListener('click', toggleDemo);
 
 // Etapa de 2FA: verify2FA()/back2FA() nao existem em nenhum arquivo do
 // projeto (ja era assim antes desta correcao — recurso incompleto/nao

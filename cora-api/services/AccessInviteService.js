@@ -42,12 +42,13 @@ function ttlEmTexto(ttl) {
     return m[2] === 'd' ? `${m[1]} dia(s)` : `${m[1]} horas`;
 }
 
-function montarEmail({ nome, email, perfil, link, motivo }) {
+function montarEmail({ nome, email, perfil, link, motivo, ttl }) {
     const primeiroNome = esc(String(nome || '').trim().split(/\s+/)[0] || 'olá');
-    const validade = ttlEmTexto(PasswordPolicy.INVITE_TOKEN_TTL);
+    const validade = ttlEmTexto(ttl || PasswordPolicy.INVITE_TOKEN_TTL);
     const TEXTOS = {
         reset: ['Sua senha do Renostter ERP foi redefinida', 'Um administrador redefiniu a sua senha. Para voltar a entrar, crie uma senha nova pelo botão abaixo.'],
         restaurado: ['Seu acesso ao Renostter ERP foi restaurado', 'Um administrador restaurou o seu usuário. Por segurança, crie uma senha nova pelo botão abaixo.'],
+        esqueci: ['Redefinição de senha do Renostter ERP', 'Recebemos um pedido para redefinir a sua senha. Se foi você, crie uma senha nova pelo botão abaixo. Se não foi, ignore este e-mail: a sua senha atual continua valendo.'],
         novo: ['Seu acesso ao Renostter ERP foi liberado', 'Um administrador criou o seu usuário. Para começar, crie a sua senha pessoal pelo botão abaixo.'],
     };
     const [titulo, intro] = TEXTOS[motivo] || TEXTOS.novo;
@@ -76,14 +77,15 @@ function montarEmail({ nome, email, perfil, link, motivo }) {
 /**
  * Envia o convite. Nunca lança erro (a criação do usuário não pode falhar por causa do e-mail).
  * @param {{id:string,password:string,name?:string,nome?:string,email:string,role:string}} user  linha atual de `usuarios`
- * @param {'novo'|'reset'|'restaurado'} motivo
+ * @param {'novo'|'reset'|'restaurado'|'esqueci'} motivo
+ * @param {string} [ttl] validade do link (ex.: '72h'; "esqueci" usa 1h)
  * @returns {Promise<{mode:'smtp'|'log'|'falhou', error?:string}>}
  */
-async function enviarConvite(user, motivo = 'novo') {
+async function enviarConvite(user, motivo = 'novo', ttl = PasswordPolicy.INVITE_TOKEN_TTL) {
     try {
-        const token = PasswordPolicy.signChangeToken(user, PasswordPolicy.INVITE_TOKEN_TTL);
+        const token = PasswordPolicy.signChangeToken(user, ttl);
         const link = `${APP_URL}/crm/trocar-senha.html#convite=${encodeURIComponent(token)}`;
-        const { subject, html, text } = montarEmail({ nome: user.name || user.nome, email: user.email, perfil: user.role, link, motivo });
+        const { subject, html, text } = montarEmail({ nome: user.name || user.nome, email: user.email, perfil: user.role, link, motivo, ttl });
 
         if (!smtpConfigurado()) {
             // Modo LOG: registra o envio, mas NÃO imprime o link (é uma credencial).

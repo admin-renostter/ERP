@@ -59,6 +59,7 @@ const PUBLIC_PATHS = new Set([
     '/api/auth/login',
     '/api/auth/refresh',
     '/api/auth/set-password', // primeiro acesso: valida o changeToken no proprio handler
+    '/api/auth/forgot-password', // "Esqueci minha senha": resposta sempre igual, envia link por e-mail
     '/api/auth/signup', // Modelo Híbrido — self-signup do trial SaaS (sem JWT prévio)
     // UI estática (auth é feita via Authorization header no fetch)
     '/crm',

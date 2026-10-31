@@ -403,6 +403,43 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
  * Returns: a mesma sessão do /login (accessToken, refreshToken, user...).
  * Rota pública (o changeToken é validado aqui): ver PUBLIC_PATHS em authJWT.
  */
+/**
+ * POST /api/auth/forgot-password   Body: { email }
+ * "Esqueci minha senha": se o e-mail for de um usuário ativo, envia um link de uso
+ * único (1h) para criar uma senha nova (trocar-senha.html#convite=...).
+ * A resposta é SEMPRE a mesma — não revela se o e-mail existe.
+ * A senha atual continua valendo até a pessoa criar a nova.
+ */
+const forgotLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 5, message: 'Muitos pedidos de redefinição. Aguarde alguns minutos.' });
+const FORGOT_TTL = process.env.FORGOT_TOKEN_TTL || '1h';
+const forgotUltimoEnvio = new Map(); // e-mail → timestamp (1 envio a cada 2 min por conta)
+router.post('/forgot-password', forgotLimiter.middleware(), async (req, res) => {
+    const ip = clientIp(req);
+    const email = String((req.body && req.body.email) || '').trim().toLowerCase();
+    const resposta = { success: true, message: 'Se o e-mail estiver cadastrado, você vai receber um link para criar uma nova senha.' };
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return res.json(resposta);
+
+    const agora = Date.now();
+    if (agora - (forgotUltimoEnvio.get(email) || 0) < 2 * 60_000) return res.json(resposta);
+    forgotUltimoEnvio.set(email, agora);
+    if (forgotUltimoEnvio.size > 5000) forgotUltimoEnvio.clear();
+
+    // Responde já; o envio acontece em segundo plano (mesmo tempo de resposta com ou sem conta)
+    res.json(resposta);
+    try {
+        const user = await dbGet(`SELECT * FROM usuarios WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(username)) = ? LIMIT 1`, [email, email]);
+        const ativo = user && !(user.ativo === 0 || user.ativo === false || user.ativo === '0') && !user.excluido_em;
+        if (!ativo || !user.email) return;
+        const r = await require('../services/AccessInviteService').enviarConvite(user, 'esqueci', FORGOT_TTL);
+        await dbRun(
+            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [user.id, user.name || user.nome || '', 'SENHA_ESQUECIDA_LINK_ENVIADO', 'usuarios', user.id, JSON.stringify({ ip, email: r.mode }), ip]
+        ).catch(() => {});
+    } catch (e) {
+        console.warn('[Auth] esqueci minha senha falhou:', e.message);
+    }
+});
+
 router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) => {
     const ip = clientIp(req);
     const { changeToken, newPassword } = req.body || {};

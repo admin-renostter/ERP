@@ -64,44 +64,26 @@
                 return;
             }
 
-            // Verificar se Worker está configurado
-            if (RESET_WORKER_URL.includes('SEU_USUARIO')) {
-                // Modo de desenvolvimento: mostrar aviso e simular envio
-                console.warn('[RCRM] Worker URL não configurada. Usando modo de simulação.');
-                useFallback(email);
-                return;
-            }
-
+            // Servidor do ERP envia um link de uso único (válido por 1h) para o e-mail.
+            // A resposta é sempre a mesma, exista ou não a conta (não revela cadastros).
             setLoading('btnRequest', true, 'Enviando...');
-
             try {
-                const res = await fetch(RESET_WORKER_URL + '/request', {
+                const res = await fetch('/api/auth/forgot-password', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email }),
                 });
-
-                const data = await res.json();
-
-                if (!res.ok || !data.ok) {
-                    throw new Error(data.error || 'Erro ao enviar e-mail');
-                }
-
-                // Worker retornou token HMAC (código ficou APENAS no e-mail)
-                resetEmailGlobal = email;
-                resetTokenGlobal = data.token;
-                resetExpiresGlobal = data.expires;
-
+                const data = await res.json().catch(() => ({}));
+                if (res.status === 429) throw new Error(data.error || 'Muitos pedidos. Aguarde alguns minutos e tente de novo.');
+                if (!res.ok) throw new Error(data.error || 'Não foi possível enviar agora. Tente de novo em instantes.');
                 document.getElementById('sentEmailLabel').textContent = email;
                 showStep(2);
-                setTimeout(() => document.getElementById('resetCode')?.focus(), 150);
-                toast(isResend ? 'Código reenviado' : 'E-mail enviado', 'Verifique sua caixa de entrada.', 'success');
-
+                toast(isResend ? 'Pedido reenviado' : 'Pedido recebido', 'Se o e-mail estiver cadastrado, o link chega em instantes.', 'success');
             } catch (err) {
                 errEl.textContent = err.message || 'Falha ao enviar. Tente novamente.';
                 errEl.classList.add('visible');
             } finally {
-                setLoading('btnRequest', false, 'Enviar Código');
+                setLoading('btnRequest', false, 'Enviar link');
             }
         }
 

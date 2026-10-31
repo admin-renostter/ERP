@@ -51,6 +51,7 @@
                 superadmin: '<span class="badge role-badge-superadmin">👑 Super Admin</span>',
                 admin: '<span class="badge badge-blue">Admin</span>',
                 tecnico: '<span class="badge badge-orange">Técnico</span>',
+                financeiro: '<span class="badge badge-gray">Financeiro</span>',
                 cliente: '<span class="badge badge-green">Cliente</span>',
             };
             return map[role] || `<span class="badge badge-gray">${role}</span>`;
@@ -205,6 +206,8 @@
 
             // Reset fields
             document.getElementById('newName').value = '';
+            document.getElementById('newRole').value = 'tecnico'; // volta ao perfil de menor acesso
+            toggleClientField();
             document.getElementById('newEmail').value = '';
             removePhoto('new');
 
