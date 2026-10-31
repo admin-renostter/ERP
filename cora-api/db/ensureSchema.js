@@ -65,6 +65,39 @@ const STATEMENTS = [
     `INSERT INTO tenants (id, slug, nome, plano, status)
         VALUES ('tnt_default', 'default', 'Renostter (Padrão)', 'enterprise', 'ativo')
         ON CONFLICT DO NOTHING`,
+    // Multiempresa (item 10): tabela de vínculo usuário ↔ empresa. Sem ela o login
+    // avisa "relation tenant_users does not exist" e o vínculo abaixo falha.
+    `CREATE TABLE IF NOT EXISTS tenant_users (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        role TEXT DEFAULT 'user',
+        ativo INTEGER DEFAULT 1,
+        convidado_por TEXT,
+        convidado_em TIMESTAMP,
+        aceito_em TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (tenant_id, usuario_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_tenant_users_user ON tenant_users(usuario_id, ativo)`,
+    // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
+    // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
+    // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.
+    `DO $$
+    DECLARE t text;
+    BEGIN
+        FOREACH t IN ARRAY ARRAY['clientes','contratos','cobrancas','cobrancas_recorrentes','equipamentos',
+            'manutencoes_preventivas','checklist_registros','faturas','itens_fatura','leads','cotacoes',
+            'cotacao_itens','chamados','avaliacoes','pending_approvals','inventory','logs_auditoria',
+            'logs_notificacoes','webhooks_recebidos','contratos_gerados']
+        LOOP
+            IF to_regclass('public.' || t) IS NOT NULL THEN
+                EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT %L', t, 'tnt_default');
+                EXECUTE format('UPDATE %I SET tenant_id = %L WHERE tenant_id IS NULL', t, 'tnt_default');
+                EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %I (tenant_id)', 'idx_' || t || '_tenant_id', t);
+            END IF;
+        END LOOP;
+    END $$`,
     // Vincula os usuarios ativos a empresa padrao (mesma regra do modo SQLite).
     `INSERT INTO tenant_users (id, tenant_id, usuario_id, role, ativo, convidado_por, convidado_em, aceito_em)
         SELECT 'tu_' || u.id, 'tnt_default', u.id,
