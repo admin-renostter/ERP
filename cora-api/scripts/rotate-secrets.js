@@ -157,11 +157,10 @@ async function rotateDbEncryption() {
     // Para simplicidade do Sprint 0, vamos só listar e avisar.
     // O script completo de re-encrypt fica para Sprint 1 (junto com bcrypt).
 
-    console.log('  ⚠️  Script de re-encrypt completo será entregue na Sprint 1.');
-    console.log('     Por ora, faça manualmente:');
-    console.log('       1. UPDATE bancos_cadastrados SET client_secret_encrypted = NULL;');
-    console.log('       2. Re-cadastre cada banco via UI (admin/bancos.html) com a nova chave.');
-    console.log('       3. A nova chave DB_ENCRYPTION_KEY criptografa automaticamente.\n');
+    console.log('  Use o script completo (simulação primeiro, depois --apply):');
+    console.log('    node scripts/rotate-db-encryption-key.js');
+    console.log('    node scripts/rotate-db-encryption-key.js --apply   # com DB_ENCRYPTION_KEY_NEW no ambiente');
+    console.log('  Passo a passo: docs/SEGURANCA-LOGIN-PRIMEIRO-ACESSO-E-INFRA.md\n');
     process.exit(0);
 }
 
