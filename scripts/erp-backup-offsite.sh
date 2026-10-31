@@ -28,10 +28,11 @@ echo "Google Drive: $NAME enviado e verificado"
 tar -czf - -C "$REPO" .env nginx/certs 2>/dev/null | "${RC[@]}" rcat "${REMOTE}config/erp-config-$TS.tar.gz"
 echo "Google Drive: configuracoes (.env + certificados) enviadas"
 
-# Retencao no Drive
-"${RC[@]}" delete "${REMOTE}daily/"   --min-age 30d  || true
-"${RC[@]}" delete "${REMOTE}weekly/"  --min-age 90d  || true
-"${RC[@]}" delete "${REMOTE}monthly/" --min-age 400d || true
-"${RC[@]}" delete "${REMOTE}config/"  --min-age 30d  || true
+# Retencao no Drive (pula pastas que ainda nao existem: weekly/monthly nascem no 1o domingo / dia 1)
+prune() {
+    "${RC[@]}" lsf "${REMOTE}$1/" >/dev/null 2>&1 || return 0
+    "${RC[@]}" delete "${REMOTE}$1/" --min-age "$2" || echo "aviso: falha ao limpar $1/ no Drive"
+}
+prune daily 30d; prune weekly 90d; prune monthly 400d; prune config 30d
 
 date -Iseconds > /var/backups/erp/last-offsite-success

@@ -107,8 +107,8 @@ function convertPlaceholders(sql) {
  *   INSERT OR REPLACE INTO T (...) VALUES (...)
  *     → INSERT INTO T (...) VALUES (...) ON CONFLICT (id) DO UPDATE SET <all cols>
  *
- *   julianday(x) - julianday(y) <= N
- *     → EXTRACT(EPOCH FROM (x::date - y::date))/86400 <= N
+ *   julianday(x)  → EXTRACT(EPOCH FROM x)/86400.0  (dias; diferenças/comparações funcionam)
+ *   date(x) / date('now', '+N days' | 'start of month') → CAST(... AS DATE)
  *
  *   strftime('%Y-%m', d)
  *     → TO_CHAR(d, 'YYYY-MM')
@@ -120,6 +120,13 @@ function convertPlaceholders(sql) {
  */
 function adaptSqliteToPostgres(sql) {
     let out = sql;
+
+    // Converte um modificador SQLite ('+7 days', '-3 months') em "± INTERVAL 'N unit'"
+    const MOD = `'\\s*([+-])?\\s*(\\d+)\\s+(\\w+)\\s*'`;
+    const interval = (sign, num, unit) => `${sign === '-' ? '-' : '+'} INTERVAL '${num} ${unit}'`;
+    // Expressão de coluna/placeholder → cast seguro (string vazia vira NULL em vez de erro)
+    const asTs = (x) => `CAST(NULLIF(CAST(${x.trim()} AS TEXT), '') AS TIMESTAMP)`;
+    const asDate = (x) => `CAST(NULLIF(CAST(${x.trim()} AS TEXT), '') AS DATE)`;
 
     // 1) INSERT OR REPLACE INTO tbl (cols) VALUES (...)
     //    → INSERT INTO tbl (cols) VALUES (...) ON CONFLICT (id) DO UPDATE SET col=excluded.col, ...
@@ -136,46 +143,46 @@ function adaptSqliteToPostgres(sql) {
         }
     );
 
-    // 2) julianday(x) - julianday(y)  →  EXTRACT(EPOCH FROM (x::timestamp - y::timestamp))/86400
-    // IMPORTANTE: usar ::timestamp (não ::date) porque EXTRACT(EPOCH FROM ...)
-    // só aceita interval/timestamp. ::date - ::date retorna integer (dias), não interval.
-    out = out.replace(/julianday\(([^)]+)\)\s*-\s*julianday\(([^)]+)\)/gi,
-        (m, a, b) => `EXTRACT(EPOCH FROM (${a.trim()}::timestamp - ${b.trim()}::timestamp))/86400`);
+    // 2) julianday(...) → número de dias (fracionário) desde a época Unix.
+    //    Diferenças e comparações entre dois julianday() continuam corretas.
+    //    LOCALTIMESTAMP (sem fuso) para ficar coerente com colunas TIMESTAMP.
+    out = out.replace(new RegExp(`julianday\\(\\s*'now'\\s*,\\s*${MOD}\\s*\\)`, 'gi'),
+        (m, sign, num, unit) => `(EXTRACT(EPOCH FROM (LOCALTIMESTAMP ${interval(sign, num, unit)}))/86400.0)`);
+    out = out.replace(/julianday\(\s*'now'\s*\)/gi, () => `(EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)`);
+    out = out.replace(/julianday\(\s*([^()']+?)\s*\)/gi, (m, x) => `(EXTRACT(EPOCH FROM ${asTs(x)})/86400.0)`);
 
     // 3) strftime('%Y-%m', d)  →  TO_CHAR(d, 'YYYY-MM')
     out = out.replace(/strftime\(\s*'([^']+)'\s*,\s*([^)]+)\s*\)/gi,
         (m, fmt, expr) => {
-            // Mapeia formatos comuns SQLite → Postgres
             const fmtMap = {
+                '%Y': "'YYYY'",
+                '%m': "'MM'",
                 '%Y-%m': "'YYYY-MM'",
                 '%Y-%m-%d': "'YYYY-MM-DD'",
                 '%H:%M:%S': "'HH24:MI:SS'",
                 '%Y-%m-%d %H:%M:%S': "'YYYY-MM-DD HH24:MI:SS'"
             };
             const pgFmt = fmtMap[fmt] || `'${fmt}'`;
-            return `TO_CHAR(${expr.trim()}, ${pgFmt})`;
+            const e = expr.trim();
+            const src = /^'now'$/i.test(e) ? 'LOCALTIMESTAMP' : asTs(e);
+            return `TO_CHAR(${src}, ${pgFmt})`;
         });
 
-    // 4) datetime('now', '-7 days')  →  NOW() - INTERVAL '7 days'
-    //    datetime('now', '-24 hours') → NOW() - INTERVAL '24 hours'
-    //    (o sinal de menos vai FORA do INTERVAL; o INTERVAL é sempre positivo)
-    out = out.replace(/datetime\(\s*'now'\s*,\s*'(-)?\s*(\d+)\s+(\w+)'\s*\)/gi,
-        (m, sign, num, unit) => {
-            const op = sign ? '-' : '+';
-            return `NOW() ${op} INTERVAL '${num} ${unit}'`;
-        });
-
-    // 5) datetime('now')  →  NOW()
+    // 4) datetime('now', '±N units') → NOW() ± INTERVAL 'N units' ; datetime('now') → NOW()
+    out = out.replace(new RegExp(`datetime\\(\\s*'now'\\s*,\\s*${MOD}\\s*\\)`, 'gi'),
+        (m, sign, num, unit) => `NOW() ${interval(sign, num, unit)}`);
     out = out.replace(/datetime\(\s*'now'\s*\)/gi, () => 'NOW()');
 
-    // 5b) date('now', '-N units')  →  CURRENT_DATE - INTERVAL 'N units'  (era bug 17/07)
-    //     date('now')               →  CURRENT_DATE
-    out = out.replace(/date\(\s*'now'\s*,\s*'(-)?\s*(\d+)\s+(\w+)'\s*\)/gi,
-        (m, sign, num, unit) => {
-            const op = sign ? '-' : '+';
-            return `CURRENT_DATE ${op} INTERVAL '${num} ${unit}'`;
-        });
-    out = out.replace(/date\(\s*'now'\s*\)/gi, () => 'CURRENT_DATE');
+    // 5) date('now', 'start of month') → primeiro dia do mês
+    //    date('now', '±N units')       → CURRENT_DATE ± INTERVAL (como DATE)
+    //    date('now')                   → CURRENT_DATE
+    //    date(col)                     → col como DATE (string vazia → NULL)
+    out = out.replace(/\bdate\(\s*'now'\s*,\s*'start of month'\s*\)/gi,
+        () => `CAST(date_trunc('month', CURRENT_DATE) AS DATE)`);
+    out = out.replace(new RegExp(`\\bdate\\(\\s*'now'\\s*,\\s*${MOD}\\s*\\)`, 'gi'),
+        (m, sign, num, unit) => `CAST(CURRENT_DATE ${interval(sign, num, unit)} AS DATE)`);
+    out = out.replace(/\bdate\(\s*'now'\s*\)/gi, () => 'CURRENT_DATE');
+    out = out.replace(/\bdate\(\s*([^()']+?)\s*\)/gi, (m, x) => asDate(x));
 
     return out;
 }

@@ -185,10 +185,8 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
 
         try {
             await dbRun(
-                `INSERT INTO logs_auditoria
-                 (entidade, entidade_id, acao, usuario_id, usuario_nome, ip, detalhes, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-                ['auth', userId, 'SIGNUP_TRIAL', userId, nome, ip, JSON.stringify({ tenantId: tenant.id, slug, plano: 'trial' })]
+                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [userId, nome, 'SIGNUP_TRIAL', 'auth', userId, JSON.stringify({ tenantId: tenant.id, slug, plano: 'trial' }), ip]
             );
         } catch (e) {
             console.warn('[Auth] Falha ao logar auditoria de signup:', e.message);
@@ -271,10 +269,8 @@ async function buildSession(user, ip) {
     // Log de auditoria (não bloqueia resposta se falhar)
     try {
         await dbRun(
-            `INSERT INTO logs_auditoria
-             (entidade, entidade_id, acao, usuario_id, usuario_nome, ip, detalhes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-            ['auth', user.id, 'LOGIN', user.id, user.name, ip, JSON.stringify({ method: 'jwt', tenantId })]
+            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [user.id, user.name, 'LOGIN', 'auth', user.id, JSON.stringify({ method: 'jwt', tenantId }), ip]
         );
     } catch (e) {
         console.warn('[Auth] Falha ao logar auditoria de login:', e.message);
@@ -457,8 +453,8 @@ router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) =
 
         try {
             await dbRun(
-                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, ?, ?, ?)`,
-                [user.id, user.name || '', 'PRIMEIRO_ACESSO_SENHA_DEFINIDA', 'usuarios', user.id, JSON.stringify({ ip })]
+                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                [user.id, user.name || '', 'PRIMEIRO_ACESSO_SENHA_DEFINIDA', 'usuarios', user.id, JSON.stringify({ ip }), ip]
             );
         } catch (e) {
             console.warn('[Auth] auditoria da troca de senha falhou:', e.message);
@@ -595,10 +591,8 @@ router.post('/logout', async (req, res) => {
         // 2. Log de auditoria
         if (userId) {
             await dbRun(
-                `INSERT INTO logs_auditoria
-                 (entidade, entidade_id, acao, usuario_id, ip, detalhes, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
-                ['auth', userId, 'LOGOUT', userId, ip, JSON.stringify({ method: 'jwt', jti: jti ? jti.substring(0, 8) + '...' : null })]
+                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [userId, null, 'LOGOUT', 'auth', userId, JSON.stringify({ method: 'jwt', jti: jti ? jti.substring(0, 8) + '...' : null }), ip]
             );
         }
     } catch (e) {
@@ -641,10 +635,8 @@ router.post('/logout-all', async (req, res) => {
         );
         // Log de auditoria
         await dbRun(
-            `INSERT INTO logs_auditoria
-             (entidade, entidade_id, acao, usuario_id, ip, detalhes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
-            ['auth', userId, 'LOGOUT_ALL', userId, ip, JSON.stringify({ method: 'jwt' })]
+            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [userId, null, 'LOGOUT_ALL', 'auth', userId, JSON.stringify({ method: 'jwt' }), ip]
         );
         return res.json({
             success: true,

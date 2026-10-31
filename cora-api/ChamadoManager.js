@@ -137,10 +137,10 @@ class ChamadoManager {
         sql = `SELECT c.*,
             CASE WHEN c.data_conclusao IS NOT NULL AND c.data_garantia_fim IS NOT NULL
                  THEN CAST(julianday(c.data_garantia_fim) - julianday('now') AS INTEGER)
-                 ELSE NULL END as diasRestantes,
+                 ELSE NULL END as "diasRestantes",
             CASE WHEN c.data_conclusao IS NOT NULL AND c.data_garantia_fim IS NOT NULL
-                 THEN (julianday(c.data_garantia_fim) >= julianday('now'))
-                 ELSE 0 END as emGarantia
+                      AND julianday(c.data_garantia_fim) >= julianday('now')
+                 THEN 1 ELSE 0 END as "emGarantia"
             FROM chamados c${where}
             ORDER BY c.data_abertura DESC LIMIT ? OFFSET ?`;
         // Sprint 13.8: filtra por tenant
