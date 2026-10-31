@@ -143,6 +143,11 @@ function adaptSqliteToPostgres(sql) {
         }
     );
 
+    // 1b) INSERT OR IGNORE INTO ... → INSERT INTO ... ON CONFLICT DO NOTHING (qualquer restrição única)
+    if (/INSERT\s+OR\s+IGNORE\s+INTO/i.test(out)) {
+        out = out.replace(/INSERT\s+OR\s+IGNORE\s+INTO/i, 'INSERT INTO').replace(/\s*;?\s*$/, '') + ' ON CONFLICT DO NOTHING';
+    }
+
     // 2) julianday(...) → número de dias (fracionário) desde a época Unix.
     //    Diferenças e comparações entre dois julianday() continuam corretas.
     //    LOCALTIMESTAMP (sem fuso) para ficar coerente com colunas TIMESTAMP.
@@ -206,11 +211,20 @@ async function dbRun(sql, params = []) {
             wantsReturning = true;
         }
     }
-    return pool.query(textWithReturning, params).then(res => ({
-        lastID: wantsReturning ? res.rows[0]?.id : null,
+    const toResult = (res, returned) => ({
+        lastID: returned ? res.rows[0]?.id : null,
         changes: res.rowCount || 0,
         rows: res.rows
-    }));
+    });
+    try {
+        return toResult(await pool.query(textWithReturning, params), wantsReturning);
+    } catch (e) {
+        // Tabelas sem coluna "id" (ex.: jwt_revoked, PK = jti): repete sem RETURNING id
+        if (wantsReturning && e.code === '42703' && /"id"/.test(e.message || '')) {
+            return toResult(await pool.query(text, params), false);
+        }
+        throw e;
+    }
 }
 
 async function dbGet(sql, params = []) {

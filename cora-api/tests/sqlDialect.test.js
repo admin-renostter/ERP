@@ -43,3 +43,11 @@ test('auditoria do login usa as colunas reais de logs_auditoria', () => {
         assert.doesNotMatch(cols, /usuario_id|usuario_nome|\bdetalhes\b|\bip\b(?!_)/, cols);
     }
 });
+
+test('INSERT OR IGNORE vira ON CONFLICT DO NOTHING; logout não usa sintaxe SQLite', () => {
+    assert.equal(pg('INSERT OR IGNORE INTO leads (id, nome) VALUES (?, ?);'),
+        'INSERT INTO leads (id, nome) VALUES ($1, $2) ON CONFLICT DO NOTHING');
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'services', 'JWTBlacklistService.js'), 'utf8');
+    assert.doesNotMatch(src, /INSERT OR (IGNORE|REPLACE)|datetime\(/);
+    assert.match(src, /ON CONFLICT \(jti\) DO NOTHING/);
+});

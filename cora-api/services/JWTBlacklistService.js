@@ -70,10 +70,12 @@ async function revokeToken(jti, userId, exp, reason = 'logout', revokedBy = null
 
     const expiresAt = new Date(exp * 1000).toISOString();
 
-    // INSERT OR IGNORE — não dá erro se já estiver revogado (idempotente)
+    // ON CONFLICT DO NOTHING — não dá erro se já estiver revogado (idempotente).
+    // Sintaxe aceita por SQLite (>= 3.24) e Postgres.
     await dbRun(
-        `INSERT OR IGNORE INTO jwt_revoked (jti, user_id, expires_at, revoked_at, reason, revoked_by)
-         VALUES (?, ?, ?, datetime('now'), ?, ?)`,
+        `INSERT INTO jwt_revoked (jti, user_id, expires_at, revoked_at, reason, revoked_by)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
+         ON CONFLICT (jti) DO NOTHING`,
         [jti, userId, expiresAt, reason, revokedBy || userId]
     );
 
@@ -127,8 +129,10 @@ async function revokeAllForUser(userId, reason = 'admin_action', revokedBy = nul
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
     await dbRun(
-        `INSERT OR REPLACE INTO jwt_revoked (jti, user_id, expires_at, revoked_at, reason, revoked_by)
-         VALUES (?, ?, ?, datetime('now'), ?, ?)`,
+        `INSERT INTO jwt_revoked (jti, user_id, expires_at, revoked_at, reason, revoked_by)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
+         ON CONFLICT (jti) DO UPDATE SET user_id = excluded.user_id, expires_at = excluded.expires_at,
+             revoked_at = excluded.revoked_at, reason = excluded.reason, revoked_by = excluded.revoked_by`,
         [marker, userId, expiresAt, reason, revokedBy]
     );
 
@@ -152,7 +156,7 @@ async function isUserRevoked(userId) {
  */
 async function cleanupExpired() {
     const result = await dbRun(
-        `DELETE FROM jwt_revoked WHERE expires_at < datetime('now')`
+        `DELETE FROM jwt_revoked WHERE expires_at < CURRENT_TIMESTAMP`
     );
     // Limpa cache de tokens expirados
     const now = Date.now();
