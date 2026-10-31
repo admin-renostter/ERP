@@ -66,3 +66,11 @@ test('arquivo de outra empresa ou inexistente: 404', async () => {
     const a = await S.salvarArquivo(db, { ...base, buffer: PDF, nomeOriginal: 'y.pdf' });
     await assert.rejects(S.lerArquivo(db, { id: a.id, tenantId: 'outra' }), (e) => e.code === 'RH_ARQUIVO_NAO_ENCONTRADO' && e.status === 404);
 });
+
+test('nome do arquivo: latin1 do busboy volta a UTF-8; ASCII e já-UTF-8 ficam iguais', () => {
+    const { nomeUtf8 } = load('services/rh/storage');
+    assert.equal(nomeUtf8(Buffer.from('currículo.pdf', 'utf8').toString('latin1')), 'currículo.pdf');
+    assert.equal(nomeUtf8('cv.pdf'), 'cv.pdf');
+    assert.equal(nomeUtf8('currículo.pdf'), 'currículo.pdf');
+    assert.equal(nomeUtf8('名前.pdf'), '名前.pdf');
+});

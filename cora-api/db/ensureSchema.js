@@ -95,6 +95,8 @@ const STATEMENTS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_vagas_situacao ON rh_vagas(tenant_id, situacao)`,
     `CREATE INDEX IF NOT EXISTS idx_rh_vagas_gestor ON rh_vagas(gestor_id)`,
+    // importação do site (exportar_para_erp): a mesma origem não vira duas vagas
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_rh_vagas_origem_ref ON rh_vagas(tenant_id, origem_ref) WHERE origem_ref IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS rh_candidatos (
         id TEXT PRIMARY KEY,
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',

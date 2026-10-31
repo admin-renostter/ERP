@@ -15,6 +15,7 @@ const Cand = require('../services/rh/candidaturas');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
+const { avisarVagasMudaram } = require('../services/rh/notificarSite');
 const db = { dbAll, dbGet, dbRun };
 
 const router = express.Router();
@@ -38,7 +39,8 @@ async function auditar(req, acao, entidade, entidadeId, detalhes) {
     try {
         await dbRun(
             `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [req.auditInfo.userId, req.auditInfo.userName || '', acao, entidade, entidadeId, JSON.stringify(detalhes || {}), req.ip || null]
+            [req.auditInfo.userId, req.auditInfo.userName || '', acao, entidade, entidadeId,
+                JSON.stringify(req.auditInfo.via ? { ...(detalhes || {}), via: req.auditInfo.via } : (detalhes || {})), req.ip || null]
         );
     } catch (e) { console.warn('[rh] auditoria falhou:', e.message); }
 }
@@ -91,12 +93,15 @@ router.get('/vagas', h(async (req, res) => {
 router.post('/vagas', soStaff, h(async (req, res) => {
     const { campos } = validarDadosVaga(req.body);
     const id = newId('vag');
+    // origem_ref só vem da integração com o site (routes/rh-integracao.js), nunca do corpo
+    if (req.rhOrigemRef) campos.origem_ref = req.rhOrigemRef;
     const cols = Object.keys(campos);
     await dbRun(
         `INSERT INTO rh_vagas (id, tenant_id, criada_por, situacao, ${cols.join(', ')}) VALUES (?, ?, ?, 'rascunho', ${cols.map(() => '?').join(', ')})`,
         [id, tenantOf(req), req.auditInfo.userId, ...cols.map((k) => campos[k])]
     );
-    await auditar(req, 'RH_VAGA_CRIADA', 'rh_vagas', id, { titulo: campos.titulo });
+    await auditar(req, 'RH_VAGA_CRIADA', 'rh_vagas', id, { titulo: campos.titulo, origem_ref: campos.origem_ref });
+    avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
 }));
 
@@ -119,6 +124,7 @@ router.patch('/vagas/:id', h(async (req, res) => {
         await dbRun(`UPDATE rh_vagas SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`,
             [...cols.map((k) => campos[k]), v.id, tenantOf(req)]);
         await auditar(req, 'RH_VAGA_EDITADA', 'rh_vagas', v.id, { campos: cols });
+        avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     }
     res.json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, v.id)) });
 }));
@@ -136,6 +142,7 @@ router.post('/vagas/:id/acao', h(async (req, res) => {
     );
     if (!r.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A vaga mudou enquanto você agia. Recarregue a página.');
     await auditar(req, 'RH_VAGA_' + acao.toUpperCase(), 'rh_vagas', v.id, { de: v.situacao, para: situacao, motivo: campos.motivo_ajuste || undefined });
+    avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     res.json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, v.id)) });
 }));
 
@@ -148,6 +155,7 @@ router.post('/vagas/:id/duplicar', soStaff, h(async (req, res) => {
         [id, tenantOf(req), req.auditInfo.userId, ...copiar.map((k) => v[k])]
     );
     await auditar(req, 'RH_VAGA_DUPLICADA', 'rh_vagas', id, { origem: v.id });
+    avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
 }));
 
@@ -195,38 +203,10 @@ router.get('/vagas/:id/candidaturas', h(async (req, res) => {
 router.post('/vagas/:id/candidaturas', soStaff, Storage.uploadCurriculo, h(async (req, res) => {
     const v = await carregarVaga(req, req.params.id);
     const b = req.body || {};
-    const arquivo = req.file || null;
-    // valida o arquivo ANTES de gravar qualquer coisa (nada fica pela metade)
-    if (arquivo) Storage.validarArquivo(arquivo.buffer, 'curriculo');
-    if (v.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
-    const email = Cand.normalizarEmail(b.email);
-    // Duplicata é recusada ANTES de tocar no cadastro existente (não sobrescreve contato por engano)
-    const existente = await dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantOf(req), email]);
-    if (existente && await dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [v.id, existente.id])) {
-        throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
-    }
-    const candidato = await Cand.upsertCandidato(db, tenantOf(req), {
-        nome: b.nome, email, telefone: b.telefone, cidade: b.cidade, linkedin: b.linkedin,
+    const { candidatura: cdt, candidato } = await Cand.criarComCurriculo(db, {
+        tenantId: tenantOf(req), vaga: v, dados: { nome: b.nome, email: b.email, telefone: b.telefone, cidade: b.cidade, linkedin: b.linkedin, mensagem: b.mensagem },
+        arquivo: req.file || null, origem: b.origem === 'indicacao' ? 'indicacao' : 'manual', autorId: req.auditInfo.userId,
     });
-    let cdt = await Cand.criarCandidatura(db, {
-        tenantId: tenantOf(req), vaga: v, candidato, mensagem: b.mensagem,
-        origem: b.origem === 'indicacao' ? 'indicacao' : 'manual', autorId: req.auditInfo.userId,
-    });
-    if (arquivo) {
-        try {
-            const arq = await Storage.salvarArquivo(db, {
-                buffer: arquivo.buffer, nomeOriginal: arquivo.originalname, categoria: 'curriculo',
-                donoTipo: 'candidatura', donoId: cdt.id, tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId,
-            });
-            await Cand.vincularCurriculo(db, cdt.id, arq.id);
-        } catch (e) {
-            // desfaz o que foi criado nesta requisição: nada fica pela metade e a nova tentativa funciona
-            await dbRun(`DELETE FROM rh_candidaturas WHERE id = ?`, [cdt.id]).catch(() => {});
-            if (!existente) await dbRun(`DELETE FROM rh_candidatos WHERE id = ?`, [candidato.id]).catch(() => {});
-            throw e;
-        }
-        cdt = await dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [cdt.id]);
-    }
     if (b.enviarEmail === '1') {
         const r = await Emails.candidaturaRecebida(candidato, v);
         await Cand.inserirEvento(db, tenantOf(req), cdt.id, { tipo: 'email_enviado', texto: `Confirmação de recebimento (${r.mode})`, autor_id: req.auditInfo.userId });
@@ -294,4 +274,4 @@ router.get('/arquivos/:id', h(async (req, res) => {
 }));
 
 module.exports = router;
-module.exports._internos = { carregarVaga, auditar, tenantOf, newId, falha, h, soStaff };
+module.exports._internos = { carregarVaga, auditar, tenantOf, newId, falha, h, soStaff, vagaPublica };

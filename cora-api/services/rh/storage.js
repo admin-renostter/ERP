@@ -94,14 +94,25 @@ async function lerArquivo(db, { id, tenantId }) {
 }
 
 /** Middleware de upload (um arquivo no campo "curriculo", em memória, até 5 MB). */
+/** O busboy do multer 2 lê o nome do arquivo como latin1; navegadores e o site mandam UTF-8 ("currículo.pdf"). */
+function nomeUtf8(nome) {
+    const s = String(nome || '');
+    if (!/[\u0080-\u00ff]/.test(s) || /[^\u0000-\u00ff]/.test(s)) return s;
+    const u = Buffer.from(s, 'latin1').toString('utf8');
+    return u.includes('\ufffd') ? s : u;
+}
+
 function uploadCurriculo(req, res, next) {
     const multer = require('multer');
     const up = multer({ storage: multer.memoryStorage(), limits: { fileSize: LIMITE_PADRAO, files: 1, fields: 30 } }).single('curriculo');
     up(req, res, (err) => {
-        if (!err) return next();
+        if (!err) {
+            if (req.file) req.file.originalname = nomeUtf8(req.file.originalname);
+            return next();
+        }
         if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: 'Arquivo maior que 5 MB.', code: 'RH_ARQUIVO_GRANDE' });
         return res.status(400).json({ success: false, error: 'Envio de arquivo inválido.', code: 'RH_ARQUIVO_INVALIDO' });
     });
 }
 
-module.exports = { MIME, TIPOS_POR_CATEGORIA, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo };
+module.exports = { MIME, TIPOS_POR_CATEGORIA, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo, nomeUtf8 };

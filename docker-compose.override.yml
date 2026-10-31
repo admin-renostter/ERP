@@ -1,6 +1,12 @@
 services:
   app:
     container_name: erp-app
+    # RH Fase 2: o site de Carreiras (renostter-web) fala com o app pela rede
+    # interna renostter_renostter-net; o nginx de borda devolve 404 para
+    # /api/rh/integracao/, entao esse caminho so existe por dentro.
+    networks:
+      - renostter-net
+      - erp-cloudflare-net
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
 

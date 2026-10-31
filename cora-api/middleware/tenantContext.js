@@ -52,6 +52,7 @@ const TENANT_EXEMPT_PREFIXES = [
     '/health',
     '/api/cobrancas/webhook',
     '/api/webhooks/',
+    '/api/rh/integracao/',  // RH Fase 2: tenant fixo, resolvido em routes/rh-integracao.js
     '/api/uploads/sign',
     '/api/uploads/url',
 ];

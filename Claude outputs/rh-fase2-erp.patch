@@ -1,0 +1,1315 @@
+diff --git a/cora-api/db/ensureSchema.js b/cora-api/db/ensureSchema.js
+index 802182b..25d819d 100755
+--- a/cora-api/db/ensureSchema.js
++++ b/cora-api/db/ensureSchema.js
+@@ -95,6 +95,8 @@ const STATEMENTS = [
+     )`,
+     `CREATE INDEX IF NOT EXISTS idx_rh_vagas_situacao ON rh_vagas(tenant_id, situacao)`,
+     `CREATE INDEX IF NOT EXISTS idx_rh_vagas_gestor ON rh_vagas(gestor_id)`,
++    // importação do site (exportar_para_erp): a mesma origem não vira duas vagas
++    `CREATE UNIQUE INDEX IF NOT EXISTS ux_rh_vagas_origem_ref ON rh_vagas(tenant_id, origem_ref) WHERE origem_ref IS NOT NULL`,
+     `CREATE TABLE IF NOT EXISTS rh_candidatos (
+         id TEXT PRIMARY KEY,
+         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+diff --git a/cora-api/middleware/authJWT.js b/cora-api/middleware/authJWT.js
+index e9ce3b8..03eeadc 100755
+--- a/cora-api/middleware/authJWT.js
++++ b/cora-api/middleware/authJWT.js
+@@ -73,6 +73,7 @@ const CUSTOM_AUTH_PATHS = [
+     '/api/cora/webhook/receber',
+     '/api/webhooks/autentique',  // Sprint 21: Autentique webhook (valida HMAC)
+     '/api/portal',  // Sprint 15: portal tem sua própria auth
++    '/api/rh/integracao',  // RH Fase 2: site de Carreiras (HMAC + ator, routes/rh-integracao.js)
+ ];
+ 
+ function getAuthMode() {
+diff --git a/cora-api/middleware/tenantContext.js b/cora-api/middleware/tenantContext.js
+index bcdfff2..bb26c74 100755
+--- a/cora-api/middleware/tenantContext.js
++++ b/cora-api/middleware/tenantContext.js
+@@ -52,6 +52,7 @@ const TENANT_EXEMPT_PREFIXES = [
+     '/health',
+     '/api/cobrancas/webhook',
+     '/api/webhooks/',
++    '/api/rh/integracao/',  // RH Fase 2: tenant fixo, resolvido em routes/rh-integracao.js
+     '/api/uploads/sign',
+     '/api/uploads/url',
+ ];
+diff --git a/cora-api/routes/rh-integracao.js b/cora-api/routes/rh-integracao.js
+new file mode 100644
+index 0000000..c64f048
+--- /dev/null
++++ b/cora-api/routes/rh-integracao.js
+@@ -0,0 +1,133 @@
++/**
++ * Módulo de RH — integração servidor→servidor com o site de Carreiras (Fase 2).
++ * Spec: docs/superpowers/specs/2026-10-31-rh-fase2-integracao-carreiras-design.md
++ *
++ * Só pela rede Docker interna (o nginx de borda devolve 404 para este prefixo).
++ * Toda requisição é assinada (HMAC, services/rh/integracao.js). As rotas de painel
++ * exigem X-RH-Ator = e-mail de um usuário ativo do ERP e reutilizam o router da
++ * Fase 1 (mesmas regras de permissão e auditoria, com detalhes_json.via = "site").
++ */
++const express = require('express');
++const { dbAll, dbGet, dbRun } = require('../database');
++const { RhError } = require('../services/rh/errors');
++const Integ = require('../services/rh/integracao');
++const Cand = require('../services/rh/candidaturas');
++const Storage = require('../services/rh/storage');
++const Emails = require('../services/rh/emails');
++const rhRouter = require('./rh');
++const { falha, carregarVaga, vagaPublica, auditar } = rhRouter._internos;
++const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => falha(res, e));
++const db = { dbAll, dbGet, dbRun };
++
++const router = express.Router();
++const TENANT = 'tnt_default';
++// Caminhos da Fase 1 que o site pode usar: só vagas (nada de candidaturas, arquivos ou equipe).
++const ROTAS_PAINEL = /^\/vagas(\/[^/]+(\/acao|\/duplicar)?)?$/;
++
++function assinado(hashCorpoDe) {
++    return (req, res, next) => {
++        try {
++            Integ.verificarAssinatura(req, hashCorpoDe(req));
++            next();
++        } catch (e) {
++            if (e instanceof RhError) console.warn(`[rh-integracao] ${e.code} ${req.method} ${req.originalUrl}`);
++            falha(res, e);
++        }
++    };
++}
++const assinaturaJson = assinado((req) => Integ.sha256hex(req.rawBody || ''));
++
++// Lista pública: vagas abertas e não vencidas (sem ator, só campos públicos).
++router.get('/vagas/publicas', assinaturaJson, h(async (req, res) => {
++    const rows = await dbAll(
++        `SELECT * FROM rh_vagas WHERE tenant_id = ? AND situacao = 'aberta'
++           AND (expira_em IS NULL OR expira_em >= CURRENT_DATE)
++         ORDER BY publicada_em DESC, created_at DESC LIMIT 500`, [TENANT]);
++    res.json({ success: true, data: rows.map(Integ.vagaPublica) });
++}));
++
++// Candidatura feita no site. Multipart: `dados` (JSON) + `curriculo` (opcional).
++// Assinatura sobre sha256(dados + "\n" + sha256(arquivo ou "")): o corpo bruto não fica disponível depois do multer.
++// Idempotente por X-Idempotency-Key: o site reenvia até confirmar, e cada reenvio devolve o mesmo id.
++const exigirChave = (req, res, next) => {
++    const chave = String(req.headers['x-idempotency-key'] || '').trim();
++    if (!chave || chave.length > 100) return falha(res, new RhError('RH_IDEMPOTENCIA_AUSENTE', 400, 'Envie o cabeçalho X-Idempotency-Key.'));
++    req.rhChave = chave;
++    next();
++};
++const assinaturaMultipart = assinado((req) =>
++    Integ.sha256hex(String((req.body && req.body.dados) || '') + '\n' + Integ.sha256hex(req.file ? req.file.buffer : '')));
++
++async function jaRecebida(chave) {
++    return dbGet(`SELECT id, curriculo_arquivo_id FROM rh_candidaturas WHERE idempotency_key = ?`, [chave]);
++}
++
++// confere formato/prazo da assinatura antes de aceitar o upload (até 5 MB em memória)
++const cabecalhosOk = (req, res, next) => { try { Integ.conferirCabecalhos(req); next(); } catch (e) { falha(res, e); } };
++
++/** Candidatura com esta chave já existe e está completa? (com arquivo, só depois de o currículo estar ligado) */
++async function respostaRepetida(req, res) {
++    const r = await jaRecebida(req.rhChave);
++    if (!r) return false;
++    if (req.file && !r.curriculo_arquivo_id) throw new RhError('RH_EM_PROCESSAMENTO', 409, 'Esta candidatura ainda está sendo gravada. Tente de novo em instantes.');
++    res.status(200).json({ success: true, data: { id: r.id }, repetida: true });
++    return true;
++}
++
++router.post('/candidaturas', exigirChave, cabecalhosOk, Storage.uploadCurriculo, assinaturaMultipart, h(async (req, res) => {
++    req.auditInfo = { userId: 'site-carreiras', role: 'integracao', userName: 'Site de Carreiras', tenantId: TENANT, via: 'site', ip: req.ip };
++    if (await respostaRepetida(req, res)) return;
++
++    let dados;
++    try { dados = JSON.parse(String(req.body.dados || '')); } catch (_) { dados = null; }
++    if (!dados || typeof dados !== 'object') throw new RhError('RH_CANDIDATO_INVALIDO', 400, 'Campo "dados" ausente ou inválido.');
++    const vaga = await dbGet(`SELECT * FROM rh_vagas WHERE id = ? AND tenant_id = ?`, [String(dados.vaga_id || ''), TENANT]);
++    if (!vaga) throw new RhError('RH_VAGA_NAO_ENCONTRADA', 404, 'Vaga não encontrada.');
++    const vencida = await dbGet(`SELECT 1 AS x FROM rh_vagas WHERE id = ? AND expira_em IS NOT NULL AND expira_em < CURRENT_DATE`, [vaga.id]);
++    if (vencida) vaga.situacao = 'vencida'; // conta como fechada, igual à lista pública
++
++    let r;
++    try {
++        r = await Cand.criarComCurriculo(db, {
++            tenantId: TENANT, vaga, dados, arquivo: req.file || null, origem: 'site', autorId: null,
++            idempotencyKey: req.rhChave, origemRef: dados.origem_ref,
++        });
++    } catch (e) {
++        // dois reenvios simultâneos com a mesma chave: o segundo devolve o id do primeiro
++        if (e instanceof RhError && e.code === 'RH_CANDIDATURA_DUPLICADA' && await respostaRepetida(req, res)) return;
++        throw e;
++    }
++    const { candidatura: cdt, candidato } = r;
++    // migração (exportar_para_erp) manda enviar_email:false: o candidato já recebeu a confirmação do site
++    if (dados.enviar_email !== false) try {
++        const m = await Emails.candidaturaRecebida(candidato, vaga);
++        await Cand.inserirEvento(db, TENANT, cdt.id, { tipo: 'email_enviado', texto: `Confirmação de recebimento (${m.mode})`, autor_id: null });
++    } catch (e) { console.warn('[rh-integracao] e-mail de recebimento falhou:', e.message); }
++    await auditar(req, 'RH_CANDIDATO_CRIADO', 'rh_candidaturas', cdt.id, { vaga: vaga.id, candidato: candidato.id, origem: 'site', origem_ref: cdt.origem_ref || undefined });
++    res.status(201).json({ success: true, data: { id: cdt.id } });
++}));
++
++// Painel RH do site: mesmas rotas de vaga da Fase 1, agindo como o usuário do ERP.
++router.use(assinaturaJson, h(async (req, res, next) => {
++    if (!ROTAS_PAINEL.test(req.path)) throw new RhError('RH_ROTA_INEXISTENTE', 404, 'Rota não disponível pela integração.');
++    const u = await Integ.resolverAtor(db, req.headers['x-rh-ator']);
++    if (!u) throw new RhError('RH_ATOR_SEM_CONTA', 403, 'Peça ao administrador para criar seu acesso no ERP com este e-mail.');
++    req.auditInfo = { userId: u.id, role: u.role, userName: u.nome || '', tenantId: TENANT, via: 'site', ip: req.ip };
++    req.tenantId = TENANT;
++
++    // Importação do site (exportar_para_erp): a mesma origem_ref não cria outra vaga.
++    if (req.method === 'POST' && req.path === '/vagas' && req.body && req.body.origem_ref) {
++        const ref = String(req.body.origem_ref).slice(0, 120);
++        const existe = await dbGet(`SELECT id FROM rh_vagas WHERE tenant_id = ? AND origem_ref = ?`, [TENANT, ref]);
++        if (existe) {
++            const v = await carregarVaga(req, existe.id);
++            return res.status(200).json({ success: true, data: vagaPublica(req.auditInfo, v), existente: true });
++        }
++        req.rhOrigemRef = ref;
++    }
++    rhRouter(req, res, next);
++}));
++
++router.use((req, res) => res.status(404).json({ success: false, error: 'Rota não disponível pela integração.', code: 'RH_ROTA_INEXISTENTE' }));
++
++module.exports = router;
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index a989e61..4324614 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -15,6 +15,7 @@ const Cand = require('../services/rh/candidaturas');
+ const Storage = require('../services/rh/storage');
+ const Emails = require('../services/rh/emails');
+ const { mascararEmail } = require('../services/Mailer');
++const { avisarVagasMudaram } = require('../services/rh/notificarSite');
+ const db = { dbAll, dbGet, dbRun };
+ 
+ const router = express.Router();
+@@ -38,7 +39,8 @@ async function auditar(req, acao, entidade, entidadeId, detalhes) {
+     try {
+         await dbRun(
+             `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+-            [req.auditInfo.userId, req.auditInfo.userName || '', acao, entidade, entidadeId, JSON.stringify(detalhes || {}), req.ip || null]
++            [req.auditInfo.userId, req.auditInfo.userName || '', acao, entidade, entidadeId,
++                JSON.stringify(req.auditInfo.via ? { ...(detalhes || {}), via: req.auditInfo.via } : (detalhes || {})), req.ip || null]
+         );
+     } catch (e) { console.warn('[rh] auditoria falhou:', e.message); }
+ }
+@@ -91,12 +93,15 @@ router.get('/vagas', h(async (req, res) => {
+ router.post('/vagas', soStaff, h(async (req, res) => {
+     const { campos } = validarDadosVaga(req.body);
+     const id = newId('vag');
++    // origem_ref só vem da integração com o site (routes/rh-integracao.js), nunca do corpo
++    if (req.rhOrigemRef) campos.origem_ref = req.rhOrigemRef;
+     const cols = Object.keys(campos);
+     await dbRun(
+         `INSERT INTO rh_vagas (id, tenant_id, criada_por, situacao, ${cols.join(', ')}) VALUES (?, ?, ?, 'rascunho', ${cols.map(() => '?').join(', ')})`,
+         [id, tenantOf(req), req.auditInfo.userId, ...cols.map((k) => campos[k])]
+     );
+-    await auditar(req, 'RH_VAGA_CRIADA', 'rh_vagas', id, { titulo: campos.titulo });
++    await auditar(req, 'RH_VAGA_CRIADA', 'rh_vagas', id, { titulo: campos.titulo, origem_ref: campos.origem_ref });
++    avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
+     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
+ }));
+ 
+@@ -119,6 +124,7 @@ router.patch('/vagas/:id', h(async (req, res) => {
+         await dbRun(`UPDATE rh_vagas SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`,
+             [...cols.map((k) => campos[k]), v.id, tenantOf(req)]);
+         await auditar(req, 'RH_VAGA_EDITADA', 'rh_vagas', v.id, { campos: cols });
++        avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
+     }
+     res.json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, v.id)) });
+ }));
+@@ -136,6 +142,7 @@ router.post('/vagas/:id/acao', h(async (req, res) => {
+     );
+     if (!r.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A vaga mudou enquanto você agia. Recarregue a página.');
+     await auditar(req, 'RH_VAGA_' + acao.toUpperCase(), 'rh_vagas', v.id, { de: v.situacao, para: situacao, motivo: campos.motivo_ajuste || undefined });
++    avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
+     res.json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, v.id)) });
+ }));
+ 
+@@ -148,6 +155,7 @@ router.post('/vagas/:id/duplicar', soStaff, h(async (req, res) => {
+         [id, tenantOf(req), req.auditInfo.userId, ...copiar.map((k) => v[k])]
+     );
+     await auditar(req, 'RH_VAGA_DUPLICADA', 'rh_vagas', id, { origem: v.id });
++    avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
+     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
+ }));
+ 
+@@ -195,38 +203,10 @@ router.get('/vagas/:id/candidaturas', h(async (req, res) => {
+ router.post('/vagas/:id/candidaturas', soStaff, Storage.uploadCurriculo, h(async (req, res) => {
+     const v = await carregarVaga(req, req.params.id);
+     const b = req.body || {};
+-    const arquivo = req.file || null;
+-    // valida o arquivo ANTES de gravar qualquer coisa (nada fica pela metade)
+-    if (arquivo) Storage.validarArquivo(arquivo.buffer, 'curriculo');
+-    if (v.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+-    const email = Cand.normalizarEmail(b.email);
+-    // Duplicata é recusada ANTES de tocar no cadastro existente (não sobrescreve contato por engano)
+-    const existente = await dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantOf(req), email]);
+-    if (existente && await dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [v.id, existente.id])) {
+-        throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
+-    }
+-    const candidato = await Cand.upsertCandidato(db, tenantOf(req), {
+-        nome: b.nome, email, telefone: b.telefone, cidade: b.cidade, linkedin: b.linkedin,
+-    });
+-    let cdt = await Cand.criarCandidatura(db, {
+-        tenantId: tenantOf(req), vaga: v, candidato, mensagem: b.mensagem,
+-        origem: b.origem === 'indicacao' ? 'indicacao' : 'manual', autorId: req.auditInfo.userId,
++    const { candidatura: cdt, candidato } = await Cand.criarComCurriculo(db, {
++        tenantId: tenantOf(req), vaga: v, dados: { nome: b.nome, email: b.email, telefone: b.telefone, cidade: b.cidade, linkedin: b.linkedin, mensagem: b.mensagem },
++        arquivo: req.file || null, origem: b.origem === 'indicacao' ? 'indicacao' : 'manual', autorId: req.auditInfo.userId,
+     });
+-    if (arquivo) {
+-        try {
+-            const arq = await Storage.salvarArquivo(db, {
+-                buffer: arquivo.buffer, nomeOriginal: arquivo.originalname, categoria: 'curriculo',
+-                donoTipo: 'candidatura', donoId: cdt.id, tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId,
+-            });
+-            await Cand.vincularCurriculo(db, cdt.id, arq.id);
+-        } catch (e) {
+-            // desfaz o que foi criado nesta requisição: nada fica pela metade e a nova tentativa funciona
+-            await dbRun(`DELETE FROM rh_candidaturas WHERE id = ?`, [cdt.id]).catch(() => {});
+-            if (!existente) await dbRun(`DELETE FROM rh_candidatos WHERE id = ?`, [candidato.id]).catch(() => {});
+-            throw e;
+-        }
+-        cdt = await dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [cdt.id]);
+-    }
+     if (b.enviarEmail === '1') {
+         const r = await Emails.candidaturaRecebida(candidato, v);
+         await Cand.inserirEvento(db, tenantOf(req), cdt.id, { tipo: 'email_enviado', texto: `Confirmação de recebimento (${r.mode})`, autor_id: req.auditInfo.userId });
+@@ -294,4 +274,4 @@ router.get('/arquivos/:id', h(async (req, res) => {
+ }));
+ 
+ module.exports = router;
+-module.exports._internos = { carregarVaga, auditar, tenantOf, newId, falha, h, soStaff };
++module.exports._internos = { carregarVaga, auditar, tenantOf, newId, falha, h, soStaff, vagaPublica };
+diff --git a/cora-api/server.js b/cora-api/server.js
+index 0624cb4..20f2a1d 100755
+--- a/cora-api/server.js
++++ b/cora-api/server.js
+@@ -403,6 +403,8 @@ app.use('/api/approvals', approvalsRouter);
+ // Clientes, chamados e comentarios das telas do CRM (antes so no navegador)
+ app.use('/api/crm', require('./routes/crm'));
+ // Módulo de RH (recrutamento) — docs/superpowers/specs/2026-10-31-modulo-rh-design.md
++// Integração com o site de Carreiras (rede interna, HMAC) — antes de /api/rh
++app.use('/api/rh/integracao', require('./routes/rh-integracao'));
+ app.use('/api/rh', require('./routes/rh'));
+ // Consultas de CPF (CPFHub), CNPJ e CEP (BrasilAPI) feitas pelo servidor
+ app.use('/api/consulta', require('./routes/consulta'));
+diff --git a/cora-api/services/rh/candidaturas.js b/cora-api/services/rh/candidaturas.js
+index 41e696c..2a72f20 100644
+--- a/cora-api/services/rh/candidaturas.js
++++ b/cora-api/services/rh/candidaturas.js
+@@ -49,13 +49,21 @@ async function upsertCandidato(db, tenantId, { nome, email, telefone, cidade, li
+         return db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [existente.id]);
+     }
+     const id = newId('cnd');
+-    await db.dbRun(
+-        `INSERT INTO rh_candidatos (id, tenant_id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao)
+-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${bancoTalentos ? 'CURRENT_TIMESTAMP' : 'NULL'}, ?)`,
+-        [id, tenantId, n, em, txt(telefone, 20), txt(cidade, 100), txt(linkedin, 200), bancoTalentos ? 1 : 0,
+-            bancoTalentos ? (txt(consentimentoVersao, 40) || 'manual') : null]
+-    );
+-    return db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [id]);
++    try {
++        await db.dbRun(
++            `INSERT INTO rh_candidatos (id, tenant_id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao)
++             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${bancoTalentos ? 'CURRENT_TIMESTAMP' : 'NULL'}, ?)`,
++            [id, tenantId, n, em, txt(telefone, 20), txt(cidade, 100), txt(linkedin, 200), bancoTalentos ? 1 : 0,
++                bancoTalentos ? (txt(consentimentoVersao, 40) || 'manual') : null]
++        );
++    } catch (e) {
++        // outra requisição criou a mesma pessoa ao mesmo tempo: usa o cadastro dela
++        if (e && e.code === '23505') return db.dbGet(`SELECT * FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantId, em]);
++        throw e;
++    }
++    const novo = await db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [id]);
++    Object.defineProperty(novo, 'criadoAgora', { value: true, enumerable: false });
++    return novo;
+ }
+ 
+ async function inserirEvento(db, tenantId, candidaturaId, ev) {
+@@ -138,7 +146,54 @@ async function registrarEvento(db, { candidaturaId, tenantId, tipo, texto, nota,
+     });
+ }
+ 
++/**
++ * Cadastro completo de uma candidatura com currículo opcional, sem deixar nada pela metade:
++ * valida o arquivo e a vaga antes de gravar, recusa duplicata antes de tocar no cadastro
++ * existente e desfaz candidatura/candidato se o arquivo falhar. Usado pela tela do ERP e pelo site.
++ */
++async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, autorId, idempotencyKey, origemRef }) {
++    const Storage = require('./storage');
++    const b = dados || {};
++    if (arquivo) Storage.validarArquivo(arquivo.buffer, 'curriculo');
++    if (!vaga || vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
++    const email = normalizarEmail(b.email);
++    const existente = await db.dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantId, email]);
++    if (existente && await db.dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, existente.id])) {
++        throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
++    }
++    const candidato = await upsertCandidato(db, tenantId, {
++        nome: b.nome, email, telefone: b.telefone, cidade: b.cidade, linkedin: b.linkedin,
++        bancoTalentos: !!b.banco_talentos, consentimentoVersao: b.consentimento_versao,
++    });
++    let cdt;
++    try {
++        cdt = await criarCandidatura(db, {
++            tenantId, vaga, candidato, mensagem: b.mensagem, origem, autorId,
++            curriculoTexto: b.curriculo_texto, idempotencyKey, origemRef,
++        });
++    } catch (e) {
++        // só apaga a pessoa se foi ESTA chamada que a criou (outra requisição pode estar usando o cadastro)
++        if (candidato.criadoAgora) await db.dbRun(`DELETE FROM rh_candidatos WHERE id = ?`, [candidato.id]).catch(() => {});
++        throw e;
++    }
++    if (arquivo) {
++        try {
++            const arq = await Storage.salvarArquivo(db, {
++                buffer: arquivo.buffer, nomeOriginal: arquivo.originalname, categoria: 'curriculo',
++                donoTipo: 'candidatura', donoId: cdt.id, tenantId, enviadoPor: autorId,
++            });
++            await vincularCurriculo(db, cdt.id, arq.id);
++        } catch (e) {
++            await db.dbRun(`DELETE FROM rh_candidaturas WHERE id = ?`, [cdt.id]).catch(() => {});
++            if (candidato.criadoAgora) await db.dbRun(`DELETE FROM rh_candidatos WHERE id = ?`, [candidato.id]).catch(() => {});
++            throw e;
++        }
++        cdt = await db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [cdt.id]);
++    }
++    return { candidatura: cdt, candidato };
++}
++
+ module.exports = {
+     ETAPAS, ETAPAS_FINAIS, TIPOS_EVENTO, ORIGENS,
+-    normalizarEmail, notaAderencia, upsertCandidato, criarCandidatura, vincularCurriculo, moverEtapa, registrarEvento, inserirEvento,
++    normalizarEmail, notaAderencia, upsertCandidato, criarCandidatura, criarComCurriculo, vincularCurriculo, moverEtapa, registrarEvento, inserirEvento,
+ };
+diff --git a/cora-api/services/rh/integracao.js b/cora-api/services/rh/integracao.js
+new file mode 100644
+index 0000000..4c7338d
+--- /dev/null
++++ b/cora-api/services/rh/integracao.js
+@@ -0,0 +1,78 @@
++/**
++ * Integração servidor→servidor com o site de Carreiras (Fase 2).
++ * Assinatura: X-RH-Timestamp + X-RH-Signature = HMAC-SHA256(RH_INTEGRATION_SECRET,
++ *   `${ts}\n${MÉTODO}\n${caminho com query}\n${hashCorpo}\n${ator}\n${chave}`), tolerância de 300 s.
++ *   ator = X-RH-Ator em minúsculas (ou ""), chave = X-Idempotency-Key (ou ""): trocar qualquer um invalida a assinatura.
++ *   Escritas (não-GET) só valem uma vez: a mesma assinatura repetida é recusada (RH_ASSINATURA_REPETIDA).
++ * Ator: X-RH-Ator (e-mail) resolvido para um usuário ativo do ERP.
++ */
++const crypto = require('crypto');
++const { RhError } = require('./errors');
++
++const TOLERANCIA_SEG = 300;
++
++const sha256hex = (dado) => crypto.createHash('sha256').update(dado == null ? '' : dado).digest('hex');
++
++function assinar({ segredo, ts, metodo, caminho, hashCorpo, ator = '', chave = '' }) {
++    const base = `${ts}\n${String(metodo).toUpperCase()}\n${caminho}\n${hashCorpo}\n${String(ator || '').trim().toLowerCase()}\n${chave || ''}`;
++    return crypto.createHmac('sha256', segredo).update(base).digest('hex');
++}
++
++// Assinaturas de escrita já usadas (janela de 300 s). Um só processo do app na VPS; reinício limpa, e
++// o carimbo de tempo continua limitando a repetição a 5 minutos.
++const usadas = new Map();
++function marcarUsada(sig, agoraSeg) {
++    for (const [k, exp] of usadas) { if (exp < agoraSeg) usadas.delete(k); else break; }
++    if (usadas.has(sig)) return false;
++    usadas.set(sig, agoraSeg + TOLERANCIA_SEG * 2);
++    return true;
++}
++
++/** Só confere formato e prazo (barato; roda antes de ler o upload). */
++function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000)) {
++    if (!process.env.RH_INTEGRATION_SECRET) throw new RhError('RH_INTEGRACAO_DESATIVADA', 503, 'Integração com o site não configurada.');
++    const ts = Number(req.headers['x-rh-timestamp']);
++    const sig = String(req.headers['x-rh-signature'] || '');
++    if (!Number.isInteger(ts) || !/^[0-9a-f]{64}$/.test(sig)) throw new RhError('RH_ASSINATURA_INVALIDA', 401, 'Assinatura inválida.');
++    if (Math.abs(agoraSeg - ts) > TOLERANCIA_SEG) throw new RhError('RH_ASSINATURA_EXPIRADA', 401, 'Assinatura expirada.');
++    return { ts, sig };
++}
++
++function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000)) {
++    const { ts, sig } = conferirCabecalhos(req, agoraSeg);
++    const esperado = assinar({
++        segredo: process.env.RH_INTEGRATION_SECRET, ts, metodo: req.method, caminho: req.originalUrl, hashCorpo,
++        ator: req.headers['x-rh-ator'], chave: req.headers['x-idempotency-key'],
++    });
++    const a = Buffer.from(esperado, 'hex');
++    const b = Buffer.from(sig, 'hex');
++    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new RhError('RH_ASSINATURA_INVALIDA', 401, 'Assinatura inválida.');
++    if (req.method !== 'GET' && !marcarUsada(sig, agoraSeg)) throw new RhError('RH_ASSINATURA_REPETIDA', 401, 'Pedido repetido.');
++}
++
++/** Usuário ativo (não excluído) do ERP com este e-mail, ou null (também se houver mais de um). */
++async function resolverAtor(db, email) {
++    const e = String(email || '').trim().toLowerCase();
++    if (!e) return null;
++    let rows;
++    try {
++        rows = await db.dbAll(`SELECT id, role, COALESCE(name, nome) AS nome, ativo FROM usuarios
++            WHERE LOWER(TRIM(email)) = ? AND excluido_em IS NULL AND COALESCE(ativo, 1) = 1 LIMIT 2`, [e]);
++    } catch (_) { // bancos antigos sem excluido_em
++        rows = await db.dbAll(`SELECT id, role, COALESCE(name, nome) AS nome, ativo FROM usuarios
++            WHERE LOWER(TRIM(email)) = ? AND COALESCE(ativo, 1) = 1 LIMIT 2`, [e]);
++    }
++    if (!rows || rows.length !== 1 || rows[0].role === 'cliente') return null;
++    return rows[0];
++}
++
++const CAMPOS_PUBLICOS = ['id', 'titulo', 'descricao', 'requisitos', 'beneficios', 'area', 'local', 'modalidade', 'tipo_contrato',
++    'salario_tipo', 'salario_valor', 'expira_em', 'publicada_em'];
++
++function vagaPublica(v) {
++    const out = {};
++    for (const k of CAMPOS_PUBLICOS) out[k] = v[k] === undefined ? null : v[k];
++    return out;
++}
++
++module.exports = { TOLERANCIA_SEG, sha256hex, assinar, conferirCabecalhos, verificarAssinatura, resolverAtor, vagaPublica };
+diff --git a/cora-api/services/rh/notificarSite.js b/cora-api/services/rh/notificarSite.js
+new file mode 100644
+index 0000000..fc2b005
+--- /dev/null
++++ b/cora-api/services/rh/notificarSite.js
+@@ -0,0 +1,29 @@
++/**
++ * Avisa o site de Carreiras que as vagas mudaram (o site limpa o cache da lista pública).
++ * Nunca lança nem atrasa a resposta: se o site estiver fora, o cache de 60 s dele cobre.
++ */
++const { assinar, sha256hex } = require('./integracao');
++
++const CAMINHO = '/integracao/erp/vagas-mudaram';
++
++async function avisarVagasMudaram() {
++    const base = (process.env.CARREIRAS_INTERNAL_URL || '').replace(/\/+$/, '');
++    const segredo = process.env.RH_INTEGRATION_SECRET;
++    if (!base || !segredo) return;
++    const ts = Math.floor(Date.now() / 1000);
++    try {
++        const r = await fetch(base + CAMINHO, {
++            method: 'POST',
++            headers: {
++                'X-RH-Timestamp': String(ts),
++                'X-RH-Signature': assinar({ segredo, ts, metodo: 'POST', caminho: CAMINHO, hashCorpo: sha256hex('') }),
++            },
++            signal: AbortSignal.timeout(3000),
++        });
++        if (!r.ok) console.warn(`[rh] site respondeu ${r.status} ao aviso de vagas`);
++    } catch (e) {
++        console.warn('[rh] aviso de vagas ao site falhou:', e.message);
++    }
++}
++
++module.exports = { avisarVagasMudaram, CAMINHO };
+diff --git a/cora-api/services/rh/storage.js b/cora-api/services/rh/storage.js
+index dd48131..76c5a28 100644
+--- a/cora-api/services/rh/storage.js
++++ b/cora-api/services/rh/storage.js
+@@ -94,14 +94,25 @@ async function lerArquivo(db, { id, tenantId }) {
+ }
+ 
+ /** Middleware de upload (um arquivo no campo "curriculo", em memória, até 5 MB). */
++/** O busboy do multer 2 lê o nome do arquivo como latin1; navegadores e o site mandam UTF-8 ("currículo.pdf"). */
++function nomeUtf8(nome) {
++    const s = String(nome || '');
++    if (!/[\u0080-\u00ff]/.test(s) || /[^\u0000-\u00ff]/.test(s)) return s;
++    const u = Buffer.from(s, 'latin1').toString('utf8');
++    return u.includes('\ufffd') ? s : u;
++}
++
+ function uploadCurriculo(req, res, next) {
+     const multer = require('multer');
+     const up = multer({ storage: multer.memoryStorage(), limits: { fileSize: LIMITE_PADRAO, files: 1, fields: 30 } }).single('curriculo');
+     up(req, res, (err) => {
+-        if (!err) return next();
++        if (!err) {
++            if (req.file) req.file.originalname = nomeUtf8(req.file.originalname);
++            return next();
++        }
+         if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: 'Arquivo maior que 5 MB.', code: 'RH_ARQUIVO_GRANDE' });
+         return res.status(400).json({ success: false, error: 'Envio de arquivo inválido.', code: 'RH_ARQUIVO_INVALIDO' });
+     });
+ }
+ 
+-module.exports = { MIME, TIPOS_POR_CATEGORIA, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo };
++module.exports = { MIME, TIPOS_POR_CATEGORIA, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo, nomeUtf8 };
+diff --git a/cora-api/services/rh/vagas.js b/cora-api/services/rh/vagas.js
+index 481f1de..7c932d1 100644
+--- a/cora-api/services/rh/vagas.js
++++ b/cora-api/services/rh/vagas.js
+@@ -7,7 +7,7 @@ const { isRhStaff, ehGestor, podeAprovarVaga } = require('./permissoes');
+ const SITUACOES = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada', 'preenchida', 'encerrada', 'rejeitada'];
+ const TIPOS_CONTRATO = ['CLT', 'PJ', 'Estagio', 'Freelancer'];
+ const MODALIDADES = ['presencial', 'remoto', 'hibrido'];
+-const SALARIO_TIPOS = ['a_combinar', 'valor'];
++const SALARIO_TIPOS = ['a_combinar', 'valor', 'pretensao'];
+ const EDITAVEIS = ['rascunho', 'ajustes_solicitados'];
+ 
+ const staffOuGestor = (a, v) => isRhStaff(a) || ehGestor(a, v);
+diff --git a/cora-api/tests/_rhApp.js b/cora-api/tests/_rhApp.js
+index c41e08d..f96eab9 100644
+--- a/cora-api/tests/_rhApp.js
++++ b/cora-api/tests/_rhApp.js
+@@ -2,13 +2,14 @@
+ // Chamar SÓ depois de prepararBanco() (database.js lê DB_DRIVER/DATABASE_URL ao carregar).
+ const { load } = require('./_stubs');
+ 
+-async function startRhApp() {
++async function startRhApp({ integracao = false } = {}) {
+     const express = require('express');
+     process.env.AUTH_MODE = 'jwt';
+     const app = express();
+     app.set('trust proxy', 1);
+-    app.use(express.json());
+     app.use(load('middleware/authJWT').authMiddleware);
++    app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
++    if (integracao) app.use('/api/rh/integracao', load('routes/rh-integracao'));
+     app.use('/api/rh', load('routes/rh'));
+     const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+     const base = 'http://127.0.0.1:' + srv.address().port;
+diff --git a/cora-api/tests/rhIntegracao.test.js b/cora-api/tests/rhIntegracao.test.js
+new file mode 100644
+index 0000000..35a405d
+--- /dev/null
++++ b/cora-api/tests/rhIntegracao.test.js
+@@ -0,0 +1,54 @@
++// RH Fase 2 — assinatura da integração, ator e vaga pública.
++const { test } = require('node:test');
++const assert = require('node:assert/strict');
++const { load } = require('./_stubs');
++
++const SEGREDO = 'a'.repeat(64);
++process.env.RH_INTEGRATION_SECRET = SEGREDO;
++const I = load('services/rh/integracao');
++const { validarDadosVaga } = load('services/rh/vagas');
++
++// Vetor fixo: o cliente do site (Python) usa exatamente este caso no teste dele.
++test('vetor de assinatura compartilhado com o site', () => {
++    const hashCorpo = I.sha256hex('{"a":1}');
++    assert.equal(hashCorpo, '015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862');
++    const sig = I.assinar({ segredo: SEGREDO, ts: 1793500000, metodo: 'POST', caminho: '/api/rh/integracao/vagas', hashCorpo });
++    assert.equal(sig, '8db6a77accd9b7373257c271177a5c8d171b428fa0746d9a292119d4d0affe1b');
++    assert.equal(I.assinar({ segredo: SEGREDO, ts: 1793500000, metodo: 'POST', caminho: '/api/rh/integracao/vagas', hashCorpo, ator: ' Ana@Renostter.com ', chave: 'k-1' }),
++        '23f6cdf9c1f4dd46e01ebeae0f82b0121459e1bb235f008637e5ace2c0d9e3f4', 'ator (normalizado) e chave entram na assinatura');
++    assert.equal(sig, I.assinar({ segredo: SEGREDO, ts: 1793500000, metodo: 'post', caminho: '/api/rh/integracao/vagas', hashCorpo }), 'método normalizado');
++});
++
++function req({ ts, sig, metodo = 'POST', caminho = '/api/rh/integracao/vagas' }) {
++    return { method: metodo, originalUrl: caminho, headers: { 'x-rh-timestamp': String(ts), 'x-rh-signature': sig } };
++}
++
++test('assinatura válida passa; corpo diferente ou carimbo velho falham', () => {
++    const agora = 1793500000;
++    const hash = I.sha256hex('{"a":1}');
++    const sig = I.assinar({ segredo: SEGREDO, ts: agora, metodo: 'POST', caminho: '/api/rh/integracao/vagas', hashCorpo: hash });
++    I.verificarAssinatura(req({ ts: agora, sig }), hash, agora + 10);
++    assert.throws(() => I.verificarAssinatura(req({ ts: agora, sig }), I.sha256hex('{"a":2}'), agora), (e) => e.code === 'RH_ASSINATURA_INVALIDA' && e.status === 401);
++    assert.throws(() => I.verificarAssinatura(req({ ts: agora, sig }), hash, agora + 301), (e) => e.code === 'RH_ASSINATURA_EXPIRADA' && e.status === 401);
++    assert.throws(() => I.verificarAssinatura(req({ ts: agora, sig: 'xyz' }), hash, agora), (e) => e.code === 'RH_ASSINATURA_INVALIDA');
++    assert.throws(() => I.verificarAssinatura(req({ ts: 'abc', sig }), hash, agora), (e) => e.code === 'RH_ASSINATURA_INVALIDA');
++});
++
++test('sem segredo configurado: integração desativada (503)', () => {
++    const salvo = process.env.RH_INTEGRATION_SECRET;
++    delete process.env.RH_INTEGRATION_SECRET;
++    try {
++        assert.throws(() => I.verificarAssinatura(req({ ts: 1, sig: 'x' }), '', 1), (e) => e.code === 'RH_INTEGRACAO_DESATIVADA' && e.status === 503);
++    } finally { process.env.RH_INTEGRATION_SECRET = salvo; }
++});
++
++test('vaga pública não expõe dados internos', () => {
++    const p = I.vagaPublica({ id: 'vag_1', titulo: 'T', descricao: 'D', gestor_id: 'u', motivo_ajuste: 'x', criada_por: 'u', aprovada_por: 'a', situacao: 'aberta', expira_em: '2026-12-01', publicada_em: 'x', salario_tipo: 'valor', salario_valor: 'R$ 1' });
++    assert.equal(p.id, 'vag_1');
++    for (const k of ['gestor_id', 'motivo_ajuste', 'criada_por', 'aprovada_por', 'situacao']) assert.equal(p[k], undefined, k);
++});
++
++test('pretensão salarial é aceita', () => {
++    const r = validarDadosVaga({ titulo: 'X', descricao: 'Y', tipo_contrato: 'PJ', salario_tipo: 'pretensao' });
++    assert.equal(r.campos.salario_tipo, 'pretensao');
++});
+diff --git a/cora-api/tests/rhIntegracaoCandidaturas.test.js b/cora-api/tests/rhIntegracaoCandidaturas.test.js
+new file mode 100644
+index 0000000..74c0041
+--- /dev/null
++++ b/cora-api/tests/rhIntegracaoCandidaturas.test.js
+@@ -0,0 +1,149 @@
++// RH Fase 2 — candidatura enviada pelo site (PostgreSQL real; pula sem TEST_DATABASE_URL).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const SEGREDO = 'c'.repeat(64);
++process.env.RH_INTEGRATION_SECRET = SEGREDO;
++delete process.env.SMTP_HOST; delete process.env.SMTP_USER;
++process.env.RH_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rhinteg-'));
++const T = disponivel ? test : test.skip;
++const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(100, 0x20), Buffer.from('\n%%EOF')]);
++const EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200, 1)]);
++let banco, app, db, I;
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['j_rh', 'rh']]);
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, requisitos, tipo_contrato, situacao) VALUES
++        ('vag_s', 'Vaga Site', 'd', 'refrigeração\nelétrica', 'CLT', 'aberta'),
++        ('vag_p', 'Vaga Pausada', 'd', NULL, 'CLT', 'pausada'),
++        ('vag_v', 'Vaga Vencida', 'd', NULL, 'CLT', 'aberta')`);
++    await db.dbRun(`UPDATE rh_vagas SET expira_em = CURRENT_DATE - 1 WHERE id = 'vag_v'`);
++    app = await startRhApp({ integracao: true });
++    I = require('../services/rh/integracao');
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++async function enviar(dados, { arquivo = PDF, nome = 'cv.pdf', chave = 'k-' + Math.random(), assinatura = true, ts } = {}) {
++    const json = JSON.stringify(dados);
++    const f = new FormData();
++    f.append('dados', json);
++    if (arquivo) f.append('curriculo', new Blob([arquivo]), nome);
++    const url = '/api/rh/integracao/candidaturas';
++    const headers = {};
++    if (chave) headers['X-Idempotency-Key'] = chave;
++    if (assinatura) {
++        const t = ts || Math.floor(Date.now() / 1000);
++        const hashCorpo = I.sha256hex(json + '\n' + I.sha256hex(arquivo || ''));
++        headers['X-RH-Timestamp'] = String(t);
++        headers['X-RH-Signature'] = I.assinar({ segredo: SEGREDO, ts: t, metodo: 'POST', caminho: url, hashCorpo, chave: chave || '' });
++    }
++    const r = await fetch(app.base + url, { method: 'POST', headers, body: f });
++    return { status: r.status, body: await r.json() };
++}
++const DADOS = { vaga_id: 'vag_s', nome: 'Bruno Site', email: 'Bruno@Exemplo.com', telefone: '11977776666', cidade: 'São Paulo',
++    mensagem: 'Tenho experiência', banco_talentos: true, consentimento_versao: '2026-10', curriculo_texto: 'Trabalhei com refrigeração', origem_ref: 'site:app:7' };
++
++T('3 envios com a mesma chave → 1 candidatura, mesmo id', async () => {
++    const chave = 'idem-123';
++    const a = await enviar(DADOS, { chave, nome: 'currículo São.pdf' });
++    assert.equal(a.status, 201, JSON.stringify(a.body));
++    const agora = Math.floor(Date.now() / 1000);
++    const b = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 1 });
++    const c = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 2 });
++    assert.equal(b.status, 200); assert.equal(c.status, 200);
++    assert.equal(b.body.data.id, a.body.data.id); assert.equal(c.body.data.id, a.body.data.id);
++    const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_candidaturas WHERE vaga_id = 'vag_s'`);
++    assert.equal(Number(n.n), 1);
++    const cdt = await db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [a.body.data.id]);
++    assert.equal(cdt.origem, 'site'); assert.equal(cdt.origem_ref, 'site:app:7');
++    assert.equal(Number(cdt.nota_aderencia), 20, '1 requisito encontrado × 20');
++    assert.ok(cdt.curriculo_arquivo_id, 'currículo salvo');
++    const arq = await db.dbGet(`SELECT nome_original FROM rh_arquivos WHERE id = ?`, [cdt.curriculo_arquivo_id]);
++    assert.equal(arq.nome_original, 'currículo São.pdf', 'nome com acento preservado');
++    const p = await db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [cdt.candidato_id]);
++    assert.equal(p.email, 'bruno@exemplo.com'); assert.equal(Number(p.banco_talentos), 1); assert.equal(p.consentimento_versao, '2026-10');
++    const log = await db.dbGet(`SELECT user_id, detalhes_json FROM logs_auditoria WHERE acao = 'RH_CANDIDATO_CRIADO' AND entidade_id = ?`, [cdt.id]);
++    assert.equal(log.user_id, 'site-carreiras');
++    const det = typeof log.detalhes_json === 'string' ? JSON.parse(log.detalhes_json) : log.detalhes_json;
++    assert.equal(det.via, 'site');
++    const ev = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos WHERE candidatura_id = ? AND tipo = 'email_enviado'`, [cdt.id]);
++    assert.equal(Number(ev.n), 1, 'e-mail de recebimento sai do ERP');
++
++    // aparece no quadro da Fase 1 com origem site
++    const r = await app.call('GET', '/api/rh/vagas/vag_s/candidaturas', { tk: app.token('j_rh', 'rh') });
++    assert.equal(r.body.data.find((x) => x.id === cdt.id).origem, 'site');
++});
++
++T('vaga pausada ou vencida → 409 RH_VAGA_FECHADA; inexistente → 404', async () => {
++    let r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'p@exemplo.com' });
++    assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_VAGA_FECHADA');
++    r = await enviar({ ...DADOS, vaga_id: 'vag_v', email: 'v@exemplo.com' });
++    assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_VAGA_FECHADA');
++    r = await enviar({ ...DADOS, vaga_id: 'vag_nao', email: 'n@exemplo.com' });
++    assert.equal(r.status, 404);
++});
++
++T('.exe → 400 sem registros; sem e-mail → 400; sem chave → 400; sem assinatura → 401', async () => {
++    const antes = Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_candidatos`)).n);
++    let r = await enviar({ ...DADOS, email: 'exe@exemplo.com' }, { arquivo: EXE, nome: 'cv.pdf' });
++    assert.equal(r.status, 400, JSON.stringify(r.body));
++    r = await enviar({ ...DADOS, email: '' });
++    assert.equal(r.status, 400);
++    r = await enviar({ ...DADOS, email: 'sem-chave@exemplo.com' }, { chave: null });
++    assert.equal(r.status, 400); assert.equal(r.body.code, 'RH_IDEMPOTENCIA_AUSENTE');
++    r = await enviar({ ...DADOS, email: 'sem-ass@exemplo.com' }, { assinatura: false });
++    assert.equal(r.status, 401);
++    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_candidatos`)).n), antes);
++});
++
++T('arquivo trocado depois de assinar → 401', async () => {
++    const json = JSON.stringify({ ...DADOS, email: 'troca@exemplo.com' });
++    const url = '/api/rh/integracao/candidaturas';
++    const ts = Math.floor(Date.now() / 1000);
++    const sig = I.assinar({ segredo: SEGREDO, ts, metodo: 'POST', caminho: url, hashCorpo: I.sha256hex(json + '\n' + I.sha256hex(PDF)), chave: 'troca' });
++    const f = new FormData();
++    f.append('dados', json);
++    f.append('curriculo', new Blob([Buffer.concat([PDF, Buffer.from('x')])]), 'cv.pdf');
++    const r = await fetch(app.base + url, { method: 'POST', body: f,
++        headers: { 'X-Idempotency-Key': 'troca', 'X-RH-Timestamp': String(ts), 'X-RH-Signature': sig } });
++    assert.equal(r.status, 401);
++});
++
++T('mesmo candidato na mesma vaga com outra chave → 409 duplicada', async () => {
++    const r = await enviar(DADOS, { chave: 'outra-chave' });
++    assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_CANDIDATURA_DUPLICADA');
++});
++
++T('enviar_email:false (migração) não manda o e-mail de recebimento', async () => {
++    const r = await enviar({ ...DADOS, email: 'migrado@exemplo.com', enviar_email: false });
++    assert.equal(r.status, 201);
++    const ev = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos WHERE candidatura_id = ? AND tipo = 'email_enviado'`, [r.body.data.id]);
++    assert.equal(Number(ev.n), 0);
++});
++
++T('reenvio enquanto a primeira ainda grava o currículo → 409 RH_EM_PROCESSAMENTO (o site tenta de novo)', async () => {
++    const chave = 'em-andamento';
++    const cand = await db.dbGet(`SELECT id FROM rh_candidatos LIMIT 1`);
++    await db.dbRun(`INSERT INTO rh_candidaturas (id, tenant_id, vaga_id, candidato_id, etapa, origem, idempotency_key) VALUES ('cdt_meio', 'tnt_default', 'vag_p', ?, 'recebido', 'site', ?)`, [cand.id, chave]);
++    const r = await enviar({ ...DADOS, email: 'meio@exemplo.com' }, { chave });
++    assert.equal(r.status, 409);
++    assert.equal(r.body.code, 'RH_EM_PROCESSAMENTO');
++});
++
++T('candidatura duplicada não apaga o cadastro que outra requisição criou', async () => {
++    const r1 = await enviar({ ...DADOS, email: 'corrida@exemplo.com' }, { chave: 'c1' });
++    assert.equal(r1.status, 201);
++    const r2 = await enviar({ ...DADOS, email: 'corrida@exemplo.com' }, { chave: 'c2' });
++    assert.equal(r2.status, 409);
++    const ainda = await db.dbGet(`SELECT id FROM rh_candidaturas WHERE id = ?`, [r1.body.data.id]);
++    assert.ok(ainda, 'a candidatura da primeira continua');
++});
+diff --git a/cora-api/tests/rhNotificarSite.test.js b/cora-api/tests/rhNotificarSite.test.js
+new file mode 100644
+index 0000000..37cbd4e
+--- /dev/null
++++ b/cora-api/tests/rhNotificarSite.test.js
+@@ -0,0 +1,50 @@
++// RH Fase 2 — aviso "vagas mudaram" ao site (PostgreSQL real; pula sem TEST_DATABASE_URL).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const http = require('http');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const SEGREDO = 'd'.repeat(64);
++process.env.RH_INTEGRATION_SECRET = SEGREDO;
++const T = disponivel ? test : test.skip;
++let banco, app, db, site, recebidos = [];
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['n_adm', 'admin']]);
++    site = http.createServer((req, res) => { recebidos.push({ method: req.method, url: req.url, headers: req.headers }); res.end('ok'); });
++    await new Promise((r) => site.listen(0, r));
++    app = await startRhApp();
++});
++after(async () => { if (app) await app.close(); if (site) site.close(); if (banco) await banco.descartar(); });
++
++const espera = async (cond, ms = 2000) => { const fim = Date.now() + ms; while (!cond() && Date.now() < fim) await new Promise((r) => setTimeout(r, 20)); };
++
++T('criar vaga avisa o site com assinatura válida', async () => {
++    process.env.CARREIRAS_INTERNAL_URL = 'http://127.0.0.1:' + site.address().port + '/';
++    recebidos = [];
++    const r = await app.call('POST', '/api/rh/vagas', { tk: app.token('n_adm', 'admin'), body: { titulo: 'X', descricao: 'Y', tipo_contrato: 'CLT' } });
++    assert.equal(r.status, 201);
++    await espera(() => recebidos.length > 0);
++    assert.equal(recebidos.length, 1);
++    const q = recebidos[0];
++    assert.equal(q.method, 'POST');
++    assert.equal(q.url, '/integracao/erp/vagas-mudaram');
++    const I = require('../services/rh/integracao');
++    const esperado = I.assinar({ segredo: SEGREDO, ts: Number(q.headers['x-rh-timestamp']), metodo: 'POST', caminho: q.url, hashCorpo: I.sha256hex('') });
++    assert.equal(q.headers['x-rh-signature'], esperado);
++});
++
++T('site fora do ar não altera a resposta da ação', async () => {
++    process.env.CARREIRAS_INTERNAL_URL = 'http://127.0.0.1:1';
++    const tk = app.token('n_adm', 'admin');
++    const c = await app.call('POST', '/api/rh/vagas', { tk, body: { titulo: 'Z', descricao: 'W', tipo_contrato: 'CLT' } });
++    assert.equal(c.status, 201);
++    const r = await app.call('POST', `/api/rh/vagas/${c.body.data.id}/acao`, { tk, body: { acao: 'enviar' } });
++    assert.equal(r.status, 200);
++    delete process.env.CARREIRAS_INTERNAL_URL;
++});
+diff --git a/cora-api/tests/rhRotasIntegracao.test.js b/cora-api/tests/rhRotasIntegracao.test.js
+new file mode 100644
+index 0000000..58fe66a
+--- /dev/null
++++ b/cora-api/tests/rhRotasIntegracao.test.js
+@@ -0,0 +1,166 @@
++// RH Fase 2 — rotas de vagas da integração com o site (PostgreSQL real; pula sem TEST_DATABASE_URL).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('fs');
++const path = require('path');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const SEGREDO = 'b'.repeat(64);
++process.env.RH_INTEGRATION_SECRET = SEGREDO;
++const T = disponivel ? test : test.skip;
++let banco, app, db, I;
++const VAGA = { titulo: 'Auxiliar técnico', descricao: 'Apoio em instalações', tipo_contrato: 'CLT', area: 'Operação', salario_tipo: 'pretensao' };
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['i_adm', 'admin'], ['i_rh', 'rh'], ['i_tec', 'tecnico']]);
++    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo, excluido_em) VALUES ('i_exc', 'Ex', 'Ex', 'ex@teste.com', 'ex@teste.com', 'admin', 1, CURRENT_TIMESTAMP)`);
++    app = await startRhApp({ integracao: true });
++    I = require('../services/rh/integracao');
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++/** Chamada assinada como o site faria. */
++async function site(method, url, { body, ator, assinatura = true, ts } = {}) {
++    const raw = body === undefined ? '' : JSON.stringify(body);
++    const headers = {};
++    if (body !== undefined) headers['Content-Type'] = 'application/json';
++    if (ator) headers['X-RH-Ator'] = ator;
++    if (assinatura) {
++        const t = ts || Math.floor(Date.now() / 1000);
++        headers['X-RH-Timestamp'] = String(t);
++        headers['X-RH-Signature'] = I.assinar({ segredo: SEGREDO, ts: t, metodo: method, caminho: url, hashCorpo: I.sha256hex(raw), ator });
++    }
++    const r = await fetch(app.base + url, { method, headers, body: body === undefined ? undefined : raw });
++    const ct = r.headers.get('content-type') || '';
++    return { status: r.status, body: ct.includes('application/json') ? await r.json() : await r.text() };
++}
++
++T('sem assinatura → 401; assinatura velha → 401; sem ator → 403', async () => {
++    let r = await site('GET', '/api/rh/integracao/vagas', { assinatura: false, ator: 'i_rh@teste.com' });
++    assert.equal(r.status, 401);
++    r = await site('GET', '/api/rh/integracao/vagas', { ator: 'i_rh@teste.com', ts: Math.floor(Date.now() / 1000) - 400 });
++    assert.equal(r.status, 401);
++    assert.equal(r.body.code, 'RH_ASSINATURA_EXPIRADA');
++    r = await site('GET', '/api/rh/integracao/vagas');
++    assert.equal(r.status, 403);
++    assert.equal(r.body.code, 'RH_ATOR_SEM_CONTA');
++    r = await site('GET', '/api/rh/integracao/vagas', { ator: 'ninguem@teste.com' });
++    assert.equal(r.status, 403);
++    r = await site('GET', '/api/rh/integracao/vagas', { ator: 'ex@teste.com' });
++    assert.equal(r.status, 403, 'usuário excluído não age');
++});
++
++T('corpo adulterado com assinatura de outro corpo → 401 sem efeito', async () => {
++    const t = Math.floor(Date.now() / 1000);
++    const sig = I.assinar({ segredo: SEGREDO, ts: t, metodo: 'POST', caminho: '/api/rh/integracao/vagas', hashCorpo: I.sha256hex(JSON.stringify(VAGA)), ator: 'i_rh@teste.com' });
++    const antes = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_vagas`);
++    const r = await fetch(app.base + '/api/rh/integracao/vagas', { method: 'POST',
++        headers: { 'Content-Type': 'application/json', 'X-RH-Ator': 'i_rh@teste.com', 'X-RH-Timestamp': String(t), 'X-RH-Signature': sig },
++        body: JSON.stringify({ ...VAGA, titulo: 'Outro' }) });
++    assert.equal(r.status, 401);
++    const depois = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_vagas`);
++    assert.equal(Number(depois.n), Number(antes.n));
++});
++
++T('fluxo pelo site: rh cria, não aprova a própria; admin aprova; aparece na lista pública', async () => {
++    let r = await site('POST', '/api/rh/integracao/vagas', { ator: 'I_RH@teste.com ', body: VAGA });
++    assert.equal(r.status, 201);
++    const id = r.body.data.id;
++    assert.equal(r.body.data.salario_tipo, 'pretensao');
++    assert.equal(r.body.data.criada_por, 'i_rh');
++    const log = await db.dbGet(`SELECT user_id, detalhes_json FROM logs_auditoria WHERE acao = 'RH_VAGA_CRIADA' AND entidade_id = ?`, [id]);
++    assert.equal(log.user_id, 'i_rh');
++    const det = typeof log.detalhes_json === 'string' ? JSON.parse(log.detalhes_json) : log.detalhes_json;
++    assert.equal(det.via, 'site');
++
++    r = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_tec@teste.com', body: VAGA });
++    assert.equal(r.status, 403, 'técnico não cria vaga');
++
++    r = await site('POST', `/api/rh/integracao/vagas/${id}/acao`, { ator: 'i_rh@teste.com', body: { acao: 'enviar' } });
++    assert.equal(r.status, 200);
++    r = await site('POST', `/api/rh/integracao/vagas/${id}/acao`, { ator: 'i_rh@teste.com', body: { acao: 'aprovar' } });
++    assert.equal(r.status, 403);
++    r = await site('POST', `/api/rh/integracao/vagas/${id}/acao`, { ator: 'i_adm@teste.com', body: { acao: 'aprovar' } });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.situacao, 'aberta');
++
++    r = await site('GET', '/api/rh/integracao/vagas/publicas');
++    assert.equal(r.status, 200);
++    const pub = r.body.data.find((v) => v.id === id);
++    assert.ok(pub, 'vaga aberta aparece');
++    assert.equal(pub.gestor_id, undefined);
++    assert.equal(pub.contagens, undefined);
++
++    r = await site('GET', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com' });
++    assert.equal(r.status, 200);
++    assert.ok(r.body.data.find((v) => v.id === id).permissoes);
++
++    // a mesma vaga é vista pela API do ERP (fonte única)
++    r = await app.call('GET', `/api/rh/vagas/${id}`, { tk: app.token('i_adm', 'admin') });
++    assert.equal(r.status, 200);
++});
++
++T('lista pública: vencida, pausada e rascunho não aparecem', async () => {
++    const criar = async (titulo) => (await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body: { ...VAGA, titulo } })).body.data.id;
++    const vencida = await criar('Vencida');
++    const pausada = await criar('Pausada');
++    const rascunho = await criar('Rascunho');
++    for (const id of [vencida, pausada]) {
++        await site('POST', `/api/rh/integracao/vagas/${id}/acao`, { ator: 'i_adm@teste.com', body: { acao: 'enviar' } });
++        const r = await site('POST', `/api/rh/integracao/vagas/${id}/acao`, { ator: 'i_adm@teste.com', body: { acao: 'aprovar' } });
++        assert.equal(r.status, 200);
++    }
++    await db.dbRun(`UPDATE rh_vagas SET expira_em = CURRENT_DATE - 1 WHERE id = ?`, [vencida]);
++    const p = await site('POST', `/api/rh/integracao/vagas/${pausada}/acao`, { ator: 'i_adm@teste.com', body: { acao: 'pausar' } });
++    assert.equal(p.status, 200);
++    const r = await site('GET', '/api/rh/integracao/vagas/publicas');
++    const ids = r.body.data.map((v) => v.id);
++    for (const id of [vencida, pausada, rascunho]) assert.ok(!ids.includes(id), id);
++});
++
++T('origem_ref: repetir a criação devolve a mesma vaga (200)', async () => {
++    const body = { ...VAGA, titulo: 'Importada do site', origem_ref: 'site:42' };
++    const a = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body });
++    assert.equal(a.status, 201);
++    const b = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body, ts: Math.floor(Date.now() / 1000) - 1 });
++    assert.equal(b.status, 200);
++    assert.equal(b.body.data.id, a.body.data.id);
++    const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_vagas WHERE origem_ref = 'site:42'`);
++    assert.equal(Number(n.n), 1);
++});
++
++T('só rotas de vaga: candidaturas, arquivos e equipe pela integração → 404', async () => {
++    for (const url of ['/api/rh/integracao/candidaturas/x', '/api/rh/integracao/arquivos/x', '/api/rh/integracao/equipe', '/api/rh/integracao/vagas/x/candidaturas']) {
++        const r = await site('GET', url, { ator: 'i_adm@teste.com' });
++        assert.equal(r.status, 404, url);
++    }
++});
++
++test('nginx bloqueia /api/rh/integracao/ vindo de fora', () => {
++    const conf = fs.readFileSync(path.join(__dirname, '..', '..', 'nginx', 'conf.d', 'default.conf'), 'utf8');
++    assert.match(conf, /location \^~ \/api\/rh\/integracao\/ \{\s*return 404;\s*\}/);
++});
++
++T('ator trocado depois de assinar → 401; mesma escrita repetida → 401 RH_ASSINATURA_REPETIDA', async () => {
++    const t = Math.floor(Date.now() / 1000) - 3;
++    const body = JSON.stringify({ ...VAGA, titulo: 'Assinada' });
++    const sig = I.assinar({ segredo: SEGREDO, ts: t, metodo: 'POST', caminho: '/api/rh/integracao/vagas', hashCorpo: I.sha256hex(body), ator: 'i_rh@teste.com' });
++    const envia = (ator) => fetch(app.base + '/api/rh/integracao/vagas', { method: 'POST', body,
++        headers: { 'Content-Type': 'application/json', 'X-RH-Ator': ator, 'X-RH-Timestamp': String(t), 'X-RH-Signature': sig } });
++    assert.equal((await envia('i_adm@teste.com')).status, 401, 'ator trocado');
++    assert.equal((await envia('i_rh@teste.com')).status, 201);
++    const r = await envia('i_rh@teste.com');
++    assert.equal(r.status, 401);
++    assert.equal((await r.json()).code, 'RH_ASSINATURA_REPETIDA');
++});
++
++T('e-mail duplicado entre dois usuários ativos não resolve ator', async () => {
++    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo) VALUES ('i_d1', 'D1', 'D1', 'dup@teste.com', 'dup1', 'admin', 1), ('i_d2', 'D2', 'D2', 'DUP@teste.com', 'dup2', 'rh', 1)`);
++    const r = await site('GET', '/api/rh/integracao/vagas', { ator: 'dup@teste.com' });
++    assert.equal(r.status, 403);
++});
+diff --git a/cora-api/tests/rhStorage.test.js b/cora-api/tests/rhStorage.test.js
+index 000d4a7..086c15c 100644
+--- a/cora-api/tests/rhStorage.test.js
++++ b/cora-api/tests/rhStorage.test.js
+@@ -66,3 +66,11 @@ test('arquivo de outra empresa ou inexistente: 404', async () => {
+     const a = await S.salvarArquivo(db, { ...base, buffer: PDF, nomeOriginal: 'y.pdf' });
+     await assert.rejects(S.lerArquivo(db, { id: a.id, tenantId: 'outra' }), (e) => e.code === 'RH_ARQUIVO_NAO_ENCONTRADO' && e.status === 404);
+ });
++
++test('nome do arquivo: latin1 do busboy volta a UTF-8; ASCII e já-UTF-8 ficam iguais', () => {
++    const { nomeUtf8 } = load('services/rh/storage');
++    assert.equal(nomeUtf8(Buffer.from('currículo.pdf', 'utf8').toString('latin1')), 'currículo.pdf');
++    assert.equal(nomeUtf8('cv.pdf'), 'cv.pdf');
++    assert.equal(nomeUtf8('currículo.pdf'), 'currículo.pdf');
++    assert.equal(nomeUtf8('名前.pdf'), '名前.pdf');
++});
+diff --git a/docker-compose.override.yml b/docker-compose.override.yml
+index 12447a2..49ebb1b 100755
+--- a/docker-compose.override.yml
++++ b/docker-compose.override.yml
+@@ -1,6 +1,12 @@
+ services:
+   app:
+     container_name: erp-app
++    # RH Fase 2: o site de Carreiras (renostter-web) fala com o app pela rede
++    # interna renostter_renostter-net; o nginx de borda devolve 404 para
++    # /api/rh/integracao/, entao esse caminho so existe por dentro.
++    networks:
++      - renostter-net
++      - erp-cloudflare-net
+     environment:
+       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+ 
+diff --git a/docs/RH-FASE-2.md b/docs/RH-FASE-2.md
+new file mode 100644
+index 0000000..d7e67f8
+--- /dev/null
++++ b/docs/RH-FASE-2.md
+@@ -0,0 +1,78 @@
++# Módulo de RH — Fase 2: vagas sincronizadas entre ERP e site de Carreiras
++
++**Data:** 31/10/2026 · Spec: `docs/superpowers/specs/2026-10-31-rh-fase2-integracao-carreiras-design.md` · Plano: `docs/superpowers/plans/2026-10-31-rh-fase2-integracao-carreiras.md`
++
++## O que muda
++- **A vaga existe num lugar só: o ERP.** Criar, editar, enviar, aprovar, pausar, encerrar — pelo ERP ou pelo Painel RH do site — grava no mesmo registro. O outro lado vê na hora (o ERP avisa o site; no pior caso, em até 60 s).
++- **"Trabalhe Conosco"** mostra só vagas **abertas e não vencidas** do ERP. Se o ERP cair, o site mostra a última lista conhecida e continua aceitando candidaturas.
++- **Candidatura feita no site** cai no quadro do ERP (etapa "Recebido", origem "Site", com currículo, nota de aderência e consentimento do banco de talentos). O e-mail "Recebemos sua candidatura" sai do ERP. Depois de entregue, o site apaga o currículo e os dados pessoais.
++- **Painel RH do site** age como o usuário do ERP **com o mesmo e-mail**. Quem não tem conta no ERP vê o aviso "Peça ao administrador para criar seu acesso no ERP com este e-mail". As regras são as do ERP (ex.: perfil RH não aprova a própria vaga) e a auditoria registra o usuário real com `via: "site"`.
++
++## Como funciona (resumo técnico)
++| Peça | Onde |
++|---|---|
++| API interna `/api/rh/integracao/*` (HMAC + ator) | ERP `cora-api/routes/rh-integracao.js`, `services/rh/integracao.js` |
++| Aviso "vagas mudaram" → site | ERP `services/rh/notificarSite.js` → site `POST /integracao/erp/vagas-mudaram` |
++| Cliente assinado, cache, conversões | site `careers/services/erp_client.py` |
++| Entrega com retentativa (1, 5, 15, 60 min; depois 6 h; até 3 dias) | site `careers/tasks.py#entregar_ao_erp` + rede de segurança `reenfileirar_pendentes` (a cada 30 min) |
++| Migração das vagas/candidaturas antigas | site `python manage.py exportar_para_erp` |
++
++- Tudo pela rede Docker interna `renostter_renostter-net` (`http://erp-app:3000` e `http://renostter-web:8000`). O nginx do ERP devolve **404** para `/api/rh/integracao/` vindo de fora.
++- Assinatura: `HMAC-SHA256(RH_INTEGRATION_SECRET, ts \n MÉTODO \n caminho?query \n sha256(corpo) \n ator \n chave)`, validade 5 min; a mesma escrita assinada não é aceita duas vezes.
++- Candidatura idempotente por `X-Idempotency-Key`: reenvios devolvem o mesmo id.
++
++## Implantação (ordem: ERP → segredo → site → migração)
++
++### 1. ERP
++Commit + push no GitHub Desktop (repositório `ERP`). O deploy automático aplica em ~2 min, inclusive o nginx e a entrada do `erp-app` na rede do site. Até o passo 2 a integração responde "não configurada" (sem efeito para quem usa só o ERP).
++
++### 2. Segredo compartilhado (no console da VPS — não cole o valor no chat)
++Primeiro, descubra a pasta do compose do site (não mostra segredos):
++`docker inspect renostter-web --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'`
++— abaixo ela aparece como `/opt/renostter/deploy`; troque se for outra. Confira também que o site lê esse `.env` (`env_file` no compose).
++```bash
++S=$(openssl rand -hex 32)
++printf '\nRH_INTEGRATION_SECRET=%s\nCARREIRAS_INTERNAL_URL=http://renostter-web:8000\n' "$S" >> /opt/renostter-erp/.env
++printf '\nRH_INTEGRATION_SECRET=%s\nERP_INTERNAL_URL=http://erp-app:3000\n' "$S" >> /opt/renostter/deploy/.env   # .env do site
++unset S
++cd /opt/renostter-erp && docker compose up -d --no-deps --force-recreate app
++```
++Conferir (mostra só se existe, nunca o valor): `grep -c '^RH_INTEGRATION_SECRET=' /opt/renostter-erp/.env /opt/renostter/deploy/.env` → `1` em cada.
++
++### 3. Site de Carreiras
++Publicar o código novo (`Site-Renostter`), recriar a imagem e subir `renostter-web` e `renostter-worker`; depois:
++```bash
++docker exec renostter-web python manage.py migrate careers
++```
++Teste rápido de dentro do site (deve listar as vagas abertas do ERP):
++```bash
++docker exec renostter-web python manage.py shell -c "from careers.services.erp_client import ErpClient; print([v.title for v in ErpClient().vagas_publicas()])"
++```
++
++### 4. Usuários do Painel RH
++Cada pessoa que usa o Painel RH do site precisa de usuário **ativo no ERP com o mesmo e-mail**. Hoje: `joaopaulo_pmartins@outlook.com` já tem; **`adminrenostter@gmail.com` não tem** — criar no ERP (Usuários → Novo, perfil RH ou Admin).
++
++### 5. Migração das vagas antigas do site
++```bash
++docker exec renostter-web python manage.py exportar_para_erp --ator joaopaulo_pmartins@outlook.com          # simulação
++docker exec renostter-web python manage.py exportar_para_erp --ator joaopaulo_pmartins@outlook.com --apply  # grava
++```
++Vagas não arquivadas vão para o ERP na situação equivalente (com `origem_ref = site:<id>`; rodar de novo não duplica e continua de onde parou). Candidaturas antigas dentro do prazo vão para as vagas que ficarem **abertas**, sem novo e-mail ao candidato.
++
++## Roteiro de teste no navegador
++1. Criar uma vaga no ERP, enviar e aprovar com outro usuário → aparece em carreiras.renostter.com.
++2. Criar uma vaga no Painel RH do site → aparece no ERP (Vagas) como rascunho; aprovar no ERP → aparece no site.
++3. Pausar no Painel RH do site → some do site e aparece "Pausada" no ERP.
++4. Candidatar-se no site (com PDF) → em até 1 min cai no quadro do ERP, origem "Site"; o Painel RH do site mostra "Entregue ao ERP".
++5. Usuário do site sem conta no ERP tenta criar vaga → aviso para pedir acesso.
++
++## Se algo der errado
++- **Reverter o site:** voltar a imagem anterior de `renostter-careers` (as candidaturas continuam gravadas localmente; a migração 0007 só acrescenta colunas).
++- **Reverter o ERP:** reverter o commit no GitHub Desktop e enviar; o deploy automático volta a versão.
++- **Candidatura "Falhou" no Painel RH:** o RH recebe e-mail; os dados ficam no site até o prazo de 30 dias. Corrigido o motivo, reabrir com `Application.objects.filter(pk=ID).update(erp_status='pendente')` e aguardar o reenvio automático.
++
++## Pendências conhecidas (próximas fases)
++- Vaga que fecha entre a listagem e o envio: a candidatura é recusada com aviso ao candidato; levá-la ao banco de talentos fica para a Fase 5 (LGPD).
++- A proteção contra repetição de assinatura fica na memória do app (zera ao reiniciar; o carimbo de 5 min continua valendo).
++- O botão "Nova vaga" aparece para gestores no site, mas o ERP só deixa RH/Admin criarem (o aviso aparece ao salvar).
++- `/integracao/erp/vagas-mudaram` também responde pelo domínio público do site; exige assinatura e só limpa o cache.
+diff --git a/docs/superpowers/plans/2026-10-31-rh-fase2-integracao-carreiras.md b/docs/superpowers/plans/2026-10-31-rh-fase2-integracao-carreiras.md
+new file mode 100644
+index 0000000..5a0ce3a
+--- /dev/null
++++ b/docs/superpowers/plans/2026-10-31-rh-fase2-integracao-carreiras.md
+@@ -0,0 +1,76 @@
++# Módulo de RH — Fase 2 (Integração com o site de Carreiras) Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
++
++**Goal:** Vagas com fonte única no ERP, editáveis pelos dois painéis (ERP e Painel RH do site), lista pública do site lendo o ERP e candidaturas do site entregues ao quadro do ERP.
++
++**Architecture:** ERP ganha `/api/rh/integracao/*` (rede interna, HMAC + ator por e-mail) que reutiliza as rotas de vaga da Fase 1 com `req.auditInfo` montado a partir do ator; o site (Django) troca o modelo `Job` local por um cliente HTTP assinado (`careers/services/erp_client.py`) com cache, e entrega candidaturas por tarefa `django-q` com retentativa.
++
++**Tech Stack:** ERP: Node 20/Express 5, PostgreSQL 16, `node:test`. Site: Django 5.2, django-q2, `requests`, testes Django.
++
++**Spec:** `docs/superpowers/specs/2026-10-31-rh-fase2-integracao-carreiras-design.md` (adendo) + `2026-10-31-modulo-rh-design.md`.
++
++## Global Constraints
++- Segredo compartilhado `RH_INTEGRATION_SECRET` (64 hex) nos `.env` dos dois sistemas; URL do ERP no site `ERP_INTERNAL_URL=http://erp-app:3000`; URL do site no ERP `CARREIRAS_INTERNAL_URL=http://renostter-web:8000`.
++- Assinatura: `X-RH-Timestamp` (Unix s, tolerância 300 s) e `X-RH-Signature` = hex HMAC-SHA256(segredo, `${ts}\n${MÉTODO}\n${caminho com query}\n${hashCorpo}`).
++  - JSON/sem corpo: `hashCorpo = sha256hex(corpo bruto)` (vazio → sha256 de "").
++  - multipart de candidatura: `hashCorpo = sha256hex(dados + "\n" + sha256hex(arquivo ou ""))`, onde `dados` é a string JSON do campo `dados`.
++- Ator: `X-RH-Ator: <email>`; resolvido em `usuarios` (minúsculo, `ativo=1`, sem `excluido_em`). Rotas de painel sem ator ou ator sem conta → 403 `RH_ATOR_SEM_CONTA`.
++- Paths: ERP `/api/rh/integracao/vagas/publicas` (GET, sem ator), `/api/rh/integracao/vagas[...]` (mesmos contratos de `/api/rh/vagas[...]`, só vagas — sem candidaturas/arquivos/equipe), `/api/rh/integracao/candidaturas` (POST multipart). Site `/integracao/erp/vagas-mudaram` (POST assinado, corpo vazio).
++- nginx do ERP: `location ^~ /api/rh/integracao/ { return 404; }`.
++- `salario_tipo` aceita `a_combinar | valor | pretensao`.
++
++## Review Focus
++1. Requisição de fora da rede (via nginx) para `/api/rh/integracao/...` → 404.
++2. Corpo adulterado com assinatura antiga / repetição após 5 min → 401, sem efeito.
++3. Candidatura reenviada 3 vezes (rede instável) → uma candidatura; as 3 respostas com o mesmo `id`.
++4. Usuário do painel do site sem conta no ERP tentando aprovar → 403 com mensagem clara no site.
++5. ERP fora do ar → site público mostra última lista; candidatura é aceita e entregue depois.
++
++---
++
++## ERP
++
++### Task 1: Assinatura, ator e vaga pública (`services/rh/integracao.js`)
++**Produces:** `assinar({segredo, ts, metodo, caminho, hashCorpo}) -> hex`; `sha256hex(buf|str) -> hex`; `verificarAssinatura(req, hashCorpo, agoraSeg?) -> void` (lança `RhError('RH_ASSINATURA_INVALIDA',401)` / `('RH_ASSINATURA_EXPIRADA',401)`; compara com `crypto.timingSafeEqual`); `resolverAtor(db, email) -> usuario|null`; `vagaPublica(v) -> {id,titulo,descricao,requisitos,beneficios,area,local,modalidade,tipo_contrato,salario_tipo,salario_valor,expira_em,publicada_em}`. `vagas.js`: `SALARIO_TIPOS` + `pretensao`.
++- [ ] Testes `tests/rhIntegracao.test.js`: assinatura correta passa; corpo diferente → `RH_ASSINATURA_INVALIDA`; ts 301 s atrás → `RH_ASSINATURA_EXPIRADA`; segredo ausente → 503 `RH_INTEGRACAO_DESATIVADA`; `vagaPublica` não contém `gestor_id`, `motivo_ajuste`, `criada_por`; `validarDadosVaga({..., salario_tipo:'pretensao'})` aceita. RED → implementar → GREEN → commit.
++
++### Task 2: Rotas de vagas da integração (`routes/rh-integracao.js`)
++**Consumes:** Task 1; router de `routes/rh.js`. **Produces:** montagem em `server.js` antes de `/api/rh`; `authJWT.CUSTOM_AUTH_PATHS` + `'/api/rh/integracao'`; `auditar` grava `detalhes_json.via = req.auditInfo.via` quando houver.
++- Middleware: segredo/assinatura (JSON usa `req.rawBody`), ator → `req.auditInfo = { userId, role, userName, tenantId:'tnt_default', via:'site', ip:req.ip }`; só repassa ao router da Fase 1 caminhos `^/vagas(/[^/]+(/acao|/duplicar)?)?$`; demais → 404.
++- `GET /vagas/publicas`: abertas e `expira_em IS NULL OR expira_em >= CURRENT_DATE`, ordem `publicada_em DESC`.
++- [ ] Testes em PG real (`tests/rhRotasIntegracao.test.js`): sem assinatura → 401; assinatura válida sem ator em `/vagas` → 403 `RH_ATOR_SEM_CONTA`; ator rh cria vaga (201) e a auditoria tem `"via":"site"`; ator rh não aprova a própria (403); ator admin aprova (200) e ela aparece em `/vagas/publicas`; vaga vencida ou pausada não aparece; `/candidaturas/x` pela integração (GET) → 404. nginx: `location` acrescentado e validado pelo CI (`nginx -t`).
++
++### Task 3: Candidatura via integração
++**Produces:** `POST /api/rh/integracao/candidaturas` (multipart `dados` + `curriculo`, `X-Idempotency-Key` obrigatório → 400 `RH_IDEMPOTENCIA_AUSENTE`).
++- Repetição com a mesma chave → 200 com o mesmo `id` (consulta `rh_candidaturas.idempotency_key`). Vaga não aberta → 409 `RH_VAGA_FECHADA`. Arquivo validado antes de gravar; falha no arquivo desfaz (mesma lógica da Fase 1, extraída para `services/rh/candidaturas.js#criarComCurriculo`). Origem `site`, `origem_ref`, consentimento (`banco_talentos`, `consentimento_versao`), `curriculo_texto` (nota de aderência). E-mail "Recebemos sua candidatura" enviado pelo ERP. Auditoria `RH_CANDIDATO_CRIADO` com `via:"site"` e ator nulo (`user_id` = 'site-carreiras').
++- [ ] Testes: 3 envios iguais → 1 candidatura, mesmo id; vaga pausada → 409; `.exe` → 400 sem registros; dados sem e-mail → 400; candidatura aparece em `GET /api/rh/vagas/:id/candidaturas` (Fase 1) com origem `site`.
++
++### Task 4: Aviso "vaga mudou" ao site
++**Produces:** `services/rh/notificarSite.js#avisarVagasMudaram() -> Promise<void>` (POST assinado para `${CARREIRAS_INTERNAL_URL}/integracao/erp/vagas-mudaram`, timeout 3 s, nunca lança; sem `CARREIRAS_INTERNAL_URL` não faz nada). Chamado (sem `await` bloqueante) após criar/editar/ação/duplicar nas duas APIs de vaga.
++- [ ] Teste com servidor HTTP local fazendo papel do site: recebe 1 POST com assinatura válida após uma ação; site fora do ar não altera a resposta da ação.
++
++## Site de Carreiras (repositório `Site-Renostter`, pasta `django-trabalhe-conosco`)
++
++### Task 5: Cliente do ERP (`careers/services/erp_client.py`)
++**Produces:** `ErpClient(base_url, secret)`: `vagas_publicas() -> list[dict]` (cache Django 60 s em `erp:vagas_publicas` + cópia sem expiração em `erp:vagas_publicas:ultima`), `listar_vagas(ator)`, `obter_vaga(id, ator)`, `criar_vaga(dados, ator)`, `editar_vaga(id, dados, ator)`, `acao_vaga(id, acao, ator, motivo=None)`, `duplicar_vaga(id, ator)`, `enviar_candidatura(dados: dict, arquivo: bytes|None, nome: str, chave: str) -> str(id)`; `ErpIndisponivel`, `ErpErro(code, mensagem, status)`. Conversões `job_para_erp(dict)`/`erp_para_job(dict)` com o mapeamento da spec §2. Settings: `ERP_INTERNAL_URL`, `RH_INTEGRATION_SECRET`.
++- [ ] Testes Django (`careers/tests_erp.py`) com servidor simulado (`responses`/`unittest.mock`): assinatura idêntica à do ERP (vetor de teste fixo compartilhado com `rhIntegracao.test.js`); cache e "última lista" quando o ERP cai; erros 4xx viram `ErpErro` com a mensagem do ERP.
++
++### Task 6: Lista pública e candidatura
++- `JobListView`/`ApplicationCreateView` usam `vagas_publicas()` (filtros em memória). Formulário: caixa "Aceito ficar no banco de talentos da Renostter por 6 meses" + texto de finalidade/prazo + link `https://erp.renostter.com/crm/privacidade.html`.
++- `form_valid`: grava localmente (como hoje) com `erp_vaga_id`, `banco_talentos`, `erp_status='pendente'`, `erp_chave=uuid4`, e agenda `careers.tasks.entregar_ao_erp(pk)`; não envia mais e-mails próprios.
++- `entregar_ao_erp`: envia; sucesso → `erp_status='entregue'`, `erp_id`, apaga currículo local/Supabase e anonimiza; 409 vaga fechada → `erp_status='recusada'` (e-mail ao candidato informando); falha de rede → reagenda (1, 5, 15, 60 min, depois 6 h até 3 dias) e, no fim, `erp_status='falhou'` + e-mail ao responsável.
++- Migração Django: campos `erp_vaga_id`, `erp_status`, `erp_id`, `erp_chave`, `erp_tentativas`, `banco_talentos`; `job` passa a ser opcional.
++- [ ] Testes: lista com ERP simulado; candidatura cria registro pendente e agenda a tarefa; tarefa entregue apaga arquivo; 409 marca recusada; falha reagenda.
++
++### Task 7: Painel RH do site via ERP
++- Telas `admin/vagas` (listar, nova, editar, duplicar, enviar, aprovar, pedir ajustes, rejeitar, encerrar/preencher) chamam o ERP com `ator=request.user.email`; `ErpErro` vira `messages.error` com o texto do ERP; `RH_ATOR_SEM_CONTA` mostra "Peça ao administrador para criar seu acesso no ERP com este e-mail". Tela "Candidaturas" mostra o status de entrega (`erp_status`) e link para `https://erp.renostter.com/crm/admin/rh-vaga.html?id=<erp_vaga_id>`.
++- [ ] Testes de view com cliente simulado: criar chama `criar_vaga` com o ator; erro do ERP aparece como mensagem.
++
++### Task 8: Aviso de mudança, migração e publicação
++- `POST /integracao/erp/vagas-mudaram` (csrf_exempt, assinatura obrigatória, apaga `erp:vagas_publicas`).
++- Comando `exportar_para_erp` (simulação padrão; `--apply`): vagas locais não arquivadas → `criar_vaga` + ações até a situação equivalente (ator = master informado por `--ator`), com `origem_ref="site:<id>"` (ERP ignora duplicata pela `origem_ref` — acrescentar verificação na Task 2: POST com `origem_ref` já existente devolve a vaga existente, 200); candidaturas dentro do prazo → `entregar_ao_erp`.
++- [ ] Testes do endpoint (assinatura) e do comando (simulação não chama escrita).
++
++### Task 9: Produção e verificação
++- Doc `docs/RH-FASE-2.md` (ERP) com: geração do segredo (`openssl rand -hex 32`), variáveis nos dois `.env`, ordem de deploy (ERP primeiro, depois site), migração (simulação → `--apply`), roteiro no navegador da spec §7, reversão (site volta à imagem anterior).
+diff --git a/docs/superpowers/specs/2026-10-31-rh-fase2-integracao-carreiras-design.md b/docs/superpowers/specs/2026-10-31-rh-fase2-integracao-carreiras-design.md
+new file mode 100644
+index 0000000..c0e9093
+--- /dev/null
++++ b/docs/superpowers/specs/2026-10-31-rh-fase2-integracao-carreiras-design.md
+@@ -0,0 +1,78 @@
++# Módulo de RH — Fase 2: integração com o site de Carreiras (adendo à especificação)
++
++**Data:** 31/10/2026 · **Status:** em revisão pelo responsável
++**Altera:** `2026-10-31-modulo-rh-design.md`, seções 1 (arquitetura), 3A/3B (vagas e candidaturas) e 6 (migração).
++**Sistemas:** ERP (`cora-api`) e site de Carreiras (Django 5.2, `admin-renostter/Site-Renostter`, pasta `django-trabalhe-conosco`, containers `renostter-web` e `renostter-worker`).
++
++## 0. Decisões do responsável (31/10/2026)
++| Tema | Decisão |
++|---|---|
++| Vagas entre ERP e site | **Fonte única no ERP, edição pelos dois painéis**: a vaga existe só no banco do ERP; o site exibe as vagas do ERP e o "Painel RH" do site cria/edita/aprova gravando direto no ERP. (Substitui o "desligar o Painel RH do site" da spec original.) |
++| Identidade de quem age pelo Painel RH do site | **Pelo e-mail**: o usuário do Painel RH precisa ter usuário ativo no ERP com o mesmo e-mail; o ERP aplica as permissões dele. Sem conta no ERP: só consulta. |
++
++**Sucesso significa:**
++1. Vaga criada, editada, aprovada, pausada ou encerrada em qualquer um dos dois painéis aparece igual no outro em até 1 minuto (normalmente na hora).
++2. O "Trabalhe Conosco" público mostra exatamente as vagas **abertas e não vencidas** do ERP.
++3. Candidatura feita no site aparece no quadro de etapas do ERP (etapa "Recebido", origem "Site", com currículo e consentimento) e o site não guarda cópia depois de confirmada.
++4. Regras de permissão e auditoria são as mesmas pelos dois caminhos (ex.: perfil RH não aprova a própria vaga; a auditoria registra o usuário real e "via site").
++5. Se o ERP estiver fora do ar: o site público mostra a última lista conhecida de vagas e aceita candidaturas, que são entregues ao ERP quando ele voltar.
++
++## 1. Arquitetura
++```
++Visitante ─► carreiras.renostter.com (Django)
++               ├─ lista de vagas  ◄──── GET  /api/rh/integracao/vagas/publicas      (cache local 60 s)
++               ├─ candidatura ────────► POST /api/rh/integracao/candidaturas        (worker django-q, com retentativa)
++Recrutador ─► Painel RH do site
++               ├─ listar/criar/editar ► GET|POST|PATCH /api/rh/integracao/vagas       (X-RH-Ator: e-mail)
++               └─ ações ──────────────► POST /api/rh/integracao/vagas/:id/acao
++ERP ──(vaga mudou)──► POST http://renostter-web:8000/integracao/erp/vagas-mudaram   (limpa o cache do site)
++```
++- Tudo pela rede Docker interna `renostter_renostter-net` (`http://erp-app:3000`); nada passa pela internet.
++- **nginx do ERP devolve 404** para `/api/rh/integracao/` vindo de fora; o site não expõe `/integracao/erp/` publicamente (nginx/cloudflared do site bloqueia o caminho).
++- **Autenticação servidor→servidor** (os dois sentidos): `X-RH-Timestamp` (Unix s), `X-RH-Signature` = HMAC-SHA256(`RH_INTEGRATION_SECRET`, `timestamp\nMÉTODO\ncaminho?query\nsha256(corpo)`), tolerância de 5 min; `X-Idempotency-Key` (UUID) obrigatório em POST de candidatura. Segredo de 64 hex no `.env` dos dois sistemas.
++- **Ator:** cabeçalho `X-RH-Ator` com o e-mail do usuário logado no Painel RH. O ERP resolve para `usuarios` (ativo, não excluído); sem correspondência → só leitura (`GET`), escrita → 403 `RH_ATOR_SEM_CONTA`. As rotas de integração montam `req.auditInfo` com esse usuário e reutilizam **as mesmas funções de regra** da Fase 1 (`validarDadosVaga`, `transicaoVaga`, `podeVerVaga`, `podeAprovarVaga`). Auditoria grava o usuário real e `detalhes_json.via = "site"`.
++
++## 2. Contrato da API de integração (ERP)
++| Rota | Corpo/resposta | Regras |
++|---|---|---|
++| `GET /api/rh/integracao/vagas/publicas` | lista de vagas `aberta` e não vencidas: `id, titulo, descricao, requisitos, beneficios, area, local, modalidade, tipo_contrato, salario_tipo, salario_valor, expira_em, publicada_em` | sem ator; nunca devolve gestor, motivos ou contagens |
++| `GET /api/rh/integracao/vagas` | igual ao `GET /api/rh/vagas` da Fase 1 (com `permissoes`) | filtrado pelas permissões do ator |
++| `POST /api/rh/integracao/vagas`, `PATCH .../:id`, `POST .../:id/acao`, `POST .../:id/duplicar` | iguais às rotas da Fase 1 | ator obrigatório e com permissão |
++| `POST /api/rh/integracao/candidaturas` | multipart: `dados` (JSON: `vaga_id, nome, email, telefone, cidade, linkedin, mensagem, banco_talentos, consentimento_versao, curriculo_texto, origem_ref`) + `curriculo` | vaga aberta (senão 409 `RH_VAGA_FECHADA`; com consentimento, entra como banco de talentos — Fase 5); idempotente por `X-Idempotency-Key` (repetição devolve o mesmo `{id}` com 200); arquivo validado antes de gravar; e-mail "Recebemos sua candidatura" sai do ERP |
++
++**Mapeamento de campos** (site → ERP): `title→titulo`, `description→descricao`, `requirements→requisitos`, `benefits→beneficios`, `location→local`, `modality` (`Presencial/Remoto/Hibrido` → minúsculas), `contract_type` (igual), `compensation_type` (`a_combinar→a_combinar`, `valor_salarial→valor`, `pretensao_salarial→pretensao` **— novo valor aceito pelo ERP**), `compensation_value→salario_valor`, `area`, `expires_at→expira_em`. Situações do ERP aparecem no painel do site com os rótulos atuais do site (rascunho, em aprovação, ajustes, publicada/aberta, pausada, preenchida, rejeitada, arquivada/encerrada).
++
++## 3. Mudanças no site de Carreiras
++1. `careers/services/erp_client.py`: cliente HTTP assinado (timeouts 5 s; erros traduzidos para mensagens do painel).
++2. **Lista pública e formulário** (`JobListView`, `ApplicationCreateView`): leem as vagas de `GET /vagas/publicas` com cache de 60 s; cache "última lista conhecida" usado se o ERP não responder. Filtros de busca/área/modalidade/contrato aplicados sobre a lista.
++3. **Candidatura:** o formulário ganha a caixa opcional de banco de talentos e o texto de finalidade/prazo (link para a política de privacidade). A candidatura é gravada localmente como hoje e uma tarefa `django-q` envia ao ERP (retentativas 1, 5, 15, 60 min, depois de 6 em 6 h por 3 dias; falha final → e-mail ao responsável). Confirmado o recebimento: currículo local apagado (Supabase/`private_media`) e linha anonimizada. E-mails de candidatura do site deixam de ser enviados (o ERP envia).
++4. **Painel RH do site** (`admin/vagas`, aprovações): as telas passam a chamar a API do ERP com `X-RH-Ator`; o modelo `Job` local deixa de ser usado. A tela "Candidaturas" do site passa a mostrar só o status de entrega ao ERP, com link para o quadro no ERP.
++5. Endpoint interno `POST /integracao/erp/vagas-mudaram` (assinado) que limpa o cache.
++6. Comando `exportar_para_erp` (simulação por padrão; `--apply` para gravar): envia as vagas locais não arquivadas e as candidaturas dentro do prazo (com currículo). Vagas guardam `origem_ref = "site:<id>"` no ERP para não duplicar se rodar de novo.
++
++## 4. Mudanças no ERP
++- `routes/rh-integracao.js` montado em `/api/rh/integracao` (fora do `authMiddleware` de JWT, em `CUSTOM_AUTH_PATHS`, com middleware próprio de assinatura + ator).
++- `services/rh/integracao.js`: verificação HMAC, resolução do ator, serialização pública da vaga.
++- `services/rh/vagas.js`: `SALARIO_TIPOS` aceita `pretensao`.
++- Notificação "vaga mudou" ao site após toda criação/edição/ação (falha não bloqueia; o cache de 60 s cobre).
++- nginx: `location ^~ /api/rh/integracao/ { return 404; }`.
++- Candidatura via integração reaproveita `upsertCandidato`/`criarCandidatura`/`salvarArquivo` com a mesma proteção contra gravação pela metade.
++
++## 5. Segurança e falhas
++| Situação | Comportamento |
++|---|---|
++| Assinatura inválida, carimbo velho, sem ator para escrita | 401 / 401 / 403, sem efeito; registro em log |
++| ERP fora do ar | site público usa a última lista; candidaturas ficam na fila; painel do site mostra "ERP indisponível, tente em instantes" |
++| Mesmo envio repetido (rede instável) | idempotente: não duplica candidatura |
++| Vaga fechou entre a listagem e o envio | 409; o site mostra mensagem amigável e mantém a candidatura no banco de talentos se houver consentimento (senão, descarta e avisa) |
++| Usuário do painel sem conta no ERP | consulta liberada; criar/editar/aprovar bloqueado com aviso "peça ao administrador para criar seu acesso no ERP com este e-mail" |
++
++## 6. Pré-requisitos e riscos
++- **Versão do site na VPS = GitHub?** O último commit no GitHub é de 10/09/2026; conferir antes de alterar o código (diferenças viram o ponto de partida).
++- Usuários do Painel RH do site com e-mail igual ao do ERP (lista a conferir).
++- Deploy do site: hoje é manual na VPS (`/opt/renostter/deploy`); o plano inclui o passo a passo.
++
++## 7. Testes
++- ERP: assinatura (válida, adulterada, carimbo velho), ator (com e sem conta, perfil sem permissão), paridade das regras com as rotas da Fase 1, idempotência da candidatura, vaga fechada, arquivo inválido, lista pública só com abertas/não vencidas — em PostgreSQL real.
++- Site: testes Django do cliente assinado, do cache com ERP fora do ar, da tarefa de retentativa e do comando de exportação (ERP simulado).
++- Roteiro no navegador: criar no ERP → aparece no site; criar no Painel RH do site → aparece no ERP; aprovar de um lado → aparece do outro; candidatar-se no site → cai no quadro do ERP.
+diff --git a/nginx/conf.d/default.conf b/nginx/conf.d/default.conf
+index f19abe8..75568ef 100755
+--- a/nginx/conf.d/default.conf
++++ b/nginx/conf.d/default.conf
+@@ -63,6 +63,10 @@ server {
+         limit_req zone=erp_auth burst=10 nodelay;
+         proxy_pass http://erp-app:3000;
+     }
++    # Integracao do RH com o site de Carreiras: so pela rede Docker interna
++    location ^~ /api/rh/integracao/ {
++        return 404;
++    }
+     # Uploads: o app aceita ate 50 MB (routes/uploads.js)
+     location /api/uploads/ {
+         client_max_body_size 51m;

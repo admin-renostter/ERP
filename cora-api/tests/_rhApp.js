@@ -2,13 +2,14 @@
 // Chamar SÓ depois de prepararBanco() (database.js lê DB_DRIVER/DATABASE_URL ao carregar).
 const { load } = require('./_stubs');
 
-async function startRhApp() {
+async function startRhApp({ integracao = false } = {}) {
     const express = require('express');
     process.env.AUTH_MODE = 'jwt';
     const app = express();
     app.set('trust proxy', 1);
-    app.use(express.json());
     app.use(load('middleware/authJWT').authMiddleware);
+    app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
+    if (integracao) app.use('/api/rh/integracao', load('routes/rh-integracao'));
     app.use('/api/rh', load('routes/rh'));
     const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
     const base = 'http://127.0.0.1:' + srv.address().port;

@@ -403,6 +403,8 @@ app.use('/api/approvals', approvalsRouter);
 // Clientes, chamados e comentarios das telas do CRM (antes so no navegador)
 app.use('/api/crm', require('./routes/crm'));
 // Módulo de RH (recrutamento) — docs/superpowers/specs/2026-10-31-modulo-rh-design.md
+// Integração com o site de Carreiras (rede interna, HMAC) — antes de /api/rh
+app.use('/api/rh/integracao', require('./routes/rh-integracao'));
 app.use('/api/rh', require('./routes/rh'));
 // Consultas de CPF (CPFHub), CNPJ e CEP (BrasilAPI) feitas pelo servidor
 app.use('/api/consulta', require('./routes/consulta'));

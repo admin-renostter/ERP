@@ -49,13 +49,21 @@ async function upsertCandidato(db, tenantId, { nome, email, telefone, cidade, li
         return db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [existente.id]);
     }
     const id = newId('cnd');
-    await db.dbRun(
-        `INSERT INTO rh_candidatos (id, tenant_id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${bancoTalentos ? 'CURRENT_TIMESTAMP' : 'NULL'}, ?)`,
-        [id, tenantId, n, em, txt(telefone, 20), txt(cidade, 100), txt(linkedin, 200), bancoTalentos ? 1 : 0,
-            bancoTalentos ? (txt(consentimentoVersao, 40) || 'manual') : null]
-    );
-    return db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [id]);
+    try {
+        await db.dbRun(
+            `INSERT INTO rh_candidatos (id, tenant_id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${bancoTalentos ? 'CURRENT_TIMESTAMP' : 'NULL'}, ?)`,
+            [id, tenantId, n, em, txt(telefone, 20), txt(cidade, 100), txt(linkedin, 200), bancoTalentos ? 1 : 0,
+                bancoTalentos ? (txt(consentimentoVersao, 40) || 'manual') : null]
+        );
+    } catch (e) {
+        // outra requisição criou a mesma pessoa ao mesmo tempo: usa o cadastro dela
+        if (e && e.code === '23505') return db.dbGet(`SELECT * FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantId, em]);
+        throw e;
+    }
+    const novo = await db.dbGet(`SELECT * FROM rh_candidatos WHERE id = ?`, [id]);
+    Object.defineProperty(novo, 'criadoAgora', { value: true, enumerable: false });
+    return novo;
 }
 
 async function inserirEvento(db, tenantId, candidaturaId, ev) {
@@ -138,7 +146,54 @@ async function registrarEvento(db, { candidaturaId, tenantId, tipo, texto, nota,
     });
 }
 
+/**
+ * Cadastro completo de uma candidatura com currículo opcional, sem deixar nada pela metade:
+ * valida o arquivo e a vaga antes de gravar, recusa duplicata antes de tocar no cadastro
+ * existente e desfaz candidatura/candidato se o arquivo falhar. Usado pela tela do ERP e pelo site.
+ */
+async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, autorId, idempotencyKey, origemRef }) {
+    const Storage = require('./storage');
+    const b = dados || {};
+    if (arquivo) Storage.validarArquivo(arquivo.buffer, 'curriculo');
+    if (!vaga || vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+    const email = normalizarEmail(b.email);
+    const existente = await db.dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantId, email]);
+    if (existente && await db.dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, existente.id])) {
+        throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
+    }
+    const candidato = await upsertCandidato(db, tenantId, {
+        nome: b.nome, email, telefone: b.telefone, cidade: b.cidade, linkedin: b.linkedin,
+        bancoTalentos: !!b.banco_talentos, consentimentoVersao: b.consentimento_versao,
+    });
+    let cdt;
+    try {
+        cdt = await criarCandidatura(db, {
+            tenantId, vaga, candidato, mensagem: b.mensagem, origem, autorId,
+            curriculoTexto: b.curriculo_texto, idempotencyKey, origemRef,
+        });
+    } catch (e) {
+        // só apaga a pessoa se foi ESTA chamada que a criou (outra requisição pode estar usando o cadastro)
+        if (candidato.criadoAgora) await db.dbRun(`DELETE FROM rh_candidatos WHERE id = ?`, [candidato.id]).catch(() => {});
+        throw e;
+    }
+    if (arquivo) {
+        try {
+            const arq = await Storage.salvarArquivo(db, {
+                buffer: arquivo.buffer, nomeOriginal: arquivo.originalname, categoria: 'curriculo',
+                donoTipo: 'candidatura', donoId: cdt.id, tenantId, enviadoPor: autorId,
+            });
+            await vincularCurriculo(db, cdt.id, arq.id);
+        } catch (e) {
+            await db.dbRun(`DELETE FROM rh_candidaturas WHERE id = ?`, [cdt.id]).catch(() => {});
+            if (candidato.criadoAgora) await db.dbRun(`DELETE FROM rh_candidatos WHERE id = ?`, [candidato.id]).catch(() => {});
+            throw e;
+        }
+        cdt = await db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [cdt.id]);
+    }
+    return { candidatura: cdt, candidato };
+}
+
 module.exports = {
     ETAPAS, ETAPAS_FINAIS, TIPOS_EVENTO, ORIGENS,
-    normalizarEmail, notaAderencia, upsertCandidato, criarCandidatura, vincularCurriculo, moverEtapa, registrarEvento, inserirEvento,
+    normalizarEmail, notaAderencia, upsertCandidato, criarCandidatura, criarComCurriculo, vincularCurriculo, moverEtapa, registrarEvento, inserirEvento,
 };

@@ -7,7 +7,7 @@ const { isRhStaff, ehGestor, podeAprovarVaga } = require('./permissoes');
 const SITUACOES = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada', 'preenchida', 'encerrada', 'rejeitada'];
 const TIPOS_CONTRATO = ['CLT', 'PJ', 'Estagio', 'Freelancer'];
 const MODALIDADES = ['presencial', 'remoto', 'hibrido'];
-const SALARIO_TIPOS = ['a_combinar', 'valor'];
+const SALARIO_TIPOS = ['a_combinar', 'valor', 'pretensao'];
 const EDITAVEIS = ['rascunho', 'ajustes_solicitados'];
 
 const staffOuGestor = (a, v) => isRhStaff(a) || ehGestor(a, v);
