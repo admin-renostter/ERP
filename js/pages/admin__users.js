@@ -10,6 +10,7 @@
   def('confirmDeactivate', function () { return typeof confirmDeactivate !== 'undefined' ? confirmDeactivate : undefined; }, function (v) { confirmDeactivate = v; });
   def('confirmSetPassword', function () { return typeof confirmSetPassword !== 'undefined' ? confirmSetPassword : undefined; }, function (v) { confirmSetPassword = v; });
   def('createUser', function () { return typeof createUser !== 'undefined' ? createUser : undefined; }, function (v) { createUser = v; });
+  def('deleteUser', function () { return typeof deleteUser !== 'undefined' ? deleteUser : undefined; }, function (v) { deleteUser = v; });
   def('exportUsers', function () { return typeof exportUsers !== 'undefined' ? exportUsers : undefined; }, function (v) { exportUsers = v; });
   def('g', function () { return typeof g !== 'undefined' ? g : undefined; }, function (v) { g = v; });
   def('handlePhotoSelect', function () { return typeof handlePhotoSelect !== 'undefined' ? handlePhotoSelect : undefined; }, function (v) { handlePhotoSelect = v; });
@@ -136,7 +137,10 @@
                        ${!u.deactivated
                             ? `<button class="btn btn-danger btn-sm" title="Desativar" data-on-click="promptDeactivate('${u.id}','${u.name.replace(/'/g, "\\'")}')">Desativar</button>`
                             : `<button class="btn btn-success btn-sm" title="Reativar" data-on-click="reactivate('${u.id}')">Reativar</button>`
-                        }`;
+                        }
+                       ${session.role === 'superadmin'
+                            ? `<button class="btn btn-ghost btn-sm btn-icon" title="Excluir usuário (definitivo)" aria-label="Excluir usuário" data-on-click="deleteUser('${u.id}')">🗑️</button>`
+                            : ''}`;
                 }
 
                 return `<tr class="${u.deactivated ? 'opacity:0.5' : ''}">
@@ -360,6 +364,24 @@
             toast('Usuário desativado', '', 'warning');
             closeModal('modalConfirmDelete');
             deactivatingId = null;
+            renderTable();
+        }
+
+        // Exclusão definitiva — só Super Admin (o servidor também confere).
+        // Confirmação nominal: é preciso digitar o e-mail do usuário.
+        function deleteUser(id) {
+            if (session.role !== 'superadmin') return toast('Permissão negada', 'Só o Super Admin pode excluir usuários.', 'error');
+            const u = db.find('users', id);
+            if (!u) return;
+            const digitado = window.prompt(
+                `Excluir definitivamente "${u.name}"?\n\nO acesso é removido na hora e não pode ser desfeito. ` +
+                `O histórico (chamados, auditoria) é mantido.\n\nPara confirmar, digite o e-mail: ${u.email}`);
+            if (digitado === null) return;
+            if (digitado.trim().toLowerCase() !== String(u.email).toLowerCase()) {
+                return toast('Exclusão cancelada', 'O e-mail digitado não confere.', 'warning');
+            }
+            try { db.delete('users', id); } catch (e) { return; } // db-remote já mostrou o erro do servidor
+            toast('Usuário excluído', `${u.name} (${u.email}) foi removido.`, 'success');
             renderTable();
         }
 

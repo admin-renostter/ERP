@@ -200,6 +200,37 @@ router.post('/equipe/:id/reset-senha', ADMIN, async (req, res) => {
     } catch (e) { fail(res, e); }
 });
 
+// Exclusão definitiva de usuário — SÓ Super Admin.
+// Regras: não exclui a própria conta nem o último Super Admin; revoga as sessões
+// do usuário; histórico (chamados, auditoria) é preservado (FK SET NULL / nome gravado no log).
+const SUPER = requireRole('superadmin');
+router.delete('/equipe/:id', SUPER, async (req, res) => {
+    try {
+        const id = req.params.id;
+        if (id === req.auditInfo.userId) return res.status(400).json({ success: false, error: 'Você não pode excluir a própria conta.' });
+        const alvo = await dbGet('SELECT id, name, nome, email, role FROM usuarios WHERE id = ?', [id]);
+        if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+        if (alvo.role === 'superadmin') {
+            const r = await dbGet("SELECT COUNT(*) AS n FROM usuarios WHERE role = 'superadmin' AND id <> ?", [id]);
+            if (!r || Number(r.n) < 1) return res.status(400).json({ success: false, error: 'Não é possível excluir o último Super Admin.' });
+        }
+
+        try { await require('../services/JWTBlacklistService').revokeAllForUser(id, 'user_deleted', req.auditInfo.userId); }
+        catch (e) { console.warn('[crm] revogar sessões do usuário excluído falhou:', e.message); }
+        for (const sql of ['DELETE FROM password_history WHERE usuario_id = ?', 'DELETE FROM tenant_users WHERE usuario_id = ?']) {
+            try { await dbRun(sql, [id]); } catch (e) { /* tabela pode não existir */ }
+        }
+        await dbRun('DELETE FROM usuarios WHERE id = ?', [id]);
+        await audit(req, 'USUARIO_EXCLUIDO', 'usuarios', id, { email: alvo.email, nome: alvo.name || alvo.nome, role: alvo.role });
+        res.json({ success: true });
+    } catch (e) {
+        if (e && e.code === '23503') {
+            return res.status(409).json({ success: false, error: 'Este usuário tem registros vinculados e não pode ser excluído. Use "Desativar".' });
+        }
+        fail(res, e);
+    }
+});
+
 // ─────────────────────────── Clientes ───────────────────────────
 router.get('/clientes', LER, async (req, res) => {
     try {
