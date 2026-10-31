@@ -189,7 +189,7 @@
     if (falha) {
       status.erro = falha.error;
       // Nunca mostrar dados de demonstracao como se fossem reais.
-      db.set('clients', []); db.set('tickets', []); db.set('comments', []);
+      db.set('clients', []); db.set('tickets', []); db.set('comments', []); db.set('users', []);
       avisar('Não foi possível carregar os dados', falha.status === 401 ? 'Sua sessão expirou. Entre de novo.' : falha.error);
       return;
     }
@@ -208,9 +208,17 @@
   var CONV = { clients: toCliente, tickets: toChamado, users: toUsuario };
   var NOME = { clients: 'o cliente', tickets: 'o chamado', comments: 'o comentário', users: 'o usuário' };
 
+  // Sem a carga do servidor, NÃO grava só no navegador: o registro sumiria e
+  // (no caso de usuários) a pessoa não conseguiria entrar.
+  function semServidor(col) {
+    avisar('Não foi possível salvar ' + NOME[col], 'Os dados do servidor não carregaram (' + (status.erro || 'sem conexão') + '). Recarregue a página e tente de novo.');
+    return new Error('dados do servidor não carregados');
+  }
+
   db.insert = function (col, data) {
+    if (SYNCED[col] && !status.carregado) throw semServidor(col);
     var rec = orig.insert.call(db, col, data);
-    if (!SYNCED[col] || !status.carregado) return rec;
+    if (!SYNCED[col]) return rec;
     var r = col === 'comments'
       ? req('POST', '/chamados/' + encodeURIComponent(rec.ticketId) + '/comentarios', toComentario(rec))
       : req('POST', ROTA[col], CONV[col](rec));
@@ -224,9 +232,10 @@
   };
 
   db.update = function (col, id, data) {
+    if (SYNCED[col] && !status.carregado && col !== 'comments') throw semServidor(col);
     var antes = SYNCED[col] ? db.find(col, id) : null;
     var rec = orig.update.call(db, col, id, data);
-    if (!SYNCED[col] || !status.carregado || !rec || col === 'comments') return rec;
+    if (!SYNCED[col] || !rec || col === 'comments') return rec;
     var r = req('PATCH', ROTA[col] + '/' + encodeURIComponent(id), CONV[col](rec));
     if (!r.ok) {
       if (antes) { var all = db.get(col); var i = all.findIndex(function (x) { return x.id === id; }); if (i >= 0) { all[i] = antes; db.set(col, all); } }
@@ -237,7 +246,8 @@
   };
 
   db.delete = function (col, id) {
-    if (SYNCED[col] && status.carregado && col !== 'comments') {
+    if (SYNCED[col] && !status.carregado && col !== 'comments') throw semServidor(col);
+    if (SYNCED[col] && col !== 'comments') {
       var r = req('DELETE', ROTA[col] + '/' + encodeURIComponent(id));
       if (!r.ok) { avisar('Não foi possível excluir ' + NOME[col], r.error); throw new Error(r.error); }
     }
