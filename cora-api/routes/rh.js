@@ -15,6 +15,7 @@ const Cand = require('../services/rh/candidaturas');
 const Colab = require('../services/rh/colaboradores');
 const Cert = require('../services/rh/certificacoes');
 const Desempenho = require('../services/rh/desempenho');
+const Retencao = require('../services/rh/retencao');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
@@ -98,8 +99,18 @@ router.get('/vagas', h(async (req, res) => {
     res.json({ success: true, data: rows.map((v) => vagaPublica(req.auditInfo, v, cont[v.id])) });
 }));
 
+const SQL_DA_EMPRESA = `(EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
+    OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))`;
+async function conferirUsuario(id, rotulo, req) {
+    if (!id) return;
+    const t = req ? tenantOf(req) : 'tnt_default';
+    const u = await dbGet(`SELECT u.id FROM usuarios u WHERE u.id = ? AND ${SQL_DA_EMPRESA}`, [id, t, t]);
+    if (!u) throw new RhError('RH_USUARIO_INEXISTENTE', 400, `${rotulo} não encontrado nesta empresa.`);
+}
+
 router.post('/vagas', soStaff, h(async (req, res) => {
     const { campos } = validarDadosVaga(req.body);
+    await conferirUsuario(campos.gestor_id, 'Gestor', req);
     const id = newId('vag');
     // origem_ref só vem da integração com o site (routes/rh-integracao.js), nunca do corpo
     if (req.rhOrigemRef) campos.origem_ref = req.rhOrigemRef;
@@ -127,6 +138,7 @@ router.patch('/vagas/:id', h(async (req, res) => {
     }
     const { campos } = validarDadosVaga(req.body, { parcial: true });
     if (!isRhStaff(req.auditInfo)) delete campos.gestor_id; // gestor não troca o gestor
+    await conferirUsuario(campos.gestor_id, 'Gestor', req);
     const cols = Object.keys(campos);
     if (cols.length) {
         await dbRun(`UPDATE rh_vagas SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`,
@@ -497,6 +509,110 @@ router.get('/desempenho/equipe', soStaff, h(async (req, res) => {
     res.json({ success: true, data });
 }));
 
+// ─────────────────────────── candidatos e LGPD (Fase 5) ───────────────────────────
+const soAdmin = (req, res, next) => (ehAdmin(req) ? next() : res.status(403).json({ success: false, error: 'Só Admin ou Super Admin.', code: 'RH_SEM_PERMISSAO' }));
+const soSuper = (req, res, next) => (req.auditInfo && req.auditInfo.role === 'superadmin'
+    ? next() : res.status(403).json({ success: false, error: 'Só o Super Admin.', code: 'RH_SEM_PERMISSAO' }));
+/** Termo de busca para LIKE ... ESCAPE '\\' (o usuário não consegue usar % e _ como coringa). */
+const termoLike = (t) => '%' + String(t).replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+const auditarDe = (req) => (acao, entidade, id, det) => auditar(req, acao, entidade, id, det);
+
+router.get('/candidatos', soStaff, h(async (req, res) => {
+    const busca = String(req.query.busca || '').trim().toLowerCase();
+    if (busca.length < 2) return res.json({ success: true, data: [] });
+    const rows = await dbAll(`SELECT p.id, p.nome, p.email, p.banco_talentos, p.reter_ate, p.anonimizado_em, p.created_at,
+            (SELECT COUNT(*) FROM rh_candidaturas c WHERE c.candidato_id = p.id) AS candidaturas
+        FROM rh_candidatos p WHERE p.tenant_id = ? AND p.anonimizado_em IS NULL AND (LOWER(p.nome) LIKE ? ESCAPE '\\' OR LOWER(p.email) LIKE ? ESCAPE '\\')
+        ORDER BY p.nome LIMIT 50`, [tenantOf(req), termoLike(busca), termoLike(busca)]);
+    res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate), candidaturas: Number(r.candidaturas) })) });
+}));
+
+// Pedido do titular: cópia dos dados (JSON)
+router.get('/candidatos/:id/exportar', soStaff, h(async (req, res) => {
+    const p = await dbGet(`SELECT id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao, reter_ate, created_at
+        FROM rh_candidatos WHERE id = ? AND tenant_id = ? AND anonimizado_em IS NULL`, [req.params.id, tenantOf(req)]);
+    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
+    const cdts = await dbAll(`SELECT c.id, v.titulo AS vaga, c.etapa, c.origem, c.origem_ref, c.mensagem, c.curriculo_texto, c.motivo_reprovacao,
+            c.nota_aderencia, c.created_at, c.etapa_desde
+        FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = ? ORDER BY c.created_at`, [p.id]);
+    for (const c of cdts) {
+        c.eventos = await dbAll(`SELECT tipo, etapa_de, etapa_para, texto, nota, entrevista_em, entrevista_local, created_at FROM rh_eventos WHERE candidatura_id = ? ORDER BY created_at`, [c.id]);
+        c.arquivos = await dbAll(`SELECT categoria, nome_original, mime, tamanho, created_at FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id = ? AND removido_em IS NULL`, [c.id]);
+    }
+    await auditar(req, 'RH_CANDIDATO_EXPORTADO', 'rh_candidatos', p.id, { candidaturas: cdts.length });
+    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="dados-candidato-${p.id}.json"`, 'Cache-Control': 'no-store' });
+    res.send(JSON.stringify({ geradoEm: new Date().toISOString(), candidato: { ...p, reter_ate: Cert.isoData(p.reter_ate) }, candidaturas: cdts }, null, 2));
+}));
+
+// Pedido do titular: exclusão (anonimização imediata)
+router.post('/candidatos/:id/anonimizar', soAdmin, h(async (req, res) => {
+    const p = await dbGet(`SELECT id FROM rh_candidatos WHERE id = ? AND tenant_id = ?`, [req.params.id, tenantOf(req)]);
+    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
+    const r = await Retencao.anonimizarCandidato(db, { candidatoId: p.id, motivo: 'pedido_titular', autorId: req.auditInfo.userId, auditar: auditarDe(req) });
+    res.json({ success: true, data: r });
+}));
+
+router.get('/lgpd/retencao', soAdmin, h(async (req, res) => {
+    const d = await Retencao.rodarRetencao(db, { simular: true, tenantId: tenantOf(req) });
+    const ids = [...d.vencidos, ...(d.proximos || [])].map((x) => x.candidato_id);
+    const nomes = ids.length ? Object.fromEntries((await dbAll(`SELECT id, nome FROM rh_candidatos WHERE tenant_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
+        [tenantOf(req), ...ids])).map((r) => [r.id, r.nome])) : {};
+    const comNome = (x) => ({ candidato_id: x.candidato_id, reter_ate: x.reter_ate, nome: nomes[x.candidato_id] || '' });
+    res.json({ success: true, data: { avaliados: d.avaliados, vencidos: d.vencidos.map(comNome), proximos: (d.proximos || []).map(comNome) } });
+}));
+
+router.post('/lgpd/retencao/rodar', soSuper, h(async (req, res) => {
+    const r = await Retencao.rodarRetencao(db, { autorId: req.auditInfo.userId, auditar: auditarDe(req), tenantId: tenantOf(req) });
+    res.json({ success: true, data: { avaliados: r.avaliados, anonimizados: r.anonimizados } });
+}));
+
+// Banco de talentos (spec 3C): só quem consentiu, dentro do prazo e não anonimizado.
+// parâmetros: tenant, hoje (Brasília)
+const SQL_BANCO = `FROM rh_candidatos p WHERE p.tenant_id = ? AND p.banco_talentos = 1 AND p.consentimento_em IS NOT NULL
+    AND p.anonimizado_em IS NULL AND (p.reter_ate IS NULL OR p.reter_ate >= ?)`;
+
+router.get('/banco-talentos', soStaff, h(async (req, res) => {
+    const busca = String(req.query.busca || '').trim().toLowerCase();
+    const area = String(req.query.area || '').trim().toLowerCase();
+    const params = [tenantOf(req), Cert.hojeBrasil()];
+    let filtro = '';
+    if (busca) {
+        filtro += ` AND (LOWER(p.nome) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM rh_candidaturas c WHERE c.candidato_id = p.id AND LOWER(COALESCE(c.curriculo_texto, '')) LIKE ? ESCAPE '\\'))`;
+        params.push(termoLike(busca), termoLike(busca));
+    }
+    if (area) {
+        filtro += ` AND EXISTS (SELECT 1 FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = p.id AND LOWER(COALESCE(v.area, '')) = ?)`;
+        params.push(area);
+    }
+    const rows = await dbAll(`SELECT p.id, p.nome, p.email, p.cidade, p.consentimento_em, p.reter_ate,
+            (SELECT STRING_AGG(DISTINCT v.titulo, ', ') FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = p.id) AS vagas
+        ${SQL_BANCO}${filtro} ORDER BY p.consentimento_em DESC LIMIT 100`, params);
+    res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate) })) });
+}));
+
+router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res) => {
+    const p = await dbGet(`SELECT p.* ${SQL_BANCO} AND p.id = ?`, [tenantOf(req), Cert.hojeBrasil(), req.params.candidatoId]);
+    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não está no banco de talentos.');
+    const vaga = await carregarVaga(req, String((req.body && req.body.vaga_id) || ''));
+    const anterior = await dbGet(`SELECT curriculo_arquivo_id, curriculo_texto FROM rh_candidaturas WHERE candidato_id = ?
+        ORDER BY (curriculo_arquivo_id IS NULL), created_at DESC LIMIT 1`, [p.id]);
+    const cdt = await Cand.criarCandidatura(db, {
+        tenantId: tenantOf(req), vaga, candidato: p, origem: 'banco_talentos', autorId: req.auditInfo.userId,
+        curriculoTexto: anterior && anterior.curriculo_texto,
+    });
+    // cópia do currículo para a nova candidatura (cada candidatura é dona do seu arquivo)
+    if (anterior && anterior.curriculo_arquivo_id) {
+        try {
+            const { buffer, arquivo } = await Storage.lerArquivo(db, { id: anterior.curriculo_arquivo_id, tenantId: tenantOf(req) });
+            const novo = await Storage.salvarArquivo(db, { buffer, nomeOriginal: arquivo.nome_original, categoria: 'curriculo',
+                donoTipo: 'candidatura', donoId: cdt.id, tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId });
+            await Cand.vincularCurriculo(db, cdt.id, novo.id);
+        } catch (e) { console.warn('[rh] convite: currículo anterior indisponível:', e.message); }
+    }
+    await auditar(req, 'RH_BANCO_TALENTOS_CONVITE', 'rh_candidaturas', cdt.id, { candidato: p.id, vaga: vaga.id });
+    res.status(201).json({ success: true, data: { id: cdt.id } });
+}));
+
 // O técnico vê as próprias certificações (somente leitura).
 router.get('/minhas-certificacoes', h(async (req, res) => {
     const rows = await dbAll(`SELECT ce.id, ce.colaborador_id, ce.tipo, ce.nome_outro, ce.numero, ce.emitida_em, ce.valida_ate, ce.created_at, ce.updated_at
@@ -508,9 +624,14 @@ router.get('/minhas-certificacoes', h(async (req, res) => {
 // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────
 // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
 router.get('/equipe', soStaff, h(async (req, res) => {
+    // só a equipe desta empresa (sem vínculo em tenant_users = usuário legado da empresa padrão)
+    const t = tenantOf(req);
     const rows = await dbAll(
-        `SELECT id, COALESCE(name, nome, email) AS name, role FROM usuarios
-         WHERE COALESCE(ativo, 1) = 1 AND role <> 'cliente' ORDER BY 2`);
+        `SELECT u.id, COALESCE(u.name, u.nome, u.email) AS name, u.role FROM usuarios u
+         WHERE COALESCE(u.ativo, 1) = 1 AND u.role <> 'cliente' AND u.excluido_em IS NULL
+           AND (EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
+                OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))
+         ORDER BY 2`, [t, t]);
     res.json({ success: true, data: rows });
 }));
 
@@ -536,7 +657,7 @@ router.get('/vagas/:id/candidaturas', h(async (req, res) => {
         `SELECT c.id, c.etapa, c.etapa_desde, c.nota_aderencia, c.origem, c.created_at,
                 p.id AS candidato_id, p.nome, p.email, p.telefone, p.cidade
          FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id
-         WHERE c.vaga_id = ? AND c.tenant_id = ? ORDER BY c.created_at DESC`,
+         WHERE c.vaga_id = ? AND c.tenant_id = ? AND p.anonimizado_em IS NULL ORDER BY c.created_at DESC`,
         [v.id, tenantOf(req)]
     );
     res.json({ success: true, data: rows.map((r) => ({
@@ -607,6 +728,7 @@ router.post('/candidaturas/:id/contratar', soStaff, h(async (req, res) => {
 router.post('/candidaturas/:id/eventos', h(async (req, res) => {
     const c = await carregarCandidatura(req, req.params.id);
     const b = req.body || {};
+    await conferirUsuario(b.entrevistadorId, 'Entrevistador', req);
     const ev = await Cand.registrarEvento(db, {
         candidaturaId: c.id, tenantId: c.tenant_id, tipo: b.tipo, texto: b.texto, nota: b.nota,
         entrevistaEm: b.entrevistaEm, entrevistaLocal: b.entrevistaLocal, entrevistadorId: b.entrevistadorId, autorId: req.auditInfo.userId,

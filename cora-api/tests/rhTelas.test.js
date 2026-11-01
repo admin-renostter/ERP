@@ -11,6 +11,7 @@ const TELAS = [
     ['admin/rh-vaga.html', 'js/pages/admin__rh-vaga.js'],
     ['admin/rh-colaboradores.html', 'js/pages/admin__rh-colaboradores.js'],
     ['admin/rh-colaborador.html', 'js/pages/admin__rh-colaborador.js'],
+    ['admin/rh-candidatos.html', 'js/pages/admin__rh-candidatos.js'],
 ];
 
 for (const [html, js] of TELAS) {
@@ -58,4 +59,11 @@ test('Fase 4: certificações, desempenho, equipe, painel do técnico e aviso de
     assert.match(ler('js/pages/tech__dashboard.js'), /\/api\/rh\/minhas-certificacoes/);
     const tickets = ler('js/pages/admin__tickets.js');
     assert.equal((tickets.match(/await confirmarNrAntesDeAtribuir\(/g) || []).length, 3, 'os 3 pontos de atribuição pedem confirmação');
+});
+
+test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () => {
+    assert.match(ler('js/utils.js'), /navRhCand/);
+    const js = ler('js/pages/admin__rh-candidatos.js');
+    for (const rota of ['/banco-talentos', '/convidar', '/exportar', '/anonimizar', '/lgpd/retencao']) assert.ok(js.includes(rota), rota);
+    assert.match(ler('privacidade.html'), /Candidatos a vagas[\s\S]*30 dias[\s\S]*6 meses/);
 });

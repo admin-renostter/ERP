@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Renostter CRM — Candidatos</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <style>
+        .abas { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
+        .aba { background: none; border: none; color: var(--text-secondary); font: inherit; padding: 10px 14px; border-bottom: 2px solid transparent; cursor: pointer; }
+        .aba[aria-selected="true"] { color: var(--text-primary, #fff); border-bottom-color: var(--accent, #0ea5e9); }
+        .aba:focus-visible { outline: 2px solid var(--accent, #0ea5e9); outline-offset: 2px; }
+        .painel-aba[hidden] { display: none; }
+        .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.86rem; }
+        .lista-simples li { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--border); padding: 10px 0; flex-wrap: wrap; }
+        .lista-simples small { color: var(--text-muted); display: block; }
+        .acoes-linha { display: flex; gap: 8px; flex-wrap: wrap; }
+        .nota { font-size: 0.78rem; color: var(--text-muted); margin: 0 0 12px; max-width: 70ch; }
+        .resumo { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+        .resumo div { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+        .resumo strong { display: block; font-size: 1.3rem; }
+        .resumo span { font-size: .75rem; color: var(--text-muted); }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label" data-so-admin="1">Principal</div>
+                <a class="nav-item" href="dashboard.html" data-so-admin="1">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
+                    <span>Dashboard</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">–</strong>
+                        <span id="sidebarUserRole">–</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="hamburger" id="hamburger" aria-label="Abrir menu">☰</button>
+                    <span class="page-title">RH — Candidatos</span>
+                </div>
+            </header>
+
+            <div class="page-body">
+                <div class="abas" role="tablist">
+                    <button class="aba" role="tab" id="abaBanco" aria-selected="true" data-on-click="mostrarAba('banco')">Banco de talentos</button>
+                    <button class="aba" role="tab" id="abaBuscar" aria-selected="false" data-on-click="mostrarAba('buscar')">Pedidos do titular</button>
+                    <button class="aba" role="tab" id="abaRetencao" aria-selected="false" data-on-click="mostrarAba('retencao')" data-so-admin="1">Retenção (LGPD)</button>
+                </div>
+
+                <section class="painel-aba card" id="painelBanco" style="padding:18px">
+                    <p class="nota">Só aparecem candidatos que aceitaram ficar no banco de talentos e ainda estão dentro do prazo (6 meses depois do fim do processo).</p>
+                    <div class="filters-bar" style="margin-bottom:12px">
+                        <div class="search-box"><input type="text" id="bancoBusca" placeholder="Buscar por nome ou palavra do currículo (ex.: VRF, NR-10)…" data-on-input="buscarBanco()" /></div>
+                        <input class="filter-select" type="text" id="bancoArea" placeholder="Área" data-on-change="buscarBanco()" aria-label="Área" />
+                    </div>
+                    <ul class="lista-simples" id="banco"><li class="td-muted">Carregando…</li></ul>
+                </section>
+
+                <section class="painel-aba card" id="painelBuscar" style="padding:18px" hidden>
+                    <p class="nota">Quando um candidato pede uma cópia dos dados ou a exclusão (LGPD), localize-o pelo nome ou e-mail. A exclusão apaga nome, contatos, currículo e anotações; ficam só etapa e datas, para estatística. Contratados seguem o prazo do colaborador.</p>
+                    <div class="filters-bar" style="margin-bottom:12px">
+                        <div class="search-box"><input type="text" id="titularBusca" placeholder="Nome ou e-mail do candidato…" data-on-input="buscarTitular()" /></div>
+                    </div>
+                    <ul class="lista-simples" id="titulares"><li class="td-muted">Digite pelo menos 2 letras.</li></ul>
+                </section>
+
+                <section class="painel-aba card" id="painelRetencao" style="padding:18px" hidden>
+                    <p class="nota">Todo dia às 03:30 o ERP anonimiza quem passou do prazo: 30 dias depois do fim do processo (reprovação, desistência ou vaga encerrada) ou 6 meses para quem está no banco de talentos. Quem tem processo em andamento ou foi contratado não entra.</p>
+                    <div class="resumo" id="resumoRetencao"></div>
+                    <h4 style="margin:12px 0 6px;font-size:.8rem;text-transform:uppercase;color:var(--text-secondary)">Vencem nos próximos 30 dias</h4>
+                    <ul class="lista-simples" id="proximos"></ul>
+                    <div class="acoes-linha" style="margin-top:12px"><button class="btn btn-danger btn-sm" id="btnRodar" style="display:none" data-on-click="rodarRetencao()">Anonimizar os vencidos agora</button></div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: convidar para vaga -->
+    <div class="modal-overlay" id="modalConvite">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title">Convidar <span id="conviteNome"></span></h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalConvite')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group"><label class="form-label" for="conviteVaga">Vaga aberta</label><select class="form-input" id="conviteVaga"></select></div>
+                <p class="nota" style="margin:0">Cria uma candidatura em "Recebido" com o currículo que a pessoa já enviou.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalConvite')">Cancelar</button>
+                <button class="btn btn-primary" id="btnConvidar" data-on-click="confirmarConvite()">Convidar</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/pages/admin__rh-candidatos.js"></script>
+</body>
+
+</html>

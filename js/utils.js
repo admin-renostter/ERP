@@ -309,6 +309,13 @@ function injetarLinkRh(session) {
             colab.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0"/><path d="M15 10h4M15 14h3"/></svg><span>Colaboradores</span>';
             if (/\/rh-colaborador(es)?\.html$/.test(window.location.pathname)) colab.classList.add('active');
             nav.appendChild(colab);
+            const cand = document.createElement('a');
+            cand.id = 'navRhCand';
+            cand.className = 'nav-item';
+            cand.href = isInAdmin ? 'rh-candidatos.html' : '../admin/rh-candidatos.html';
+            cand.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><circle cx="11" cy="9.5" r="2"/><path d="M7.5 14.5a3.5 3.5 0 0 1 7 0"/></svg><span>Candidatos</span>';
+            if (/\/rh-candidatos\.html$/.test(window.location.pathname)) cand.classList.add('active');
+            nav.appendChild(cand);
         }
     };
     if (['superadmin', 'admin', 'rh'].includes(session.role)) return adicionar();

@@ -508,6 +508,20 @@ if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
     }, { timezone: 'America/Sao_Paulo' });
 }
 
+// RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
+if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
+    cron.schedule('30 3 * * *', async () => {
+        try {
+            const { dbAll, dbGet, dbRun } = require('./database');
+            const auditar = (acao, entidade, id, det) => dbRun(
+                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES ('sistema', 'Rotina de retenção', ?, ?, ?, ?)`,
+                [acao, entidade, id, JSON.stringify(det || {})]).catch(() => {});
+            const r = await require('./services/rh/retencao').rodarRetencao({ dbAll, dbGet, dbRun }, { auditar });
+            if (r.anonimizados) console.log(`[rh] retenção: ${r.anonimizados} candidato(s) anonimizado(s)`);
+        } catch (e) { console.error('[rh] retenção falhou:', e.message); }
+    }, { timezone: 'America/Sao_Paulo' });
+}
+
 // ═══════════════════════════════════════════
 // ENDPOINTS NOVOS (/api/cobrancas/*)
 // ═══════════════════════════════════════════
