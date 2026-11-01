@@ -1,0 +1,2253 @@
+diff --git a/django-trabalhe-conosco/careers/forms.py b/django-trabalhe-conosco/careers/forms.py
+index d77508f..2b51797 100644
+--- a/django-trabalhe-conosco/careers/forms.py
++++ b/django-trabalhe-conosco/careers/forms.py
+@@ -57,9 +57,10 @@ class RecruiterPasswordResetForm(PasswordResetForm):
+ class ApplicationForm(forms.ModelForm):
+     class Meta:
+         model = Application
+-        fields = ["name", "email", "phone", "message", "resume"]
++        fields = ["name", "email", "phone", "message", "resume", "banco_talentos"]
+         widgets = {
+             "message": forms.Textarea(attrs={"rows": 4, "placeholder": "Mensagem opcional"}),
++            "banco_talentos": forms.CheckboxInput(attrs={"class": "careers-check-input"}),
+         }
+ 
+     def __init__(self, *args, **kwargs):
+@@ -69,7 +70,8 @@ class ApplicationForm(forms.ModelForm):
+             "email": "email@exemplo.com",
+             "phone": "(11) 99999-9999",
+         }
+-        apply_field_class(self.fields)
++        apply_field_class({k: v for k, v in self.fields.items() if k != "banco_talentos"})
++        self.fields["banco_talentos"].required = False
+         for name, placeholder in placeholders.items():
+             self.fields[name].widget.attrs.setdefault("placeholder", placeholder)
+ 
+@@ -126,6 +128,13 @@ class JobAdminForm(forms.ModelForm):
+         return cleaned_data
+ 
+ 
++class ErpJobForm(JobAdminForm):
++    """Formulário do Painel RH do site para vagas do ERP (só valida; quem grava é o ERP)."""
++
++    class Meta(JobAdminForm.Meta):
++        fields = [f for f in JobAdminForm.Meta.fields if f != "internal_notes"]
++
++
+ class MasterJobAdminForm(JobAdminForm):
+     class Meta(JobAdminForm.Meta):
+         fields = [*JobAdminForm.Meta.fields, "status", "approval_status", "rejection_reason"]
+diff --git a/django-trabalhe-conosco/careers/management/commands/exportar_para_erp.py b/django-trabalhe-conosco/careers/management/commands/exportar_para_erp.py
+new file mode 100644
+index 0000000..f66c46e
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/management/commands/exportar_para_erp.py
+@@ -0,0 +1,86 @@
++"""Leva as vagas e candidaturas do banco do site para o ERP (RH Fase 2).
++
++Simulação por padrão (só mostra o que faria). Com --apply grava no ERP.
++Pode rodar de novo: cada vaga leva origem_ref="site:<id>" e o ERP não duplica.
++"""
++from __future__ import annotations
++
++from uuid import uuid4
++
++from django.core.management.base import BaseCommand, CommandError
++from django.utils import timezone
++
++from careers.models import Application, Job
++from careers.services.erp_client import ErpClient, ErpErro, ErpIndisponivel, job_para_erp
++
++# situação do site → ações no ERP depois de criar (a vaga nasce em rascunho)
++ACOES = {
++    Job.Status.RASCUNHO: [],
++    Job.Status.EM_APROVACAO: ["enviar"],
++    Job.Status.AJUSTES: ["enviar", "pedir_ajustes"],
++    Job.Status.PUBLICADA: ["enviar", "aprovar"],
++    Job.Status.ABERTA: ["enviar", "aprovar"],
++    Job.Status.PAUSADA: ["enviar", "aprovar", "pausar"],
++    Job.Status.PREENCHIDA: ["enviar", "aprovar", "marcar_preenchida"],
++    Job.Status.REJEITADA: ["enviar", "rejeitar"],
++}
++COM_MOTIVO = {"pedir_ajustes", "rejeitar"}
++RESULTADO = {"enviar": "em_aprovacao", "aprovar": "aberta", "pedir_ajustes": "ajustes_solicitados", "rejeitar": "rejeitada",
++             "pausar": "pausada", "marcar_preenchida": "preenchida", "encerrar": "encerrada"}
++
++
++class Command(BaseCommand):
++    help = "Exporta vagas (não arquivadas) e candidaturas dentro do prazo para o ERP. Simulação por padrão."
++
++    def add_arguments(self, parser):
++        parser.add_argument("--ator", required=True, help="E-mail de um admin do ERP (quem aparece na auditoria e aprova).")
++        parser.add_argument("--apply", action="store_true", help="Grava no ERP (sem isso, só simula).")
++
++    def handle(self, *args, **opts):
++        ator, aplicar = opts["ator"].strip().lower(), opts["apply"]
++        client = ErpClient()
++        hoje = timezone.localdate()
++        mapa: dict[int, tuple[str, str]] = {}  # job.pk → (id no ERP, situação no ERP)
++        self.stdout.write(("GRAVANDO no ERP" if aplicar else "SIMULAÇÃO (nada é gravado; use --apply)") + f" — ator {ator}")
++
++        for job in Job.objects.exclude(status=Job.Status.ARQUIVADA).order_by("created_at"):
++            acoes = list(ACOES.get(job.status, []))
++            vencida = bool(job.expires_at and job.expires_at < hoje)
++            if vencida and "aprovar" in acoes:
++                acoes = ["enviar", "aprovar", "encerrar"]
++            dados = job_para_erp({f: getattr(job, f) for f in ["title", "description", "requirements", "benefits", "location",
++                                                                "modality", "contract_type", "compensation_type", "compensation_value", "area"]})
++            if job.expires_at and not vencida:
++                dados["expira_em"] = job.expires_at.isoformat()
++            dados["origem_ref"] = f"site:{job.pk}"
++            self.stdout.write(f"- vaga #{job.pk} {job.title!r} ({job.status}) → criar{' + ' + ', '.join(acoes) if acoes else ''}")
++            if not aplicar:
++                continue
++            try:
++                vaga, existente = client.importar_vaga(dados, ator)
++                # rodar de novo depois de uma falha: continua a partir da situação em que a vaga ficou
++                estados = ["rascunho"] + [RESULTADO[a] for a in acoes]
++                faltam = acoes[estados.index(vaga.status):] if vaga.status in estados else []
++                for acao in faltam:
++                    motivo = (job.rejection_reason or "Migrado do site de Carreiras.") if acao in COM_MOTIVO else None
++                    vaga = client.acao_vaga(vaga.pk, acao, ator, motivo=motivo)
++                self.stdout.write(f"  {'já estava' if existente else 'criada'} no ERP: {vaga.pk} ({vaga.status})")
++                mapa[job.pk] = (vaga.pk, vaga.status)
++            except (ErpErro, ErpIndisponivel) as e:
++                raise CommandError(f"Vaga #{job.pk}: {e}") from e
++
++        pendentes = Application.objects.filter(job__isnull=False, deleted_at__isnull=True, erp_status="").order_by("created_at")
++        for app in pendentes:
++            destino = mapa.get(app.job_id)
++            if not aplicar:
++                self.stdout.write(f"- candidatura #{app.pk} (vaga #{app.job_id}) → entregar se a vaga estiver aberta no ERP")
++                continue
++            if not destino or destino[1] != "aberta":
++                self.stdout.write(f"- candidatura #{app.pk}: vaga não está aberta no ERP; fica no site até o prazo LGPD")
++                continue
++            Application.objects.filter(pk=app.pk).update(erp_vaga_id=destino[0], erp_vaga_titulo=app.job.title[:150],
++                                                         erp_status=Application.ErpStatus.PENDENTE, erp_chave=uuid4())
++            from careers.tasks import entregar_ao_erp
++            resultado = entregar_ao_erp(app.pk, enviar_email=False)
++            self.stdout.write(f"- candidatura #{app.pk} → {resultado}")
++        self.stdout.write(self.style.SUCCESS("Concluído."))
+diff --git a/django-trabalhe-conosco/careers/migrations/0007_rh_fase2_entrega_erp.py b/django-trabalhe-conosco/careers/migrations/0007_rh_fase2_entrega_erp.py
+new file mode 100644
+index 0000000..1626304
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/migrations/0007_rh_fase2_entrega_erp.py
+@@ -0,0 +1,100 @@
++# Generated by Django 5.2.18 on 2026-10-31 23:31
++
++import django.db.models.deletion
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ("careers", "0006_job_compensation_type_job_compensation_value"),
++    ]
++
++    operations = [
++        migrations.AddField(
++            model_name="application",
++            name="banco_talentos",
++            field=models.BooleanField(
++                default=False,
++                verbose_name="Aceito ficar no banco de talentos da Renostter por 6 meses",
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_chave",
++            field=models.UUIDField(
++                blank=True, null=True, unique=True, verbose_name="Chave de envio"
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_erro",
++            field=models.CharField(
++                blank=True, max_length=300, verbose_name="Ultimo erro de envio"
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_id",
++            field=models.CharField(
++                blank=True, max_length=40, verbose_name="Candidatura no ERP"
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_status",
++            field=models.CharField(
++                blank=True,
++                choices=[
++                    ("pendente", "Aguardando envio ao ERP"),
++                    ("enviando", "Enviando ao ERP"),
++                    ("entregue", "Entregue ao ERP"),
++                    ("recusada", "Recusada (vaga fechada)"),
++                    ("falhou", "Falhou"),
++                ],
++                db_index=True,
++                max_length=20,
++                verbose_name="Entrega ao ERP",
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_tentativas",
++            field=models.PositiveIntegerField(
++                default=0, verbose_name="Tentativas de envio"
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_ultima_tentativa",
++            field=models.DateTimeField(
++                blank=True, null=True, verbose_name="Ultima tentativa de envio"
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_vaga_id",
++            field=models.CharField(
++                blank=True, db_index=True, max_length=40, verbose_name="Vaga no ERP"
++            ),
++        ),
++        migrations.AddField(
++            model_name="application",
++            name="erp_vaga_titulo",
++            field=models.CharField(
++                blank=True, max_length=150, verbose_name="Titulo da vaga"
++            ),
++        ),
++        migrations.AlterField(
++            model_name="application",
++            name="job",
++            field=models.ForeignKey(
++                blank=True,
++                null=True,
++                on_delete=django.db.models.deletion.CASCADE,
++                related_name="applications",
++                to="careers.job",
++                verbose_name="Vaga",
++            ),
++        ),
++    ]
+diff --git a/django-trabalhe-conosco/careers/models.py b/django-trabalhe-conosco/careers/models.py
+index 102cf5e..73f8c6b 100644
+--- a/django-trabalhe-conosco/careers/models.py
++++ b/django-trabalhe-conosco/careers/models.py
+@@ -120,11 +120,29 @@ class Job(models.Model):
+ 
+ def resume_upload_path(instance, filename: str) -> str:
+     suffix = Path(filename).suffix.lower()
+-    return f"curriculos/vaga-{instance.job_id}/{timezone.now():%Y/%m}/{uuid4().hex}{suffix}"
++    vaga = instance.erp_vaga_id or instance.job_id
++    return f"curriculos/vaga-{vaga}/{timezone.now():%Y/%m}/{uuid4().hex}{suffix}"
+ 
+ 
+ class Application(models.Model):
+-    job = models.ForeignKey(Job, verbose_name="Vaga", on_delete=models.CASCADE, related_name="applications")
++    class ErpStatus(models.TextChoices):
++        PENDENTE = "pendente", "Aguardando envio ao ERP"
++        ENVIANDO = "enviando", "Enviando ao ERP"
++        ENTREGUE = "entregue", "Entregue ao ERP"
++        RECUSADA = "recusada", "Recusada (vaga fechada)"
++        FALHOU = "falhou", "Falhou"
++
++    # RH Fase 2: a vaga vive no ERP; `job` fica só para candidaturas antigas
++    job = models.ForeignKey(Job, verbose_name="Vaga", on_delete=models.CASCADE, related_name="applications", null=True, blank=True)
++    erp_vaga_id = models.CharField("Vaga no ERP", max_length=40, blank=True, db_index=True)
++    erp_vaga_titulo = models.CharField("Titulo da vaga", max_length=150, blank=True)
++    erp_status = models.CharField("Entrega ao ERP", max_length=20, choices=ErpStatus.choices, blank=True, db_index=True)
++    erp_id = models.CharField("Candidatura no ERP", max_length=40, blank=True)
++    erp_chave = models.UUIDField("Chave de envio", null=True, blank=True, unique=True)
++    erp_tentativas = models.PositiveIntegerField("Tentativas de envio", default=0)
++    erp_erro = models.CharField("Ultimo erro de envio", max_length=300, blank=True)
++    erp_ultima_tentativa = models.DateTimeField("Ultima tentativa de envio", null=True, blank=True)
++    banco_talentos = models.BooleanField("Aceito ficar no banco de talentos da Renostter por 6 meses", default=False)
+     name = models.CharField("Nome", max_length=100)
+     email = models.EmailField("E-mail", db_index=True)
+     phone = models.CharField("Telefone", max_length=20, blank=True)
+@@ -153,7 +171,11 @@ class Application(models.Model):
+         ]
+ 
+     def __str__(self) -> str:
+-        return f"{self.name} - {self.job}"
++        return f"{self.name} - {self.vaga_titulo}"
++
++    @property
++    def vaga_titulo(self) -> str:
++        return self.erp_vaga_titulo or (self.job.title if self.job_id else "")
+ 
+     @property
+     def resume_url(self) -> str:
+diff --git a/django-trabalhe-conosco/careers/services/erp_client.py b/django-trabalhe-conosco/careers/services/erp_client.py
+new file mode 100644
+index 0000000..3f0536e
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/services/erp_client.py
+@@ -0,0 +1,284 @@
++"""Cliente do ERP Renostter (RH Fase 2): vagas com fonte única no ERP.
++
++Toda chamada é assinada com HMAC-SHA256 (RH_INTEGRATION_SECRET), no mesmo formato
++de cora-api/services/rh/integracao.js:
++    X-RH-Signature = hex HMAC(segredo, f"{ts}\\n{MÉTODO}\\n{caminho?query}\\n{hash_corpo}\\n{ator}\\n{chave}")
++(ator = X-RH-Ator em minúsculas ou "", chave = X-Idempotency-Key ou "")
++JSON: hash_corpo = sha256(corpo enviado). Candidatura (multipart):
++hash_corpo = sha256(dados + "\\n" + sha256(arquivo ou b"")).
++"""
++from __future__ import annotations
++
++import hashlib
++import hmac
++import json
++import logging
++import time
++from dataclasses import dataclass, field
++from datetime import date
++from typing import Any
++from urllib.parse import urlencode
++
++import requests
++from django.conf import settings
++from django.core.cache import cache
++from django.urls import reverse
++
++logger = logging.getLogger(__name__)
++
++CACHE_PUBLICAS = "erp:vagas_publicas"
++CACHE_ULTIMA = "erp:vagas_publicas:ultima"
++CACHE_SEGUNDOS = 60
++MSG_SEM_CONTA = "Peça ao administrador para criar seu acesso no ERP com este e-mail."
++
++
++class ErpIndisponivel(Exception):
++    """ERP fora do ar, lento ou com erro interno."""
++
++
++class ErpErro(Exception):
++    """O ERP recusou o pedido (4xx); `mensagem` é o texto para o usuário."""
++
++    def __init__(self, code: str, mensagem: str, status: int):
++        super().__init__(f"{status} {code}: {mensagem}")
++        self.code, self.mensagem, self.status = code, mensagem, status
++
++
++def sha256hex(dado: bytes | str | None) -> str:
++    if dado is None:
++        dado = b""
++    if isinstance(dado, str):
++        dado = dado.encode("utf-8")
++    return hashlib.sha256(dado).hexdigest()
++
++
++def assinar(segredo: str, ts: int, metodo: str, caminho: str, hash_corpo: str, ator: str = "", chave: str = "") -> str:
++    base = f"{ts}\n{metodo.upper()}\n{caminho}\n{hash_corpo}\n{(ator or '').strip().lower()}\n{chave or ''}"
++    return hmac.new(segredo.encode("utf-8"), base.encode("utf-8"), hashlib.sha256).hexdigest()
++
++
++def verificar_assinatura(segredo: str, ts: str, assinatura: str, metodo: str, caminho: str, hash_corpo: str, agora: int | None = None) -> bool:
++    """Usado pelo endpoint que recebe avisos do ERP (tolerância de 300 s)."""
++    if not segredo or not ts or not assinatura:
++        return False
++    try:
++        t = int(ts)
++    except ValueError:
++        return False
++    if abs((agora or int(time.time())) - t) > 300:
++        return False
++    return hmac.compare_digest(assinar(segredo, t, metodo, caminho, hash_corpo), assinatura)
++
++
++# ───────────────────────── conversões site ↔ ERP ─────────────────────────
++MODALIDADE_SITE = {"presencial": "Presencial", "remoto": "Remoto", "hibrido": "Hibrido"}
++SALARIO_PARA_ERP = {"a_combinar": "a_combinar", "valor_salarial": "valor", "pretensao_salarial": "pretensao"}
++SALARIO_PARA_SITE = {v: k for k, v in SALARIO_PARA_ERP.items()}
++SALARIO_ROTULO = {"a_combinar": "A combinar", "valor_salarial": "Valor salarial", "pretensao_salarial": "Pretensao salarial"}
++SITUACAO_ROTULO = {
++    "rascunho": "Rascunho", "em_aprovacao": "Em aprovacao", "ajustes_solicitados": "Ajustes solicitados",
++    "aberta": "Publicada", "pausada": "Pausada", "preenchida": "Preenchida", "encerrada": "Encerrada", "rejeitada": "Rejeitada",
++}
++
++
++def job_para_erp(d: dict) -> dict:
++    """Campos do formulário do Painel RH (nomes do modelo Job) → corpo da API do ERP."""
++    out: dict[str, Any] = {}
++    mapa = {"title": "titulo", "description": "descricao", "requirements": "requisitos", "benefits": "beneficios",
++            "location": "local", "area": "area", "contract_type": "tipo_contrato"}
++    for k, v in mapa.items():
++        if k in d:
++            out[v] = d[k] or ""
++    if "modality" in d:
++        out["modalidade"] = (d["modality"] or "Presencial").lower()
++    if "compensation_type" in d:
++        out["salario_tipo"] = SALARIO_PARA_ERP.get(d["compensation_type"] or "a_combinar", "a_combinar")
++        out["salario_valor"] = (d.get("compensation_value") or "") if out["salario_tipo"] == "valor" else ""
++    if "expires_at" in d:
++        e = d["expires_at"]
++        out["expira_em"] = e.isoformat() if isinstance(e, date) else (e or "")
++    return out
++
++
++def _data(v) -> date | None:
++    if not v:
++        return None
++    try:
++        return date.fromisoformat(str(v)[:10])
++    except ValueError:
++        return None
++
++
++@dataclass
++class ErpVaga:
++    """Vaga do ERP com os atributos que os templates do site já usam (antes vinham do modelo Job)."""
++
++    pk: str
++    title: str
++    description: str = ""
++    requirements: str = ""
++    benefits: str = ""
++    location: str = ""
++    modality: str = "Presencial"
++    contract_type: str = ""
++    compensation_type: str = "a_combinar"
++    compensation_value: str = ""
++    area: str = ""
++    status: str = "rascunho"
++    rejection_reason: str = ""
++    expires_at: date | None = None
++    published_at: str | None = None
++    updated_at: str | None = None
++    created_by: str = ""
++    total_applications: int = 0
++    permissoes: dict = field(default_factory=dict)
++
++    @property
++    def id(self):
++        return self.pk
++
++    @property
++    def area_owner(self):
++        return self.area
++
++    @property
++    def compensation_label(self) -> str:
++        if self.compensation_type == "valor_salarial" and self.compensation_value:
++            return self.compensation_value
++        return SALARIO_ROTULO.get(self.compensation_type, "A combinar")
++
++    def get_status_display(self) -> str:
++        return SITUACAO_ROTULO.get(self.status, self.status)
++
++    def get_absolute_url(self) -> str:
++        return f"{reverse('careers:apply')}?vaga={self.pk}"
++
++    @property
++    def is_open(self) -> bool:
++        return self.status == "aberta" and (self.expires_at is None or self.expires_at >= date.today())
++
++    def as_form_initial(self) -> dict:
++        return {"title": self.title, "description": self.description, "requirements": self.requirements, "benefits": self.benefits,
++                "location": self.location, "modality": self.modality, "contract_type": self.contract_type,
++                "compensation_type": self.compensation_type, "compensation_value": self.compensation_value,
++                "area": self.area, "expires_at": self.expires_at}
++
++
++def erp_para_job(v: dict) -> ErpVaga:
++    contagens = v.get("contagens") or {}
++    return ErpVaga(
++        pk=v["id"], title=v.get("titulo") or "", description=v.get("descricao") or "", requirements=v.get("requisitos") or "",
++        benefits=v.get("beneficios") or "", location=v.get("local") or "", modality=MODALIDADE_SITE.get(v.get("modalidade") or "", "Presencial"),
++        contract_type=v.get("tipo_contrato") or "", compensation_type=SALARIO_PARA_SITE.get(v.get("salario_tipo") or "", "a_combinar"),
++        compensation_value=v.get("salario_valor") or "", area=v.get("area") or "", status=v.get("situacao") or "aberta",
++        rejection_reason=v.get("motivo_ajuste") or "", expires_at=_data(v.get("expira_em")), published_at=v.get("publicada_em"),
++        updated_at=v.get("updated_at"), created_by=v.get("criada_por_nome") or v.get("criada_por") or "",
++        total_applications=sum(int(n) for n in contagens.values()) if isinstance(contagens, dict) else 0,
++        permissoes=v.get("permissoes") or {},
++    )
++
++
++# ───────────────────────── cliente ─────────────────────────
++class ErpClient:
++    def __init__(self, base_url: str | None = None, secret: str | None = None, timeout: float = 5):
++        self.base_url = (base_url if base_url is not None else getattr(settings, "ERP_INTERNAL_URL", "")).rstrip("/")
++        self.secret = secret if secret is not None else getattr(settings, "RH_INTEGRATION_SECRET", "")
++        self.timeout = timeout
++
++    def _cabecalhos(self, metodo: str, caminho: str, hash_corpo: str, ator: str | None = None, chave: str | None = None) -> dict:
++        ts = int(time.time())
++        ator = (ator or "").strip().lower()
++        h = {"X-RH-Timestamp": str(ts), "X-RH-Signature": assinar(self.secret, ts, metodo, caminho, hash_corpo, ator, chave or "")}
++        if ator:
++            h["X-RH-Ator"] = ator
++        if chave:
++            h["X-Idempotency-Key"] = chave
++        return h
++
++    def _enviar(self, metodo: str, caminho: str, *, corpo: bytes = b"", headers: dict, files=None):
++        if not self.base_url or not self.secret:
++            raise ErpIndisponivel("Integração com o ERP não configurada (ERP_INTERNAL_URL / RH_INTEGRATION_SECRET).")
++        try:
++            if files is not None:
++                r = requests.request(metodo, self.base_url + caminho, headers=headers, files=files, timeout=self.timeout)
++            else:
++                r = requests.request(metodo, self.base_url + caminho, headers=headers, data=corpo or None, timeout=self.timeout)
++        except requests.RequestException as e:
++            raise ErpIndisponivel(str(e)) from e
++        try:
++            body = r.json()
++        except ValueError:
++            body = {}
++        if r.status_code >= 500:
++            raise ErpIndisponivel(f"ERP respondeu {r.status_code}: {body.get('code', '')}")
++        if r.status_code >= 400:
++            raise ErpErro(body.get("code") or "ERP_ERRO", body.get("error") or "O ERP recusou o pedido.", r.status_code)
++        return body
++
++    def _json(self, metodo: str, caminho: str, corpo: dict | None = None, ator: str | None = None, corpo_inteiro: bool = False):
++        raw = json.dumps(corpo, ensure_ascii=False, separators=(",", ":")).encode("utf-8") if corpo is not None else b""
++        headers = self._cabecalhos(metodo, caminho, sha256hex(raw), ator)
++        if corpo is not None:
++            headers["Content-Type"] = "application/json"
++        body = self._enviar(metodo, caminho, corpo=raw, headers=headers)
++        return body if corpo_inteiro else body.get("data")
++
++    # lista pública (com cache e "última lista conhecida")
++    def vagas_publicas(self) -> list[ErpVaga]:
++        dados = cache.get(CACHE_PUBLICAS)
++        if dados is None:
++            try:
++                dados = self._json("GET", "/api/rh/integracao/vagas/publicas") or []
++                cache.set(CACHE_PUBLICAS, dados, CACHE_SEGUNDOS)
++                cache.set(CACHE_ULTIMA, dados, None)
++            except (ErpIndisponivel, ErpErro) as e:
++                logger.warning("ERP indisponível para a lista pública de vagas: %s", e)
++                dados = cache.get(CACHE_ULTIMA) or []
++        return [erp_para_job(v) for v in dados]
++
++    def vaga_publica(self, vaga_id: str) -> ErpVaga | None:
++        return next((v for v in self.vagas_publicas() if v.pk == str(vaga_id)), None)
++
++    # Painel RH do site (agindo como o usuário do ERP com o mesmo e-mail)
++    def listar_vagas(self, ator: str, situacao: str | None = None) -> list[ErpVaga]:
++        caminho = "/api/rh/integracao/vagas" + (f"?{urlencode({'situacao': situacao})}" if situacao else "")
++        return [erp_para_job(v) for v in (self._json("GET", caminho, ator=ator) or [])]
++
++    def obter_vaga(self, vaga_id: str, ator: str) -> ErpVaga:
++        return erp_para_job(self._json("GET", f"/api/rh/integracao/vagas/{vaga_id}", ator=ator))
++
++    def criar_vaga(self, dados: dict, ator: str) -> ErpVaga:
++        return self.importar_vaga(dados, ator)[0]
++
++    def importar_vaga(self, dados: dict, ator: str) -> tuple[ErpVaga, bool]:
++        """Cria a vaga; com `origem_ref` já existente o ERP devolve a mesma vaga (existente=True)."""
++        body = self._json("POST", "/api/rh/integracao/vagas", dados, ator=ator, corpo_inteiro=True)
++        return erp_para_job(body.get("data")), bool(body.get("existente"))
++
++    def editar_vaga(self, vaga_id: str, dados: dict, ator: str) -> ErpVaga:
++        return erp_para_job(self._json("PATCH", f"/api/rh/integracao/vagas/{vaga_id}", dados, ator=ator))
++
++    def acao_vaga(self, vaga_id: str, acao: str, ator: str, motivo: str | None = None) -> ErpVaga:
++        corpo = {"acao": acao}
++        if motivo:
++            corpo["motivo"] = motivo
++        return erp_para_job(self._json("POST", f"/api/rh/integracao/vagas/{vaga_id}/acao", corpo, ator=ator))
++
++    def duplicar_vaga(self, vaga_id: str, ator: str) -> ErpVaga:
++        return erp_para_job(self._json("POST", f"/api/rh/integracao/vagas/{vaga_id}/duplicar", {}, ator=ator))
++
++    # candidatura (idempotente pela chave)
++    def enviar_candidatura(self, dados: dict, arquivo: bytes | None, nome: str, chave: str) -> str:
++        caminho = "/api/rh/integracao/candidaturas"
++        dados_json = json.dumps(dados, ensure_ascii=False, separators=(",", ":"))
++        headers = self._cabecalhos("POST", caminho, sha256hex(dados_json + "\n" + sha256hex(arquivo or b"")), chave=chave)
++        # sempre multipart (o ERP lê com multer), mesmo sem arquivo
++        files = {"dados": (None, dados_json.encode("utf-8"))}
++        if arquivo:
++            files["curriculo"] = (nome or "curriculo", arquivo, "application/octet-stream")
++        body = self._enviar("POST", caminho, headers=headers, files=files)
++        return body["data"]["id"]
++
++
++def limpar_cache_vagas() -> None:
++    cache.delete(CACHE_PUBLICAS)
+diff --git a/django-trabalhe-conosco/careers/tasks.py b/django-trabalhe-conosco/careers/tasks.py
+index a74bde9..de5aafa 100644
+--- a/django-trabalhe-conosco/careers/tasks.py
++++ b/django-trabalhe-conosco/careers/tasks.py
+@@ -115,3 +115,203 @@ def _send_email(subject: str, html: str, recipients: list[str], text: str = "")
+         timeout=20,
+     )
+     response.raise_for_status()
++
++
++# ───────────────────────── RH Fase 2: entrega ao ERP ─────────────────────────
++# Retentativas: 1, 5, 15 e 60 min; depois de 6 em 6 h até 3 dias da candidatura.
++ATRASOS_MIN = [1, 5, 15, 60]
++ATRASO_LONGO_MIN = 360
++PRAZO_ENTREGA_DIAS = 3
++CONSENTIMENTO_VERSAO = "2026-10"
++
++
++def _proximo_atraso(tentativas: int) -> int:
++    return ATRASOS_MIN[tentativas - 1] if tentativas <= len(ATRASOS_MIN) else ATRASO_LONGO_MIN
++
++
++def _ler_curriculo(application: Application) -> bytes | None:
++    """Bytes do currículo. Se havia currículo e não deu para ler, lança (a entrega é tentada de novo)."""
++    if application.resume:
++        try:
++            with application.resume.open("rb") as f:
++                return f.read()
++        except OSError:
++            logger.warning("Curriculo local indisponivel para a candidatura %s.", application.pk)
++    if application.resume_storage_key:
++        from .services.storage import download_resume_from_supabase
++        return download_resume_from_supabase(application.resume_storage_key).content
++    if application.resume:
++        raise OSError(f"curriculo da candidatura {application.pk} nao encontrado")
++    return None
++
++
++def _apagar_copia_local(application: Application, motivo: str) -> None:
++    """Depois que o ERP tem a candidatura (ou ela foi recusada), o site não guarda cópia."""
++    from django.utils import timezone
++    from .services.storage import StorageNotConfigured, delete_resume_from_supabase
++
++    if application.resume_storage_key:
++        try:
++            delete_resume_from_supabase(application.resume_storage_key)
++        except StorageNotConfigured:
++            pass
++        except Exception:
++            logger.exception("Falha ao apagar o curriculo da candidatura %s no storage.", application.pk)
++    if application.resume:
++        try:
++            application.resume.delete(save=False)
++        except OSError:
++            pass
++    agora = timezone.now()
++    Application.objects.filter(pk=application.pk).update(
++        name=f"Candidatura #{application.pk}", email=f"deleted+{application.pk}@lgpd.local", phone="",
++        message="", resume="", resume_text="", resume_storage_key="", resume_original_name="", qa_score=0,
++        deleted_at=agora, resume_deleted_at=agora, deletion_reason=motivo,
++    )
++
++
++def _reagendar(application: Application, erro: str, enviar_email: bool = True) -> None:
++    from datetime import timedelta
++    from django.utils import timezone
++    from django_q.models import Schedule
++    from django_q.tasks import schedule
++
++    tentativas = application.erp_tentativas + 1
++    limite = application.created_at + timedelta(days=PRAZO_ENTREGA_DIAS)
++    proxima = timezone.now() + timedelta(minutes=_proximo_atraso(tentativas))
++    if proxima > limite:
++        Application.objects.filter(pk=application.pk).update(erp_status=Application.ErpStatus.FALHOU, erp_tentativas=tentativas, erp_erro=erro[:300])
++        _avisar_responsavel(application, erro)
++        return
++    Application.objects.filter(pk=application.pk).update(erp_status=Application.ErpStatus.PENDENTE, erp_tentativas=tentativas, erp_erro=erro[:300])
++    schedule("careers.tasks.entregar_ao_erp", application.pk, schedule_type=Schedule.ONCE, next_run=proxima,
++             name=f"entregar-erp-{application.pk}-{tentativas}", **({} if enviar_email else {"enviar_email": False}))
++
++
++def _avisar_responsavel(application: Application, erro: str) -> None:
++    try:
++        _send_email(
++            subject=f"Candidatura #{application.pk} nao chegou ao ERP",
++            html=(f"<p>A candidatura #{application.pk} para <strong>{application.vaga_titulo}</strong> nao pode ser entregue ao ERP.</p>"
++                  f"<p>Ultimo erro: {erro}</p><p>Os dados continuam no Painel RH do site ate o prazo de retencao.</p>"),
++            recipients=[settings.RH_EMAIL],
++            text=f"A candidatura #{application.pk} nao pode ser entregue ao ERP. Ultimo erro: {erro}",
++        )
++    except Exception:
++        logger.exception("Falha ao avisar o responsavel sobre a candidatura %s.", application.pk)
++
++
++def _avisar_vaga_fechada(application: Application) -> None:
++    try:
++        _send_email(
++            subject="Sobre sua candidatura - Renostter",
++            html=(f"<p>Ola, {application.name}.</p><p>A vaga <strong>{application.vaga_titulo}</strong> foi encerrada antes de "
++                  "recebermos sua candidatura, por isso ela nao seguiu no processo. Fique de olho em novas vagas em "
++                  "<a href='https://carreiras.renostter.com/trabalhe-conosco/'>carreiras.renostter.com</a>.</p>"),
++            recipients=[application.email],
++            text=f"A vaga {application.vaga_titulo} foi encerrada antes de recebermos sua candidatura.",
++        )
++    except Exception:
++        logger.exception("Falha ao avisar o candidato da candidatura %s.", application.pk)
++
++
++# Recusas do ERP que valem nova tentativa (relógio, segredo trocado, gravação em andamento, limite de taxa)
++RETENTAVEIS = {"RH_ASSINATURA_EXPIRADA", "RH_ASSINATURA_INVALIDA", "RH_ASSINATURA_REPETIDA", "RH_EM_PROCESSAMENTO"}
++
++
++def entregar_ao_erp(application_id: int, enviar_email: bool = True) -> str:
++    """Envia a candidatura ao ERP. Idempotente: o ERP reconhece reenvios pela `erp_chave`."""
++    from django.utils import timezone
++    from .services.erp_client import ErpClient, ErpErro, ErpIndisponivel
++
++    # "pega" a candidatura: duas execuções ao mesmo tempo não enviam a mesma
++    pegou = Application.objects.filter(pk=application_id, erp_status=Application.ErpStatus.PENDENTE).update(
++        erp_status=Application.ErpStatus.ENVIANDO, erp_ultima_tentativa=timezone.now())
++    if not pegou:
++        return "ignorada"
++    application = Application.objects.get(pk=application_id)
++    try:
++        arquivo = _ler_curriculo(application)
++        texto = ""
++        if application.resume:
++            try:
++                texto = extract_resume_text(application.resume.path)
++            except (OSError, ValueError, NotImplementedError):
++                texto = ""
++            if texto.startswith("[docling_unavailable]"):
++                texto = ""
++        dados = {
++            "vaga_id": application.erp_vaga_id, "nome": application.name, "email": application.email,
++            "telefone": application.phone, "mensagem": application.message,
++            "banco_talentos": application.banco_talentos,
++            "consentimento_versao": CONSENTIMENTO_VERSAO if application.banco_talentos else None,
++            "curriculo_texto": (texto or "")[:20000], "origem_ref": f"site:app:{application.pk}",
++        }
++        if not enviar_email:
++            dados["enviar_email"] = False
++        erp_id = ErpClient().enviar_candidatura(dados, arquivo, application.resume_original_name or "curriculo", str(application.erp_chave))
++    except ErpIndisponivel as e:
++        _reagendar(application, str(e), enviar_email)
++        return "reagendada"
++    except ErpErro as e:
++        if e.code in RETENTAVEIS or e.status in (401, 408, 429):
++            _reagendar(application, f"{e.code}: {e.mensagem}", enviar_email)
++            return "reagendada"
++        if e.code == "RH_CANDIDATURA_DUPLICADA":
++            # a pessoa já está nessa vaga no ERP: nada a entregar
++            Application.objects.filter(pk=application.pk).update(erp_status=Application.ErpStatus.ENTREGUE, erp_erro="Ja estava na vaga")
++            _apagar_copia_local(application, "entregue_ao_erp")
++            return "entregue"
++        if e.code == "RH_VAGA_FECHADA":
++            Application.objects.filter(pk=application.pk).update(erp_status=Application.ErpStatus.RECUSADA, erp_erro=e.mensagem[:300])
++            _avisar_vaga_fechada(application)
++            _apagar_copia_local(application, "vaga_fechada")
++            return "recusada"
++        # demais recusas (vaga não encontrada, arquivo inválido...): guarda os dados e avisa o RH
++        Application.objects.filter(pk=application.pk).update(erp_status=Application.ErpStatus.FALHOU, erp_erro=f"{e.code}: {e.mensagem}"[:300])
++        _avisar_responsavel(application, f"{e.code}: {e.mensagem}")
++        return "falhou"
++    except Exception as e:  # erro inesperado (ex.: storage): tenta de novo mais tarde
++        logger.exception("Falha ao entregar a candidatura %s ao ERP.", application.pk)
++        _reagendar(application, f"{type(e).__name__}: {e}", enviar_email)
++        return "reagendada"
++    Application.objects.filter(pk=application.pk).update(erp_status=Application.ErpStatus.ENTREGUE, erp_id=erp_id, erp_erro="")
++    _apagar_copia_local(application, "entregue_ao_erp")
++    audit_event("application_delivered_to_erp", {"application_id": application.pk, "erp_id": erp_id})
++    return "entregue"
++
++
++def reenfileirar_pendentes() -> int:
++    """Rede de segurança (a cada 30 min): candidaturas paradas em "pendente"/"enviando" voltam para a fila.
++
++    Cobre agendamento que falhou, worker reiniciado no meio do envio e migração interrompida.
++    """
++    from datetime import timedelta
++    from django.db.models import Q
++    from django.utils import timezone
++    from django_q.tasks import async_task
++
++    agora = timezone.now()
++    paradas = Application.objects.filter(
++        Q(erp_status=Application.ErpStatus.PENDENTE, created_at__lte=agora - timedelta(minutes=10))
++        & (Q(erp_ultima_tentativa__isnull=True) | Q(erp_ultima_tentativa__lte=agora - timedelta(hours=7)))
++        | Q(erp_status=Application.ErpStatus.ENVIANDO, erp_ultima_tentativa__lte=agora - timedelta(minutes=30))
++    )
++    n = 0
++    for pk in paradas.values_list("pk", flat=True):
++        Application.objects.filter(pk=pk, erp_status=Application.ErpStatus.ENVIANDO).update(erp_status=Application.ErpStatus.PENDENTE)
++        async_task("careers.tasks.entregar_ao_erp", pk)
++        n += 1
++    return n
++
++
++def garantir_reenfileiramento() -> None:
++    """Cria (uma vez) o agendamento de reenfileirar_pendentes no django-q."""
++    try:
++        from django_q.models import Schedule
++        Schedule.objects.get_or_create(
++            name="rh-reenfileirar-pendentes",
++            defaults={"func": "careers.tasks.reenfileirar_pendentes", "schedule_type": Schedule.MINUTES, "minutes": 30, "repeats": -1},
++        )
++    except Exception:
++        logger.exception("Nao foi possivel criar o agendamento de reenvio ao ERP.")
+diff --git a/django-trabalhe-conosco/careers/tests.py b/django-trabalhe-conosco/careers/tests.py
+index 18205f5..aa8d164 100644
+--- a/django-trabalhe-conosco/careers/tests.py
++++ b/django-trabalhe-conosco/careers/tests.py
+@@ -170,47 +170,7 @@ class StorageMonitorCommandTests(SimpleTestCase):
+         mock_call_command.assert_not_called()
+ 
+ 
+-class PublicApplicationFlowTests(TestCase):
+-    def setUp(self):
+-        self.job = Job.objects.create(
+-            title="Tecnico em Climatizacao",
+-            description="Atendimento tecnico em campo.",
+-            location="Sao Paulo",
+-            contract_type=Job.ContractType.PJ,
+-            status=Job.Status.PUBLICADA,
+-            approval_status=Job.ApprovalStatus.APROVADA,
+-            published_at=timezone.now(),
+-        )
+-
+-    @patch("careers.views.async_task")
+-    @patch("careers.views.send_application_emails")
+-    @patch("careers.views.upload_resume_to_supabase")
+-    def test_public_application_post_does_not_require_csrf_cookie(self, mock_upload, mock_send_email, mock_async_task):
+-        mock_upload.return_value.key = "curriculos/vaga-1/teste.pdf"
+-        client = Client(enforce_csrf_checks=True)
+-        resume = SimpleUploadedFile("curriculo.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf")
+-
+-        response = client.post(
+-            f"{reverse('careers:apply')}?vaga={self.job.pk}",
+-            {
+-                "vaga": str(self.job.pk),
+-                "name": "Joao Candidato",
+-                "email": "joao@example.com",
+-                "phone": "11999999999",
+-                "message": "Tenho experiencia tecnica.",
+-                "resume": resume,
+-            },
+-            follow=True,
+-        )
+-
+-        self.assertEqual(response.status_code, 200)
+-        self.assertContains(response, "Recebemos seu curriculo")
+-        self.assertContains(response, "Nossa equipe avaliara suas informacoes")
+-        self.assertContains(response, 'data-careers-success-modal')
+-        self.assertEqual(Application.objects.count(), 1)
+-        self.assertEqual(Application.objects.first().resume_storage_key, "curriculos/vaga-1/teste.pdf")
+-        mock_send_email.assert_called_once()
+-        mock_async_task.assert_called_once()
++# Fluxo público de candidatura: careers/tests_entrega.py (vagas vêm do ERP desde a Fase 2 do RH)
+ 
+ 
+ class HealthCheckTests(TestCase):
+diff --git a/django-trabalhe-conosco/careers/tests_entrega.py b/django-trabalhe-conosco/careers/tests_entrega.py
+new file mode 100644
+index 0000000..6f1b0e0
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/tests_entrega.py
+@@ -0,0 +1,204 @@
++"""RH Fase 2 — lista pública lendo o ERP, candidatura e entrega ao ERP."""
++import shutil
++import tempfile
++from datetime import timedelta
++from unittest.mock import patch
++
++from django.core.cache import cache
++from django.core.files.uploadedfile import SimpleUploadedFile
++from django.test import Client, TestCase, override_settings
++from django.urls import reverse
++from django.utils import timezone
++
++from careers import tasks
++from careers.models import Application
++from careers.services.erp_client import ErpErro, ErpIndisponivel, erp_para_job
++
++VAGAS = [
++    {"id": "vag_a", "titulo": "Tecnico de refrigeracao", "descricao": "Instalacao de split", "area": "Operacao", "local": "SP",
++     "modalidade": "presencial", "tipo_contrato": "CLT", "salario_tipo": "a_combinar", "situacao": "aberta"},
++    {"id": "vag_b", "titulo": "Analista financeiro", "descricao": "Contas a pagar", "area": "Financeiro", "local": "SP",
++     "modalidade": "remoto", "tipo_contrato": "PJ", "salario_tipo": "valor", "salario_valor": "R$ 5.000", "situacao": "aberta"},
++]
++MEDIA = tempfile.mkdtemp()
++
++
++def publicas():
++    return [erp_para_job(v) for v in VAGAS]
++
++
++@override_settings(PRIVATE_MEDIA_ROOT=MEDIA, MEDIA_ROOT=MEDIA,
++                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "entrega"}})
++class ListaEFormularioTests(TestCase):
++    @classmethod
++    def tearDownClass(cls):
++        super().tearDownClass()
++        shutil.rmtree(MEDIA, ignore_errors=True)
++
++    def setUp(self):
++        cache.clear()
++
++    @patch("careers.services.erp_client.ErpClient.vagas_publicas", side_effect=publicas)
++    def test_lista_publica_e_filtros(self, _):
++        r = self.client.get(reverse("careers:job_list"))
++        self.assertContains(r, "Tecnico de refrigeracao")
++        self.assertContains(r, "Analista financeiro")
++        r = self.client.get(reverse("careers:job_list"), {"modality": "Remoto"})
++        self.assertNotContains(r, "Tecnico de refrigeracao")
++        self.assertContains(r, "Analista financeiro")
++        self.assertContains(r, "?vaga=vag_b")
++
++    @patch("careers.services.erp_client.ErpClient.vagas_publicas", side_effect=publicas)
++    def test_vaga_inexistente_redireciona(self, _):
++        r = self.client.get(reverse("careers:apply") + "?vaga=vag_x", follow=True)
++        self.assertContains(r, "nao esta mais aberta")
++
++    @patch("careers.views.async_task")
++    @patch("careers.services.erp_client.ErpClient.vagas_publicas", side_effect=publicas)
++    def test_candidatura_grava_pendente_e_agenda_entrega(self, _, mock_async):
++        r = self.client.get(reverse("careers:apply") + "?vaga=vag_a")
++        self.assertContains(r, "banco de talentos")
++        self.assertContains(r, "privacidade.html")
++        client = Client(enforce_csrf_checks=True)
++        resume = SimpleUploadedFile("curriculo.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf")
++        r = client.post(reverse("careers:apply") + "?vaga=vag_a", {"vaga": "vag_a", "name": "Joao", "email": "joao@example.com",
++                        "phone": "11999999999", "message": "Oi", "resume": resume, "banco_talentos": "on"}, follow=True)
++        self.assertEqual(r.status_code, 200)
++        self.assertContains(r, "data-careers-success-modal")
++        self.assertContains(r, "Recebemos seu curriculo")
++        a = Application.objects.get()
++        self.assertEqual((a.erp_vaga_id, a.erp_status, a.banco_talentos), ("vag_a", "pendente", True))
++        self.assertIsNotNone(a.erp_chave)
++        self.assertIsNone(a.job_id)
++        mock_async.assert_called_once_with("careers.tasks.entregar_ao_erp", a.pk)
++
++
++@override_settings(PRIVATE_MEDIA_ROOT=MEDIA, MEDIA_ROOT=MEDIA, RH_EMAIL="rh@teste.com", RESEND_API_KEY="",
++                   EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
++class EntregaTests(TestCase):
++    def criar(self, **kw):
++        kw.setdefault("erp_chave", "11111111-1111-1111-1111-111111111111")
++        a = Application.objects.create(
++            erp_vaga_id="vag_a", erp_vaga_titulo="Tecnico", erp_status="pendente",
++            name="Joao", email="joao@example.com", phone="11", message="m", banco_talentos=True,
++            resume=SimpleUploadedFile("cv.pdf", b"%PDF-1.4 conteudo", content_type="application/pdf"), resume_original_name="cv.pdf", **kw)
++        return a
++
++    @patch("careers.tasks.extract_resume_text", return_value="split")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", return_value="cdt_1")
++    def test_entregue_apaga_arquivo_e_anonimiza(self, mock_env, _):
++        a = self.criar()
++        caminho = a.resume.path
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "entregue")
++        dados, arquivo, nome, chave = mock_env.call_args.args
++        self.assertEqual((dados["vaga_id"], dados["email"], dados["banco_talentos"], dados["consentimento_versao"]), ("vag_a", "joao@example.com", True, "2026-10"))
++        self.assertEqual(arquivo, b"%PDF-1.4 conteudo")
++        self.assertEqual(chave, "11111111-1111-1111-1111-111111111111")
++        a.refresh_from_db()
++        self.assertEqual((a.erp_status, a.erp_id), ("entregue", "cdt_1"))
++        self.assertEqual(a.email, f"deleted+{a.pk}@lgpd.local")
++        self.assertFalse(a.resume)
++        import os
++        self.assertFalse(os.path.exists(caminho))
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "ignorada", "não reenvia o que já foi entregue")
++
++    @patch("careers.tasks.extract_resume_text", return_value="")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", side_effect=ErpErro("RH_VAGA_FECHADA", "fechada", 409))
++    def test_vaga_fechada_marca_recusada_e_avisa(self, *_):
++        from django.core import mail
++        a = self.criar()
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "recusada")
++        a.refresh_from_db()
++        self.assertEqual(a.erp_status, "recusada")
++        self.assertEqual(mail.outbox[0].to, ["joao@example.com"])
++        self.assertFalse(a.resume)
++
++    @patch("django_q.tasks.schedule")
++    @patch("careers.tasks.extract_resume_text", return_value="")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", side_effect=ErpIndisponivel("fora"))
++    def test_falha_de_rede_reagenda(self, _env, _ext, mock_schedule):
++        a = self.criar()
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "reagendada")
++        a.refresh_from_db()
++        self.assertEqual((a.erp_status, a.erp_tentativas), ("pendente", 1))
++        self.assertTrue(a.resume, "mantém o currículo até entregar")
++        kw = mock_schedule.call_args.kwargs
++        self.assertAlmostEqual((kw["next_run"] - timezone.now()).total_seconds(), 60, delta=5)
++
++    @patch("django_q.tasks.schedule")
++    @patch("careers.tasks.extract_resume_text", return_value="")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", side_effect=ErpIndisponivel("fora"))
++    def test_depois_de_3_dias_falha_e_avisa_responsavel(self, _env, _ext, mock_schedule):
++        from django.core import mail
++        a = self.criar(erp_tentativas=12)
++        Application.objects.filter(pk=a.pk).update(created_at=timezone.now() - timedelta(days=3))
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "reagendada")
++        a.refresh_from_db()
++        self.assertEqual(a.erp_status, "falhou")
++        mock_schedule.assert_not_called()
++        self.assertEqual(mail.outbox[0].to, ["rh@teste.com"])
++
++    def test_atrasos(self):
++        self.assertEqual([tasks._proximo_atraso(n) for n in range(1, 7)], [1, 5, 15, 60, 360, 360])
++
++
++@override_settings(PRIVATE_MEDIA_ROOT=MEDIA, MEDIA_ROOT=MEDIA, RH_EMAIL="rh@teste.com", RESEND_API_KEY="",
++                   EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
++class EntregaRobustezTests(TestCase):
++    criar = EntregaTests.criar
++
++    @patch("django_q.tasks.schedule")
++    @patch("careers.tasks.extract_resume_text", return_value="")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", side_effect=ErpErro("RH_ASSINATURA_EXPIRADA", "Assinatura expirada.", 401))
++    def test_401_tenta_de_novo(self, *_):
++        a = self.criar()
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "reagendada")
++        a.refresh_from_db()
++        self.assertEqual(a.erp_status, "pendente")
++        self.assertTrue(a.resume)
++
++    @patch("careers.tasks.extract_resume_text", return_value="")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", side_effect=ErpErro("RH_VAGA_NAO_ENCONTRADA", "Vaga não encontrada.", 404))
++    def test_vaga_nao_encontrada_guarda_dados_e_avisa_rh(self, *_):
++        from django.core import mail
++        a = self.criar()
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "falhou")
++        a.refresh_from_db()
++        self.assertEqual(a.email, "joao@example.com")
++        self.assertTrue(a.resume)
++        self.assertEqual(mail.outbox[0].to, ["rh@teste.com"])
++
++    @patch("django_q.tasks.schedule")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura")
++    def test_curriculo_ilegivel_nao_entrega_sem_arquivo(self, mock_env, _):
++        a = self.criar()
++        import os
++        os.remove(a.resume.path)
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "reagendada")
++        mock_env.assert_not_called()
++
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura")
++    def test_outra_execucao_ja_enviando_e_ignorada(self, mock_env):
++        a = self.criar()
++        Application.objects.filter(pk=a.pk).update(erp_status="enviando")
++        self.assertEqual(tasks.entregar_ao_erp(a.pk), "ignorada")
++        mock_env.assert_not_called()
++
++    @patch("django_q.tasks.async_task")
++    def test_reenfileira_paradas(self, mock_async):
++        parada = self.criar()
++        Application.objects.filter(pk=parada.pk).update(created_at=timezone.now() - timedelta(minutes=20))
++        travada = self.criar(erp_chave="33333333-3333-3333-3333-333333333333")
++        Application.objects.filter(pk=travada.pk).update(erp_status="enviando", erp_ultima_tentativa=timezone.now() - timedelta(hours=1))
++        recente = self.criar(erp_chave="44444444-4444-4444-4444-444444444444")
++        self.assertEqual(tasks.reenfileirar_pendentes(), 2)
++        self.assertEqual(sorted(c.args[1] for c in mock_async.call_args_list), sorted([parada.pk, travada.pk]))
++        travada.refresh_from_db()
++        self.assertEqual(travada.erp_status, "pendente")
++        self.assertNotIn(recente.pk, [c.args[1] for c in mock_async.call_args_list])
++
++    def test_agendamento_criado_uma_vez(self):
++        from django_q.models import Schedule
++        tasks.garantir_reenfileiramento()
++        tasks.garantir_reenfileiramento()
++        self.assertEqual(Schedule.objects.filter(name="rh-reenfileirar-pendentes").count(), 1)
+diff --git a/django-trabalhe-conosco/careers/tests_erp.py b/django-trabalhe-conosco/careers/tests_erp.py
+new file mode 100644
+index 0000000..833d924
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/tests_erp.py
+@@ -0,0 +1,122 @@
++"""RH Fase 2 — cliente do ERP (assinatura, cache, erros)."""
++import hashlib
++from datetime import date
++from unittest.mock import MagicMock, patch
++
++import requests
++from django.core.cache import cache
++from django.test import SimpleTestCase, override_settings
++
++from careers.services import erp_client as E
++
++SEGREDO = "a" * 64
++
++
++def resposta(status=200, body=None):
++    r = MagicMock()
++    r.status_code = status
++    r.json.return_value = body if body is not None else {"success": True, "data": []}
++    return r
++
++
++class AssinaturaTests(SimpleTestCase):
++    def test_vetor_compartilhado_com_o_erp(self):
++        # mesmo vetor de cora-api/tests/rhIntegracao.test.js
++        h = E.sha256hex('{"a":1}')
++        self.assertEqual(h, "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862")
++        self.assertEqual(E.assinar(SEGREDO, 1793500000, "post", "/api/rh/integracao/vagas", h),
++                         "8db6a77accd9b7373257c271177a5c8d171b428fa0746d9a292119d4d0affe1b")
++        self.assertEqual(E.assinar(SEGREDO, 1793500000, "POST", "/api/rh/integracao/vagas", h, " Ana@Renostter.com ", "k-1"),
++                         "23f6cdf9c1f4dd46e01ebeae0f82b0121459e1bb235f008637e5ace2c0d9e3f4")
++
++    def test_verificar_assinatura(self):
++        sig = E.assinar(SEGREDO, 1000, "POST", "/x", E.sha256hex(""))
++        self.assertTrue(E.verificar_assinatura(SEGREDO, "1000", sig, "POST", "/x", E.sha256hex(""), agora=1100))
++        self.assertFalse(E.verificar_assinatura(SEGREDO, "1000", sig, "POST", "/x", E.sha256hex(""), agora=1400))
++        self.assertFalse(E.verificar_assinatura(SEGREDO, "1000", sig, "POST", "/y", E.sha256hex(""), agora=1100))
++        self.assertFalse(E.verificar_assinatura("", "1000", sig, "POST", "/x", E.sha256hex(""), agora=1100))
++
++
++@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "erp-tests"}})
++class ClienteTests(SimpleTestCase):
++    def setUp(self):
++        cache.clear()
++        self.c = E.ErpClient("http://erp:3000", SEGREDO)
++
++    @patch("careers.services.erp_client.requests.request")
++    def test_corpo_assinado_e_ator(self, req):
++        req.return_value = resposta(201, {"success": True, "data": {"id": "vag_1", "titulo": "T", "situacao": "rascunho"}})
++        v = self.c.criar_vaga({"titulo": "Técnico"}, ator=" Ana@Renostter.com ")
++        self.assertEqual(v.pk, "vag_1")
++        metodo, url = req.call_args.args
++        kw = req.call_args.kwargs
++        self.assertEqual((metodo, url), ("POST", "http://erp:3000/api/rh/integracao/vagas"))
++        h = kw["headers"]
++        self.assertEqual(h["X-RH-Ator"], "ana@renostter.com")
++        esperado = E.assinar(SEGREDO, int(h["X-RH-Timestamp"]), "POST", "/api/rh/integracao/vagas", hashlib.sha256(kw["data"]).hexdigest(), "ana@renostter.com")
++        self.assertEqual(h["X-RH-Signature"], esperado)
++        self.assertIn("Técnico".encode(), kw["data"])
++
++    @patch("careers.services.erp_client.requests.request")
++    def test_cache_e_ultima_lista_quando_erp_cai(self, req):
++        req.return_value = resposta(200, {"success": True, "data": [{"id": "vag_a", "titulo": "A", "situacao": "aberta", "salario_tipo": "pretensao"}]})
++        self.assertEqual([v.pk for v in self.c.vagas_publicas()], ["vag_a"])
++        self.c.vagas_publicas()
++        self.assertEqual(req.call_count, 1, "segunda leitura vem do cache")
++        cache.delete(E.CACHE_PUBLICAS)
++        req.side_effect = requests.ConnectionError("fora")
++        lista = self.c.vagas_publicas()
++        self.assertEqual([v.pk for v in lista], ["vag_a"], "última lista conhecida")
++        self.assertEqual(lista[0].compensation_type, "pretensao_salarial")
++
++    @patch("careers.services.erp_client.requests.request")
++    def test_sem_cache_e_erp_fora_lista_vazia(self, req):
++        req.side_effect = requests.Timeout("lento")
++        self.assertEqual(self.c.vagas_publicas(), [])
++
++    @patch("careers.services.erp_client.requests.request")
++    def test_4xx_vira_erp_erro_com_mensagem(self, req):
++        req.return_value = resposta(403, {"success": False, "code": "RH_ATOR_SEM_CONTA", "error": E.MSG_SEM_CONTA})
++        with self.assertRaises(E.ErpErro) as ctx:
++            self.c.acao_vaga("vag_1", "aprovar", ator="x@y.com")
++        self.assertEqual(ctx.exception.code, "RH_ATOR_SEM_CONTA")
++        self.assertEqual(ctx.exception.status, 403)
++        req.return_value = resposta(502, {})
++        with self.assertRaises(E.ErpIndisponivel):
++            self.c.listar_vagas("x@y.com")
++
++    @patch("careers.services.erp_client.requests.request")
++    def test_candidatura_multipart_assinada(self, req):
++        req.return_value = resposta(201, {"success": True, "data": {"id": "cdt_9"}})
++        cid = self.c.enviar_candidatura({"vaga_id": "vag_a", "nome": "João"}, b"%PDF-1.4", "cv.pdf", "chave-1")
++        self.assertEqual(cid, "cdt_9")
++        kw = req.call_args.kwargs
++        dados = kw["files"]["dados"][1].decode()
++        hash_corpo = E.sha256hex(dados + "\n" + E.sha256hex(b"%PDF-1.4"))
++        self.assertEqual(kw["headers"]["X-RH-Signature"], E.assinar(SEGREDO, int(kw["headers"]["X-RH-Timestamp"]), "POST", "/api/rh/integracao/candidaturas", hash_corpo, "", "chave-1"))
++        self.assertEqual(kw["headers"]["X-Idempotency-Key"], "chave-1")
++        self.assertEqual(kw["files"]["curriculo"][0], "cv.pdf")
++
++    def test_sem_configuracao_e_indisponivel(self):
++        with self.assertRaises(E.ErpIndisponivel):
++            E.ErpClient("", "").listar_vagas("x@y.com")
++
++
++class ConversaoTests(SimpleTestCase):
++    def test_job_para_erp(self):
++        d = E.job_para_erp({"title": "T", "description": "D", "location": "SP", "modality": "Hibrido", "contract_type": "CLT",
++                            "compensation_type": "valor_salarial", "compensation_value": "R$ 3.000", "area": "Op", "expires_at": date(2026, 12, 1)})
++        self.assertEqual(d["modalidade"], "hibrido")
++        self.assertEqual(d["salario_tipo"], "valor")
++        self.assertEqual(d["salario_valor"], "R$ 3.000")
++        self.assertEqual(d["expira_em"], "2026-12-01")
++        self.assertEqual(E.job_para_erp({"compensation_type": "pretensao_salarial", "compensation_value": "x"})["salario_valor"], "")
++
++    def test_erp_para_job(self):
++        v = E.erp_para_job({"id": "vag_1", "titulo": "T", "modalidade": "remoto", "salario_tipo": "valor", "salario_valor": "R$ 1",
++                            "situacao": "aberta", "expira_em": "2026-12-01T00:00:00.000Z", "contagens": {"recebido": 2, "triagem": 1}})
++        self.assertEqual(v.modality, "Remoto")
++        self.assertEqual(v.compensation_label, "R$ 1")
++        self.assertEqual(v.expires_at, date(2026, 12, 1))
++        self.assertEqual(v.total_applications, 3)
++        self.assertEqual(v.get_status_display(), "Publicada")
+diff --git a/django-trabalhe-conosco/careers/tests_migracao.py b/django-trabalhe-conosco/careers/tests_migracao.py
+new file mode 100644
+index 0000000..a7f546c
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/tests_migracao.py
+@@ -0,0 +1,109 @@
++"""RH Fase 2 — aviso do ERP (vagas mudaram) e comando exportar_para_erp."""
++import time
++from io import StringIO
++from unittest.mock import patch
++
++from django.core.cache import cache
++from django.core.management import call_command
++from django.test import TestCase, override_settings
++from django.urls import reverse
++from django.utils import timezone
++
++from careers.models import Application, Job
++from careers.services import erp_client as E
++
++SEGREDO = "f" * 64
++
++
++@override_settings(RH_INTEGRATION_SECRET=SEGREDO, SECURE_SSL_REDIRECT=False,
++                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "migr"}})
++class AvisoTests(TestCase):
++    def post(self, sig=None, ts=None):
++        url = reverse("careers:erp_vagas_mudaram")
++        ts = ts or int(time.time())
++        sig = sig or E.assinar(SEGREDO, ts, "POST", url, E.sha256hex(b""))
++        return self.client.post(url, b"", content_type="application/octet-stream", HTTP_X_RH_TIMESTAMP=str(ts), HTTP_X_RH_SIGNATURE=sig)
++
++    def test_caminho_igual_ao_do_erp(self):
++        self.assertEqual(reverse("careers:erp_vagas_mudaram"), "/integracao/erp/vagas-mudaram")
++
++    def test_assinado_limpa_cache(self):
++        cache.set(E.CACHE_PUBLICAS, [{"id": "x"}])
++        cache.set(E.CACHE_ULTIMA, [{"id": "x"}])
++        self.assertEqual(self.post().status_code, 204)
++        self.assertIsNone(cache.get(E.CACHE_PUBLICAS))
++        self.assertIsNotNone(cache.get(E.CACHE_ULTIMA), "a última lista continua para quando o ERP cair")
++
++    def test_sem_assinatura_ou_velha(self):
++        cache.set(E.CACHE_PUBLICAS, [{"id": "x"}])
++        self.assertEqual(self.post(sig="0" * 64).status_code, 401)
++        self.assertEqual(self.post(ts=int(time.time()) - 400).status_code, 401)
++        self.assertIsNotNone(cache.get(E.CACHE_PUBLICAS))
++
++
++class ExportarTests(TestCase):
++    def setUp(self):
++        base = dict(description="D", location="SP", contract_type="CLT", approval_status="aprovada")
++        self.aberta = Job.objects.create(title="Aberta", status="publicada", **base)
++        self.rascunho = Job.objects.create(title="Rascunho", status="rascunho", **base)
++        Job.objects.create(title="Arquivada", status="arquivada", **base)
++        self.app = Application.objects.create(job=self.aberta, name="Ana", email="ana@x.com", resume="curriculos/a.pdf", resume_original_name="a.pdf")
++
++    @patch("careers.services.erp_client.ErpClient.importar_vaga")
++    def test_simulacao_nao_grava(self, mock_imp):
++        out = StringIO()
++        call_command("exportar_para_erp", "--ator", "adm@renostter.com", stdout=out)
++        mock_imp.assert_not_called()
++        self.assertIn("SIMULAÇÃO", out.getvalue())
++        self.assertIn("'Aberta' (publicada) → criar + enviar, aprovar", out.getvalue())
++        self.assertNotIn("Arquivada", out.getvalue())
++
++    @patch("careers.tasks.entregar_ao_erp", return_value="entregue")
++    @patch("careers.services.erp_client.ErpClient.acao_vaga")
++    @patch("careers.services.erp_client.ErpClient.importar_vaga")
++    def test_apply_cria_com_origem_ref_e_entrega_sem_email(self, mock_imp, mock_acao, mock_entregar):
++        def importar(dados, ator):
++            return E.erp_para_job({"id": "vag_" + dados["origem_ref"].split(":")[1], "titulo": dados["titulo"], "situacao": "rascunho"}), False
++        mock_imp.side_effect = importar
++        mock_acao.side_effect = lambda vid, acao, ator, motivo=None: E.erp_para_job(
++            {"id": vid, "titulo": "t", "situacao": {"enviar": "em_aprovacao", "aprovar": "aberta"}[acao]})
++        call_command("exportar_para_erp", "--ator", "ADM@renostter.com", "--apply", stdout=StringIO())
++        refs = [c.args[0]["origem_ref"] for c in mock_imp.call_args_list]
++        self.assertEqual(refs, [f"site:{self.aberta.pk}", f"site:{self.rascunho.pk}"])
++        self.assertEqual([c.args[1] for c in mock_acao.call_args_list], ["enviar", "aprovar"])
++        self.assertEqual(mock_acao.call_args_list[0].args[2], "adm@renostter.com")
++        self.app.refresh_from_db()
++        self.assertEqual((self.app.erp_vaga_id, self.app.erp_status), (f"vag_{self.aberta.pk}", "pendente"))
++        mock_entregar.assert_called_once_with(self.app.pk, enviar_email=False)
++
++    @patch("careers.services.erp_client.ErpClient.acao_vaga")
++    @patch("careers.services.erp_client.ErpClient.importar_vaga")
++    def test_rodar_de_novo_nao_repete_acoes(self, mock_imp, mock_acao):
++        mock_imp.return_value = (E.erp_para_job({"id": "vag_1", "titulo": "t", "situacao": "aberta"}), True)
++        Job.objects.filter(pk=self.rascunho.pk).delete()
++        with patch("careers.tasks.entregar_ao_erp", return_value="entregue"):
++            call_command("exportar_para_erp", "--ator", "adm@renostter.com", "--apply", stdout=StringIO())
++        mock_acao.assert_not_called()
++
++
++@override_settings(RH_EMAIL="rh@teste.com")
++class EntregaMigracaoTests(TestCase):
++    @patch("careers.tasks.extract_resume_text", return_value="")
++    @patch("careers.services.erp_client.ErpClient.enviar_candidatura", return_value="cdt_1")
++    def test_enviar_email_false_vai_nos_dados(self, mock_env, _):
++        from careers import tasks
++        a = Application.objects.create(erp_vaga_id="vag_a", erp_status="pendente", erp_chave="22222222-2222-2222-2222-222222222222",
++                                       name="Ana", email="ana@x.com", resume="", created_at=timezone.now())
++        tasks.entregar_ao_erp(a.pk, enviar_email=False)
++        self.assertIs(mock_env.call_args.args[0]["enviar_email"], False)
++
++
++class ExportarRetomadaTests(TestCase):
++    @patch("careers.services.erp_client.ErpClient.acao_vaga")
++    @patch("careers.services.erp_client.ErpClient.importar_vaga")
++    def test_rodar_de_novo_continua_de_onde_parou(self, mock_imp, mock_acao):
++        Job.objects.create(title="Pausada", status="pausada", description="D", location="SP", contract_type="CLT")
++        mock_imp.return_value = (E.erp_para_job({"id": "vag_1", "titulo": "t", "situacao": "em_aprovacao"}), True)
++        mock_acao.side_effect = lambda vid, acao, ator, motivo=None: E.erp_para_job({"id": vid, "titulo": "t", "situacao": {"aprovar": "aberta", "pausar": "pausada"}[acao]})
++        call_command("exportar_para_erp", "--ator", "adm@renostter.com", "--apply", stdout=StringIO())
++        self.assertEqual([c.args[1] for c in mock_acao.call_args_list], ["aprovar", "pausar"])
+diff --git a/django-trabalhe-conosco/careers/tests_painel.py b/django-trabalhe-conosco/careers/tests_painel.py
+new file mode 100644
+index 0000000..4750641
+--- /dev/null
++++ b/django-trabalhe-conosco/careers/tests_painel.py
+@@ -0,0 +1,72 @@
++"""RH Fase 2 — Painel RH do site agindo no ERP."""
++from unittest.mock import patch
++
++from django.contrib.auth import get_user_model
++from django.test import TestCase
++from django.urls import reverse
++
++from careers.models import UserProfile
++from careers.services.erp_client import MSG_SEM_CONTA, ErpErro, ErpIndisponivel, erp_para_job
++
++VAGA = {"id": "vag_1", "titulo": "Tecnico", "descricao": "D", "tipo_contrato": "CLT", "situacao": "rascunho", "modalidade": "presencial",
++        "salario_tipo": "a_combinar", "permissoes": {"editar": True, "aprovar": False, "gerir": True}}
++FORM = {"title": "Tecnico", "description": "Instalacao", "requirements": "", "benefits": "", "location": "SP", "modality": "Hibrido",
++        "contract_type": "CLT", "compensation_type": "a_combinar", "compensation_value": "", "area": "Operacao", "expires_at": ""}
++
++
++class PainelTests(TestCase):
++    def setUp(self):
++        u = get_user_model().objects.create_user("ana", "Ana@Renostter.com", "x", is_staff=True)
++        UserProfile.objects.create(user=u, role=UserProfile.Role.RECRUTADOR_AREA, must_change_password=False)
++        self.client.force_login(u)
++
++    @patch("careers.services.erp_client.ErpClient.listar_vagas", return_value=[erp_para_job(VAGA)])
++    def test_lista_vem_do_erp_com_o_ator(self, mock_listar):
++        r = self.client.get(reverse("careers:admin_jobs"))
++        self.assertContains(r, "Tecnico")
++        self.assertContains(r, reverse("careers:admin_job_action", args=["vag_1", "enviar"]))
++        self.assertNotContains(r, reverse("careers:admin_job_action", args=["vag_1", "aprovar"]))
++        self.assertEqual(mock_listar.call_args.args[0], "ana@renostter.com")
++
++    @patch("careers.services.erp_client.ErpClient.criar_vaga", return_value=erp_para_job(VAGA))
++    def test_criar_chama_o_erp(self, mock_criar):
++        r = self.client.post(reverse("careers:admin_job_create"), FORM)
++        self.assertRedirects(r, reverse("careers:admin_jobs"), fetch_redirect_response=False)
++        dados, ator = mock_criar.call_args.args
++        self.assertEqual(ator, "ana@renostter.com")
++        self.assertEqual((dados["titulo"], dados["modalidade"], dados["salario_tipo"]), ("Tecnico", "hibrido", "a_combinar"))
++
++    @patch("careers.services.erp_client.ErpClient.criar_vaga", side_effect=ErpErro("RH_ATOR_SEM_CONTA", MSG_SEM_CONTA, 403))
++    def test_sem_conta_no_erp_mostra_a_mensagem(self, _):
++        r = self.client.post(reverse("careers:admin_job_create"), FORM)
++        self.assertEqual(r.status_code, 200)
++        self.assertContains(r, "Peça ao administrador para criar seu acesso no ERP")
++
++    @patch("careers.services.erp_client.ErpClient.acao_vaga", side_effect=ErpErro("RH_SEM_PERMISSAO", "Você não tem permissão para esta ação na vaga.", 403))
++    def test_acao_com_erro_do_erp_vira_mensagem(self, mock_acao):
++        r = self.client.post(reverse("careers:admin_job_action", args=["vag_1", "aprovar"]), follow=True)
++        self.assertContains(r, "Você não tem permissão")
++        self.assertEqual(mock_acao.call_args.args[:3], ("vag_1", "aprovar", "ana@renostter.com"))
++
++    @patch("careers.services.erp_client.ErpClient.acao_vaga", return_value=erp_para_job(VAGA))
++    def test_pedir_ajustes_envia_motivo(self, mock_acao):
++        self.client.post(reverse("careers:admin_job_action", args=["vag_1", "pedir_ajustes"]), {"motivo": "Detalhar requisitos", "next": "approvals"})
++        self.assertEqual(mock_acao.call_args.kwargs["motivo"], "Detalhar requisitos")
++
++    def test_acao_desconhecida_recusada(self):
++        r = self.client.post(reverse("careers:admin_job_action", args=["vag_1", "apagar"]))
++        self.assertEqual(r.status_code, 403)
++
++    @patch("careers.services.erp_client.ErpClient.listar_vagas", side_effect=ErpIndisponivel("fora"))
++    def test_erp_fora_do_ar(self, _):
++        r = self.client.get(reverse("careers:admin_jobs"))
++        self.assertContains(r, "ERP indisponivel")
++
++    @patch("careers.services.erp_client.ErpClient.editar_vaga", return_value=erp_para_job(VAGA))
++    @patch("careers.services.erp_client.ErpClient.obter_vaga", return_value=erp_para_job(VAGA))
++    def test_editar(self, _obter, mock_editar):
++        r = self.client.get(reverse("careers:admin_job_update", args=["vag_1"]))
++        self.assertContains(r, 'value="Tecnico"')
++        self.client.post(reverse("careers:admin_job_update", args=["vag_1"]), {**FORM, "title": "Tecnico II"})
++        self.assertEqual(mock_editar.call_args.args[0], "vag_1")
++        self.assertEqual(mock_editar.call_args.args[1]["titulo"], "Tecnico II")
+diff --git a/django-trabalhe-conosco/careers/urls.py b/django-trabalhe-conosco/careers/urls.py
+index 3d2a56a..0990af4 100644
+--- a/django-trabalhe-conosco/careers/urls.py
++++ b/django-trabalhe-conosco/careers/urls.py
+@@ -6,16 +6,14 @@ app_name = "careers"
+ 
+ urlpatterns = [
+     path("trabalhe-conosco/", views.JobListView.as_view(), name="job_list"),
++    # chamado só pelo ERP, pela rede Docker interna (assinado)
++    path("integracao/erp/vagas-mudaram", views.erp_vagas_mudaram, name="erp_vagas_mudaram"),
+     path("candidatar/", views.ApplicationCreateView.as_view(), name="apply"),
+     path("admin/vagas/", views.RecruiterJobListView.as_view(), name="admin_jobs"),
+     path("admin/vagas/nova/", views.RecruiterJobCreateView.as_view(), name="admin_job_create"),
+-    path("admin/vagas/<int:pk>/editar/", views.RecruiterJobUpdateView.as_view(), name="admin_job_update"),
+-    path("admin/vagas/<int:pk>/excluir/", views.RecruiterJobDeleteView.as_view(), name="admin_job_delete"),
+-    path("admin/vagas/<int:pk>/duplicar/", views.duplicate_job, name="admin_job_duplicate"),
+-    path("admin/vagas/<int:pk>/enviar-aprovacao/", views.submit_job_for_approval, name="admin_job_submit"),
+-    path("admin/vagas/<int:pk>/aprovar/", views.approve_job, name="admin_job_approve"),
+-    path("admin/vagas/<int:pk>/solicitar-ajustes/", views.request_job_adjustments, name="admin_job_adjustments"),
+-    path("admin/vagas/<int:pk>/rejeitar/", views.reject_job, name="admin_job_reject"),
++    path("admin/vagas/<str:pk>/editar/", views.RecruiterJobUpdateView.as_view(), name="admin_job_update"),
++    path("admin/vagas/<str:pk>/duplicar/", views.duplicate_job, name="admin_job_duplicate"),
++    path("admin/vagas/<str:pk>/acao/<slug:acao>/", views.job_action, name="admin_job_action"),
+     path("admin/candidaturas/", views.ApplicationListView.as_view(), name="applications"),
+     path("admin/candidaturas/<int:pk>/curriculo/", views.download_application_resume, name="application_resume"),
+     path("admin/aprovacoes/", views.ApprovalListView.as_view(), name="approvals"),
+diff --git a/django-trabalhe-conosco/careers/views.py b/django-trabalhe-conosco/careers/views.py
+index f97d225..ecd5fbc 100644
+--- a/django-trabalhe-conosco/careers/views.py
++++ b/django-trabalhe-conosco/careers/views.py
+@@ -1,5 +1,8 @@
+ import logging
+ import mimetypes
++from uuid import uuid4
++
++from django.conf import settings
+ 
+ from django.contrib import messages
+ from django.contrib.auth import get_user_model
+@@ -7,26 +10,38 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+ from django.contrib.auth.views import LoginView, PasswordResetView
+ from django.core.cache import cache
+ from django.db import connection
+-from django.db.models import Count, Q
++from django.db.models import Q
+ from django.http import FileResponse, HttpResponse, HttpResponseForbidden, JsonResponse
+ from django.shortcuts import get_object_or_404, redirect, render
+ from django.urls import reverse_lazy
+-from django.utils import timezone
+ from django.utils.decorators import method_decorator
+ from django.views.decorators.csrf import csrf_exempt
+ from django.views.decorators.http import require_POST
+-from django.views.generic import CreateView, DeleteView, ListView, UpdateView
++from django.views import View
++from django.views.generic import CreateView, ListView
+ from django_q.tasks import async_task
+ 
+-from .forms import ApplicationForm, JobAdminForm, JobFilterForm, MasterJobAdminForm, RecruiterAuthenticationForm, RecruiterPasswordResetForm, UserProfileForm
+-from .models import Application, Job, UserProfile
+-from .tasks import send_application_emails
++from .forms import ApplicationForm, ErpJobForm, JobFilterForm, RecruiterAuthenticationForm, RecruiterPasswordResetForm, UserProfileForm
++from .models import Application, UserProfile
+ from .services.storage import StorageNotConfigured, download_resume_from_supabase
+ from .services.storage import upload_resume_to_supabase
+ 
+ logger = logging.getLogger(__name__)
+ 
+ 
++@csrf_exempt
++@require_POST
++def erp_vagas_mudaram(request):
++    """O ERP avisa (assinado) que as vagas mudaram: limpa o cache da lista pública."""
++    from .services.erp_client import limpar_cache_vagas, sha256hex, verificar_assinatura
++    ok = verificar_assinatura(settings.RH_INTEGRATION_SECRET, request.headers.get("X-RH-Timestamp", ""),
++                              request.headers.get("X-RH-Signature", ""), "POST", request.get_full_path(), sha256hex(request.body))
++    if not ok:
++        return JsonResponse({"success": False, "code": "RH_ASSINATURA_INVALIDA"}, status=401)
++    limpar_cache_vagas()
++    return HttpResponse(status=204)
++
++
+ def health_check(request):
+     with connection.cursor() as cursor:
+         cursor.execute("SELECT 1")
+@@ -34,31 +49,44 @@ def health_check(request):
+     return JsonResponse({"status": "ok"})
+ 
+ 
++def _erp():
++    from .services.erp_client import ErpClient
++    return ErpClient()
++
++
++def _filtrar_vagas(vagas, data):
++    """Filtros da página pública aplicados sobre a lista que veio do ERP."""
++    q = (data.get("q") or "").strip().lower()
++    out = []
++    for v in vagas:
++        if q and q not in v.title.lower() and q not in v.description.lower():
++            continue
++        if data.get("area") and v.area.lower() != data["area"].strip().lower():
++            continue
++        if data.get("modality") and v.modality != data["modality"]:
++            continue
++        if data.get("contract_type") and v.contract_type != data["contract_type"]:
++            continue
++        out.append(v)
++    return out
++
++
+ class JobListView(ListView):
+-    model = Job
++    """Vagas abertas e não vencidas do ERP (cache de 60 s; última lista conhecida se o ERP cair)."""
++
+     template_name = "careers/job_list.html"
+     context_object_name = "jobs"
+     paginate_by = 20
+ 
+     def get_queryset(self):
++        self.todas = [v for v in _erp().vagas_publicas() if v.is_open]
+         form = JobFilterForm(self.request.GET)
+-        qs = Job.objects.filter(status=Job.Status.PUBLICADA, approval_status=Job.ApprovalStatus.APROVADA).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
+-        if form.is_valid():
+-            data = form.cleaned_data
+-            if data["q"]:
+-                qs = qs.filter(Q(title__icontains=data["q"]) | Q(description__icontains=data["q"]))
+-            if data["area"]:
+-                qs = qs.filter(area__iexact=data["area"])
+-            if data["modality"]:
+-                qs = qs.filter(modality=data["modality"])
+-            if data["contract_type"]:
+-                qs = qs.filter(contract_type=data["contract_type"])
+-        return qs.only("id", "title", "description", "location", "modality", "contract_type", "compensation_type", "compensation_value", "area", "created_at")
++        return _filtrar_vagas(self.todas, form.cleaned_data) if form.is_valid() else self.todas
+ 
+     def get_context_data(self, **kwargs):
+         ctx = super().get_context_data(**kwargs)
+         ctx["filter_form"] = JobFilterForm(self.request.GET)
+-        ctx["areas"] = Job.objects.exclude(area="").values_list("area", flat=True).distinct().order_by("area")
++        ctx["areas"] = sorted({v.area for v in self.todas if v.area})
+         return ctx
+ 
+ 
+@@ -77,14 +105,20 @@ class ApplicationCreateView(CreateView):
+         if not job_id:
+             messages.error(request, "Escolha uma vaga antes de enviar sua candidatura.")
+             return redirect("careers:job_list")
+-        self.job = get_object_or_404(Job, pk=job_id, status=Job.Status.PUBLICADA, approval_status=Job.ApprovalStatus.APROVADA)
+-        if not self.job.is_open:
++        self.job = _erp().vaga_publica(job_id)
++        if not self.job or not self.job.is_open:
+             messages.error(request, "Esta vaga nao esta mais aberta.")
+             return redirect("careers:job_list")
+         return super().dispatch(request, *args, **kwargs)
+ 
+     def form_valid(self, form):
+-        form.instance.job = self.job
++        # Grava localmente e entrega ao ERP por tarefa (com retentativa). O e-mail de
++        # confirmação ao candidato sai do ERP; depois de entregue, a cópia local é apagada.
++        form.instance.job = None
++        form.instance.erp_vaga_id = self.job.pk
++        form.instance.erp_vaga_titulo = self.job.title[:150]
++        form.instance.erp_status = Application.ErpStatus.PENDENTE
++        form.instance.erp_chave = uuid4()
+         if form.instance.resume:
+             form.instance.resume_original_name = form.instance.resume.name
+         response = super().form_valid(form)
+@@ -92,21 +126,11 @@ class ApplicationCreateView(CreateView):
+             self.object.retention_until = self.object.lgpd_retention_deadline
+             Application.objects.filter(pk=self.object.pk).update(retention_until=self.object.retention_until)
+         try:
+-            stored_file = upload_resume_to_supabase(self.object)
+-            Application.objects.filter(pk=self.object.pk).update(resume_storage_key=stored_file.key)
+-            self.object.resume_storage_key = stored_file.key
+-        except StorageNotConfigured:
+-            pass
+-        except Exception:
+-            logger.exception("Falha ao enviar curriculo da candidatura %s para Supabase.", self.object.pk)
+-        try:
+-            send_application_emails(self.object)
+-        except Exception:
+-            logger.exception("Falha ao enviar e-mails da candidatura %s.", self.object.pk)
+-        try:
+-            async_task("careers.tasks.process_application", self.object.pk)
++            async_task("careers.tasks.entregar_ao_erp", self.object.pk)
+         except Exception:
+-            logger.exception("Falha ao agendar processamento da candidatura %s", self.object.pk)
++            logger.exception("Falha ao agendar a entrega da candidatura %s ao ERP", self.object.pk)
++        from .tasks import garantir_reenfileiramento
++        garantir_reenfileiramento()  # rede de segurança: reenvia o que ficar parado
+         messages.success(
+             self.request,
+             "Seu curriculo foi recebido com sucesso. Nossa equipe avaliara suas informacoes e, caso haja aderencia com a vaga, a Renostter entrara em contato para as proximas etapas.",
+@@ -117,6 +141,7 @@ class ApplicationCreateView(CreateView):
+     def get_context_data(self, **kwargs):
+         ctx = super().get_context_data(**kwargs)
+         ctx["job"] = self.job
++        ctx["erp_public_url"] = settings.ERP_PUBLIC_URL
+         return ctx
+ 
+ 
+@@ -155,10 +180,13 @@ class RecruiterPasswordResetView(PasswordResetView):
+         return super().dispatch(request, *args, **kwargs)
+ 
+ 
++def _pode_painel(user) -> bool:
++    return user.is_authenticated and (user.is_staff or _is_master(user) or user.groups.filter(name__in=["recrutador", "admin"]).exists())
++
++
+ class RecruiterRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+     def test_func(self):
+-        user = self.request.user
+-        return user.is_staff or _is_master(user) or user.groups.filter(name__in=["recrutador", "admin"]).exists()
++        return _pode_painel(self.request.user)
+ 
+ 
+ class MasterRequiredMixin(RecruiterRequiredMixin):
+@@ -166,51 +194,182 @@ class MasterRequiredMixin(RecruiterRequiredMixin):
+         return _is_master(self.request.user)
+ 
+ 
+-class RecruiterJobListView(RecruiterRequiredMixin, ListView):
+-    model = Job
++# ───────────── Painel RH: as vagas vivem no ERP; o site age como o usuário do ERP com o mesmo e-mail ─────────────
++def _ator(request) -> str:
++    return (request.user.email or "").strip().lower()
++
++
++def _erro_erp(request, e) -> None:
++    from .services.erp_client import ErpErro
++    if isinstance(e, ErpErro):
++        messages.error(request, e.mensagem)
++    else:
++        messages.error(request, "ERP indisponivel no momento. Tente de novo em instantes.")
++
++
++class RecruiterJobListView(RecruiterRequiredMixin, View):
+     template_name = "careers/admin/job_list.html"
+-    context_object_name = "jobs"
++    situacao = None
+ 
+-    def get_queryset(self):
+-        qs = Job.objects.select_related("created_by", "approved_by").annotate(total_applications=Count("applications")).order_by("-created_at")
+-        if _is_master(self.request.user):
+-            return qs
+-        profile = _profile(self.request.user)
+-        return qs.filter(Q(created_by=self.request.user) | Q(area_owner=profile.area))
++    def get(self, request):
++        from .services.erp_client import ErpErro, ErpIndisponivel
++        jobs = []
++        try:
++            jobs = _erp().listar_vagas(_ator(request), situacao=self.situacao)
++        except (ErpErro, ErpIndisponivel) as e:
++            _erro_erp(request, e)
++        return render(request, self.template_name, {"jobs": jobs, "is_master": _is_master(request.user), "erp_public_url": settings.ERP_PUBLIC_URL})
+ 
+-    def get_context_data(self, **kwargs):
+-        ctx = super().get_context_data(**kwargs)
+-        ctx["is_master"] = _is_master(self.request.user)
+-        return ctx
++
++class ApprovalListView(RecruiterJobListView):
++    template_name = "careers/admin/approval_list.html"
++    situacao = "em_aprovacao"
++
++
++class RecruiterJobCreateView(RecruiterRequiredMixin, View):
++    template_name = "careers/admin/job_form.html"
++
++    def get(self, request):
++        return render(request, self.template_name, {"form": ErpJobForm(), "object": None})
++
++    def post(self, request):
++        from .services.erp_client import ErpErro, ErpIndisponivel, job_para_erp
++        form = ErpJobForm(request.POST)
++        if form.is_valid():
++            try:
++                _erp().criar_vaga(job_para_erp(form.cleaned_data), _ator(request))
++                messages.success(request, "Vaga criada como rascunho no ERP. Envie para aprovacao quando estiver pronta.")
++                return redirect("careers:admin_jobs")
++            except (ErpErro, ErpIndisponivel) as e:
++                _erro_erp(request, e)
++        return render(request, self.template_name, {"form": form, "object": None})
++
++
++class RecruiterJobUpdateView(RecruiterRequiredMixin, View):
++    template_name = "careers/admin/job_form.html"
++
++    def _vaga(self, request, pk):
++        from .services.erp_client import ErpErro, ErpIndisponivel
++        try:
++            return _erp().obter_vaga(pk, _ator(request))
++        except (ErpErro, ErpIndisponivel) as e:
++            _erro_erp(request, e)
++            return None
++
++    def get(self, request, pk):
++        vaga = self._vaga(request, pk)
++        if not vaga:
++            return redirect("careers:admin_jobs")
++        return render(request, self.template_name, {"form": ErpJobForm(initial=vaga.as_form_initial()), "object": vaga})
++
++    def post(self, request, pk):
++        from .services.erp_client import ErpErro, ErpIndisponivel, job_para_erp
++        vaga = self._vaga(request, pk)
++        if not vaga:
++            return redirect("careers:admin_jobs")
++        form = ErpJobForm(request.POST)
++        if form.is_valid():
++            try:
++                _erp().editar_vaga(pk, job_para_erp(form.cleaned_data), _ator(request))
++                messages.success(request, "Vaga atualizada no ERP.")
++                return redirect("careers:admin_jobs")
++            except (ErpErro, ErpIndisponivel) as e:
++                _erro_erp(request, e)
++        return render(request, self.template_name, {"form": form, "object": vaga})
++
++
++ACOES_PAINEL = {
++    "enviar": "Vaga enviada para aprovacao.",
++    "aprovar": "Vaga aprovada e publicada no site.",
++    "pedir_ajustes": "Ajustes solicitados para a vaga.",
++    "rejeitar": "Vaga rejeitada.",
++    "pausar": "Vaga pausada (saiu do site).",
++    "reabrir": "Vaga reaberta no site.",
++    "encerrar": "Vaga encerrada.",
++    "marcar_preenchida": "Vaga marcada como preenchida.",
++}
++
++
++@require_POST
++def job_action(request, pk, acao):
++    """Uma ação de vaga no ERP (enviar, aprovar, pedir ajustes, rejeitar, pausar, reabrir, encerrar, preencher)."""
++    from .services.erp_client import ErpErro, ErpIndisponivel
++    if not _pode_painel(request.user):
++        return redirect("login")
++    if acao not in ACOES_PAINEL:
++        return HttpResponseForbidden("Acao invalida.")
++    motivo = (request.POST.get("motivo") or request.POST.get("rejection_reason") or "").strip() or None
++    try:
++        _erp().acao_vaga(pk, acao, _ator(request), motivo=motivo)
++        messages.success(request, ACOES_PAINEL[acao])
++    except (ErpErro, ErpIndisponivel) as e:
++        _erro_erp(request, e)
++    voltar = request.POST.get("next")
++    return redirect("careers:approvals" if voltar == "approvals" else "careers:admin_jobs")
++
++
++@require_POST
++def duplicate_job(request, pk):
++    from .services.erp_client import ErpErro, ErpIndisponivel
++    if not _pode_painel(request.user):
++        return redirect("login")
++    try:
++        _erp().duplicar_vaga(pk, _ator(request))
++        messages.success(request, "Vaga duplicada como rascunho no ERP.")
++    except (ErpErro, ErpIndisponivel) as e:
++        _erro_erp(request, e)
++    return redirect("careers:admin_jobs")
++
++
++def _vagas_visiveis(request) -> set[str]:
++    """Ids das vagas do ERP que o usuário do painel pode ver (vazio se o ERP não responder)."""
++    from .services.erp_client import ErpErro, ErpIndisponivel
++    try:
++        return {v.pk for v in _erp().listar_vagas(_ator(request))}
++    except (ErpErro, ErpIndisponivel):
++        return set()
+ 
+ 
+ class ApplicationListView(RecruiterRequiredMixin, ListView):
++    """Status de entrega das candidaturas do site ao ERP (o quadro de etapas fica no ERP)."""
++
+     model = Application
+     template_name = "careers/admin/application_list.html"
+     context_object_name = "applications"
+     paginate_by = 30
+ 
+     def get_queryset(self):
+-        qs = Application.objects.select_related("job").filter(deleted_at__isnull=True).order_by("-created_at")
+-        if _is_master(self.request.user):
+-            allowed_qs = qs
+-        else:
++        qs = Application.objects.select_related("job").order_by("-created_at")
++        if not _is_master(self.request.user):
+             profile = _profile(self.request.user)
+-            allowed_qs = qs.filter(Q(job__created_by=self.request.user) | Q(job__area_owner=profile.area))
++            qs = qs.filter(Q(erp_vaga_id__in=_vagas_visiveis(self.request))
++                           | Q(job__created_by=self.request.user) | Q(job__area_owner=profile.area, job__isnull=False))
+         job_id = self.request.GET.get("vaga")
+         if job_id:
+-            allowed_qs = allowed_qs.filter(job_id=job_id)
+-        return allowed_qs
++            filtro = Q(erp_vaga_id=job_id)
++            if str(job_id).isdigit():
++                filtro |= Q(job_id=int(job_id))
++            qs = qs.filter(filtro)
++        return qs
++
++    def get_context_data(self, **kwargs):
++        ctx = super().get_context_data(**kwargs)
++        ctx["erp_public_url"] = settings.ERP_PUBLIC_URL
++        return ctx
+ 
+ 
+ def download_application_resume(request, pk):
+     if not request.user.is_authenticated or not (request.user.is_staff or _is_master(request.user)):
+         return redirect("login")
+ 
+-    application = get_object_or_404(Application.objects.select_related("job"), pk=pk)
++    application = get_object_or_404(Application.objects.select_related("job"), pk=pk, deleted_at__isnull=True)
+     if not _is_master(request.user):
+-        profile = _profile(request.user)
+-        if application.job.created_by_id != request.user.id and application.job.area_owner != profile.area:
++        if application.job_id:
++            profile = _profile(request.user)
++            permitido = application.job.created_by_id == request.user.id or application.job.area_owner == profile.area
++        else:
++            permitido = application.erp_vaga_id in _vagas_visiveis(request)
++        if not permitido:
+             return HttpResponseForbidden("Sem permissao para acessar este curriculo.")
+ 
+     if application.resume_storage_key:
+@@ -255,153 +414,6 @@ def _serve_supabase_resume(application, storage_key: str):
+     return response
+ 
+ 
+-class RecruiterJobCreateView(RecruiterRequiredMixin, CreateView):
+-    model = Job
+-    form_class = JobAdminForm
+-    template_name = "careers/admin/job_form.html"
+-    success_url = reverse_lazy("careers:admin_jobs")
+-
+-    def get_form_class(self):
+-        return MasterJobAdminForm if _is_master(self.request.user) else JobAdminForm
+-
+-    def form_valid(self, form):
+-        form.instance.created_by = self.request.user
+-        if not form.instance.area_owner:
+-            form.instance.area_owner = form.cleaned_data.get("area") or _profile(self.request.user).area
+-        if _is_master(self.request.user):
+-            form.instance.approved_by = self.request.user if form.instance.approval_status == Job.ApprovalStatus.APROVADA else None
+-            if form.instance.approval_status == Job.ApprovalStatus.APROVADA and form.instance.status == Job.Status.PUBLICADA:
+-                form.instance.approved_at = timezone.now()
+-                form.instance.published_at = timezone.now()
+-        else:
+-            form.instance.status = Job.Status.RASCUNHO
+-            form.instance.approval_status = Job.ApprovalStatus.RASCUNHO
+-        messages.success(self.request, "Vaga criada como rascunho. Envie para aprovacao quando estiver pronta.")
+-        return super().form_valid(form)
+-
+-
+-class RecruiterJobUpdateView(RecruiterRequiredMixin, UpdateView):
+-    model = Job
+-    form_class = JobAdminForm
+-    template_name = "careers/admin/job_form.html"
+-    success_url = reverse_lazy("careers:admin_jobs")
+-
+-    def get_queryset(self):
+-        qs = super().get_queryset()
+-        if _is_master(self.request.user):
+-            return qs
+-        return qs.filter(created_by=self.request.user, status__in=[Job.Status.RASCUNHO, Job.Status.AJUSTES, Job.Status.REJEITADA])
+-
+-    def get_form_class(self):
+-        return MasterJobAdminForm if _is_master(self.request.user) else JobAdminForm
+-
+-    def form_valid(self, form):
+-        if not _is_master(self.request.user) and form.instance.status in [Job.Status.AJUSTES, Job.Status.REJEITADA]:
+-            form.instance.status = Job.Status.RASCUNHO
+-            form.instance.approval_status = Job.ApprovalStatus.RASCUNHO
+-            form.instance.rejection_reason = ""
+-        messages.success(self.request, "Vaga atualizada com sucesso.")
+-        return super().form_valid(form)
+-
+-
+-class RecruiterJobDeleteView(RecruiterRequiredMixin, DeleteView):
+-    model = Job
+-    template_name = "careers/admin/job_confirm_delete.html"
+-    success_url = reverse_lazy("careers:admin_jobs")
+-
+-    def form_valid(self, form):
+-        if self.object.applications.exists():
+-            self.object.status = Job.Status.PREENCHIDA
+-            self.object.save(update_fields=["status", "updated_at"])
+-            messages.info(self.request, "A vaga possui candidaturas e foi marcada como preenchida.")
+-            return redirect(self.success_url)
+-        return super().form_valid(form)
+-
+-
+-@require_POST
+-def duplicate_job(request, pk):
+-    if not request.user.is_authenticated or not (request.user.is_staff or request.user.groups.filter(name__in=["recrutador", "admin"]).exists()):
+-        return redirect("login")
+-    job = get_object_or_404(Job, pk=pk)
+-    job.pk = None
+-    job.title = f"{job.title} (copia)"
+-    job.created_by = request.user
+-    job.approved_by = None
+-    job.approved_at = None
+-    job.published_at = None
+-    job.status = Job.Status.RASCUNHO
+-    job.approval_status = Job.ApprovalStatus.RASCUNHO
+-    job.rejection_reason = ""
+-    job.save()
+-    messages.success(request, "Vaga duplicada como rascunho.")
+-    return redirect("careers:admin_jobs")
+-
+-
+-@require_POST
+-def submit_job_for_approval(request, pk):
+-    job = get_object_or_404(Job, pk=pk)
+-    if not (_is_master(request.user) or job.created_by_id == request.user.id):
+-        return HttpResponseForbidden("Sem permissao para enviar esta vaga.")
+-    job.status = Job.Status.EM_APROVACAO
+-    job.approval_status = Job.ApprovalStatus.PENDENTE
+-    job.rejection_reason = ""
+-    job.save(update_fields=["status", "approval_status", "rejection_reason", "updated_at"])
+-    messages.success(request, "Vaga enviada para aprovacao do master.")
+-    return redirect("careers:admin_jobs")
+-
+-
+-@require_POST
+-def approve_job(request, pk):
+-    if not _is_master(request.user):
+-        return HttpResponseForbidden("Somente o master pode aprovar vagas.")
+-    job = get_object_or_404(Job, pk=pk)
+-    now = timezone.now()
+-    job.status = Job.Status.PUBLICADA
+-    job.approval_status = Job.ApprovalStatus.APROVADA
+-    job.approved_by = request.user
+-    job.approved_at = now
+-    job.published_at = now
+-    job.rejection_reason = ""
+-    job.save(update_fields=["status", "approval_status", "approved_by", "approved_at", "published_at", "rejection_reason", "updated_at"])
+-    messages.success(request, "Vaga aprovada e publicada no site.")
+-    return redirect("careers:approvals")
+-
+-
+-@require_POST
+-def request_job_adjustments(request, pk):
+-    if not _is_master(request.user):
+-        return HttpResponseForbidden("Somente o master pode solicitar ajustes.")
+-    job = get_object_or_404(Job, pk=pk)
+-    job.status = Job.Status.AJUSTES
+-    job.approval_status = Job.ApprovalStatus.AJUSTES
+-    job.rejection_reason = request.POST.get("rejection_reason", "").strip() or "Ajustes solicitados pelo master."
+-    job.save(update_fields=["status", "approval_status", "rejection_reason", "updated_at"])
+-    messages.info(request, "Ajustes solicitados para a vaga.")
+-    return redirect("careers:approvals")
+-
+-
+-@require_POST
+-def reject_job(request, pk):
+-    if not _is_master(request.user):
+-        return HttpResponseForbidden("Somente o master pode rejeitar vagas.")
+-    job = get_object_or_404(Job, pk=pk)
+-    job.status = Job.Status.REJEITADA
+-    job.approval_status = Job.ApprovalStatus.REJEITADA
+-    job.rejection_reason = request.POST.get("rejection_reason", "").strip() or "Vaga rejeitada pelo master."
+-    job.save(update_fields=["status", "approval_status", "rejection_reason", "updated_at"])
+-    messages.warning(request, "Vaga rejeitada.")
+-    return redirect("careers:admin_jobs")
+-
+-
+-class ApprovalListView(MasterRequiredMixin, ListView):
+-    model = Job
+-    template_name = "careers/admin/approval_list.html"
+-    context_object_name = "jobs"
+-
+-    def get_queryset(self):
+-        return Job.objects.select_related("created_by").filter(approval_status=Job.ApprovalStatus.PENDENTE).order_by("updated_at")
+-
+-
+ class UserListView(MasterRequiredMixin, ListView):
+     model = get_user_model()
+     template_name = "careers/admin/user_list.html"
+diff --git a/django-trabalhe-conosco/renostter_careers/settings.py b/django-trabalhe-conosco/renostter_careers/settings.py
+index e4982b6..f529fe6 100644
+--- a/django-trabalhe-conosco/renostter_careers/settings.py
++++ b/django-trabalhe-conosco/renostter_careers/settings.py
+@@ -17,6 +17,10 @@ ALLOWED_HOSTS = config(
+     default="localhost,127.0.0.1,renostter.com,www.renostter.com,carreiras.renostter.com,renostter-careers.onrender.com",
+     cast=Csv(),
+ )
++# O ERP avisa o site pela rede Docker interna (http://renostter-web:8000/integracao/erp/...)
++for internal_host in ["renostter-web"]:
++    if internal_host not in ALLOWED_HOSTS:
++        ALLOWED_HOSTS.append(internal_host)
+ CSRF_TRUSTED_ORIGINS = list(
+     config(
+         "CSRF_TRUSTED_ORIGINS",
+@@ -136,6 +140,10 @@ EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
+ DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="Renostter RH <rh@renostter.com.br>")
+ RH_EMAIL = config("RH_EMAIL", default="rh@renostter.com.br")
+ RESEND_API_KEY = config("RESEND_API_KEY", default="")
++# RH Fase 2: vagas e candidaturas ficam no ERP (fonte única)
++ERP_INTERNAL_URL = config("ERP_INTERNAL_URL", default="http://erp-app:3000")
++RH_INTEGRATION_SECRET = config("RH_INTEGRATION_SECRET", default="")
++ERP_PUBLIC_URL = config("ERP_PUBLIC_URL", default="https://erp.renostter.com")
+ SUPABASE_URL = config("SUPABASE_URL", default="")
+ SUPABASE_SERVICE_ROLE_KEY = config("SUPABASE_SERVICE_ROLE_KEY", default="")
+ SUPABASE_STORAGE_BUCKET = config("SUPABASE_STORAGE_BUCKET", default="curriculos")
+@@ -156,6 +164,8 @@ SESSION_COOKIE_SECURE = config("SESSION_COOKIE_SECURE", default=not DEBUG, cast=
+ CSRF_COOKIE_SECURE = config("CSRF_COOKIE_SECURE", default=not DEBUG, cast=bool)
+ SECURE_SSL_REDIRECT = config("SECURE_SSL_REDIRECT", default=not DEBUG, cast=bool)
+ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
++# Avisos do ERP chegam em HTTP pela rede interna (assinados); não redirecionar para HTTPS.
++SECURE_REDIRECT_EXEMPT = [r"^integracao/erp/"]
+ SECURE_HSTS_SECONDS = config("SECURE_HSTS_SECONDS", default=0 if DEBUG else 31536000, cast=int)
+ SECURE_HSTS_INCLUDE_SUBDOMAINS = config("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=not DEBUG, cast=bool)
+ SECURE_HSTS_PRELOAD = config("SECURE_HSTS_PRELOAD", default=not DEBUG, cast=bool)
+diff --git a/django-trabalhe-conosco/templates/careers/admin/application_list.html b/django-trabalhe-conosco/templates/careers/admin/application_list.html
+index 4bb5c81..69e476a 100644
+--- a/django-trabalhe-conosco/templates/careers/admin/application_list.html
++++ b/django-trabalhe-conosco/templates/careers/admin/application_list.html
+@@ -12,14 +12,14 @@
+   </section>
+ 
+   <section class="careers-table-wrap">
+-    <p class="careers-consent">Os dados e curriculos das candidaturas sao mantidos por 30 dias corridos. Apos esse prazo, sao anonimizados e os arquivos sao removidos conforme politica LGPD.</p>
++    <p class="careers-consent">As candidaturas feitas no site sao entregues ao ERP, onde fica o quadro de etapas. Depois de entregue, o site apaga o curriculo e os dados pessoais. Candidaturas que nao chegaram ao ERP sao anonimizadas em 30 dias.</p>
+     <table class="careers-table">
+       <thead>
+         <tr>
+           <th>Candidato</th>
+           <th>Vaga</th>
+           <th>Contato</th>
+-          <th>Score QA</th>
++          <th>Entrega ao ERP</th>
+           <th>Data</th>
+           <th>Retencao</th>
+           <th>Acoes</th>
+@@ -32,12 +32,17 @@
+               <strong>{{ application.name }}</strong>
+               <span>{{ application.resume_original_name|default:application.resume.name|default:"Curriculo enviado" }}</span>
+             </td>
+-            <td>{{ application.job.title }}</td>
++            <td>{{ application.vaga_titulo }}</td>
+             <td>
+               {{ application.email }}
+               {% if application.phone %}<span>{{ application.phone }}</span>{% endif %}
+             </td>
+-            <td>{{ application.qa_score|floatformat:0 }}</td>
++            <td>
++              {% if application.erp_status %}
++                <span class="careers-status careers-status-{{ application.erp_status }}">{{ application.get_erp_status_display }}</span>
++                {% if application.erp_status == "falhou" or application.erp_status == "pendente" %}{% if application.erp_erro %}<small>{{ application.erp_erro|truncatewords:12 }}</small>{% endif %}{% endif %}
++              {% else %}-{% endif %}
++            </td>
+             <td>{{ application.created_at|date:"d/m/Y H:i" }}</td>
+             <td>
+               {% if application.retention_until %}
+@@ -47,7 +52,11 @@
+               {% endif %}
+             </td>
+             <td class="careers-row-actions">
+-              <a href="{% url 'careers:application_resume' application.pk %}">Baixar curriculo</a>
++              {% if application.erp_vaga_id and application.erp_status == "entregue" %}
++                <a href="{{ erp_public_url }}/crm/admin/rh-vaga.html?id={{ application.erp_vaga_id }}" target="_blank" rel="noopener">Ver no ERP</a>
++              {% elif not application.deleted_at %}
++                <a href="{% url 'careers:application_resume' application.pk %}">Baixar curriculo</a>
++              {% endif %}
+             </td>
+           </tr>
+         {% empty %}
+diff --git a/django-trabalhe-conosco/templates/careers/admin/approval_list.html b/django-trabalhe-conosco/templates/careers/admin/approval_list.html
+index 267bd3b..c27557b 100644
+--- a/django-trabalhe-conosco/templates/careers/admin/approval_list.html
++++ b/django-trabalhe-conosco/templates/careers/admin/approval_list.html
+@@ -5,8 +5,9 @@
+ {% block content %}
+   <section class="careers-admin-head">
+     <div>
+-      <p class="careers-kicker">Usuario master</p>
++      <p class="careers-kicker">Aprovacao de vagas</p>
+       <h1>Vagas aguardando aprovacao</h1>
++      <p class="careers-login-note">Quem aprova segue as regras do ERP: o perfil RH nao aprova a propria vaga.</p>
+     </div>
+     <a class="careers-button careers-button-ghost" href="{% url 'careers:admin_jobs' %}">Voltar as vagas</a>
+   </section>
+@@ -15,36 +16,40 @@
+     {% for job in jobs %}
+       <article class="careers-job-card careers-approval-card">
+         <div>
+-          <p class="careers-kicker">{{ job.area_owner|default:job.area|default:"Sem area" }}</p>
++          <p class="careers-kicker">{{ job.area|default:"Sem area" }}</p>
+           <h2>{{ job.title }}</h2>
+           <p>{{ job.description|truncatewords:34 }}</p>
+           <div class="careers-tags">
+-            <span>{{ job.location }}</span>
++            <span>{{ job.location|default:"-" }}</span>
+             <span>{{ job.contract_type }}</span>
+-            <span>Criada por {{ job.created_by|default:"-" }}</span>
++            <span>{{ job.compensation_label }}</span>
+           </div>
+         </div>
+-        <div class="careers-approval-actions">
+-          <form method="post" action="{% url 'careers:admin_job_approve' job.pk %}">
+-            {% csrf_token %}
+-            <button class="careers-button" type="submit">Aprovar e publicar</button>
+-          </form>
+-          <form method="post" action="{% url 'careers:admin_job_adjustments' job.pk %}">
+-            {% csrf_token %}
+-            <textarea class="careers-field" name="rejection_reason" rows="2" placeholder="Ajustes solicitados"></textarea>
+-            <button class="careers-button careers-button-ghost" type="submit">Solicitar ajustes</button>
+-          </form>
+-          <form method="post" action="{% url 'careers:admin_job_reject' job.pk %}">
+-            {% csrf_token %}
+-            <textarea class="careers-field" name="rejection_reason" rows="2" placeholder="Motivo da rejeicao"></textarea>
+-            <button class="careers-button careers-button-ghost" type="submit">Rejeitar</button>
+-          </form>
+-        </div>
++        {% if job.permissoes.aprovar %}
++          <div class="careers-approval-actions">
++            <form method="post" action="{% url 'careers:admin_job_action' job.pk 'aprovar' %}">
++              {% csrf_token %}<input type="hidden" name="next" value="approvals">
++              <button class="careers-button" type="submit">Aprovar e publicar</button>
++            </form>
++            <form method="post" action="{% url 'careers:admin_job_action' job.pk 'pedir_ajustes' %}">
++              {% csrf_token %}<input type="hidden" name="next" value="approvals">
++              <textarea class="careers-field" name="motivo" rows="2" placeholder="Ajustes solicitados" required></textarea>
++              <button class="careers-button careers-button-ghost" type="submit">Solicitar ajustes</button>
++            </form>
++            <form method="post" action="{% url 'careers:admin_job_action' job.pk 'rejeitar' %}">
++              {% csrf_token %}<input type="hidden" name="next" value="approvals">
++              <textarea class="careers-field" name="motivo" rows="2" placeholder="Motivo da rejeicao" required></textarea>
++              <button class="careers-button careers-button-ghost" type="submit">Rejeitar</button>
++            </form>
++          </div>
++        {% else %}
++          <p class="careers-consent">Aguardando outra pessoa aprovar.</p>
++        {% endif %}
+       </article>
+     {% empty %}
+       <div class="careers-empty">
+         <h2>Nenhuma vaga pendente.</h2>
+-        <p>Quando uma area enviar uma vaga para aprovacao, ela aparecera aqui.</p>
++        <p>Quando uma vaga for enviada para aprovacao (aqui ou no ERP), ela aparecera aqui.</p>
+       </div>
+     {% endfor %}
+   </section>
+diff --git a/django-trabalhe-conosco/templates/careers/admin/job_confirm_delete.html b/django-trabalhe-conosco/templates/careers/admin/job_confirm_delete.html
+deleted file mode 100644
+index 00a2b36..0000000
+--- a/django-trabalhe-conosco/templates/careers/admin/job_confirm_delete.html
++++ /dev/null
+@@ -1,18 +0,0 @@
+-{% extends "careers/base.html" %}
+-
+-{% block title %}Excluir vaga | Painel RH{% endblock %}
+-
+-{% block content %}
+-  <section class="careers-auth">
+-    <div class="careers-form-panel">
+-      <p class="careers-kicker">Confirmacao</p>
+-      <h1>Excluir vaga</h1>
+-      <p>Confirme a exclusao de <strong>{{ object.title }}</strong>. Se houver candidaturas vinculadas, a vaga sera marcada como preenchida.</p>
+-      <form method="post">
+-        {% csrf_token %}
+-        <button class="careers-button" type="submit">Confirmar</button>
+-        <a class="careers-button careers-button-ghost" href="{% url 'careers:admin_jobs' %}">Cancelar</a>
+-      </form>
+-    </div>
+-  </section>
+-{% endblock %}
+diff --git a/django-trabalhe-conosco/templates/careers/admin/job_list.html b/django-trabalhe-conosco/templates/careers/admin/job_list.html
+index 5df6d43..cd53901 100644
+--- a/django-trabalhe-conosco/templates/careers/admin/job_list.html
++++ b/django-trabalhe-conosco/templates/careers/admin/job_list.html
+@@ -7,10 +7,11 @@
+     <div>
+       <p class="careers-kicker">Painel do recrutador</p>
+       <h1>Vagas cadastradas</h1>
++      <p class="careers-login-note">As vagas ficam no ERP: o que voce muda aqui aparece no ERP e no site na hora, e vice-versa.</p>
+     </div>
+     <div class="careers-actions">
+       <a class="careers-button careers-button-ghost" href="{% url 'careers:applications' %}">Candidaturas</a>
+-      {% if is_master %}<a class="careers-button careers-button-ghost" href="{% url 'careers:approvals' %}">Aprovar vagas</a>{% endif %}
++      <a class="careers-button careers-button-ghost" href="{% url 'careers:approvals' %}">Aprovar vagas</a>
+       <a class="careers-button" href="{% url 'careers:admin_job_create' %}">Nova vaga</a>
+     </div>
+   </section>
+@@ -22,47 +23,55 @@
+           <th>Vaga</th>
+           <th>Area</th>
+           <th>Status</th>
+-          <th>Aprovacao</th>
+           <th>Candidaturas</th>
+-          <th>Atualizacao</th>
++          <th>Expira</th>
+           <th>Acoes</th>
+         </tr>
+       </thead>
+       <tbody>
+         {% for job in jobs %}
+           <tr>
+-            <td><strong>{{ job.title }}</strong><span>{{ job.location }} - {{ job.contract_type }} - {{ job.compensation_label }}</span></td>
+-            <td>{{ job.area_owner|default:job.area|default:"-" }}</td>
+-            <td><span class="careers-status careers-status-{{ job.status }}">{{ job.get_status_display }}</span></td>
++            <td><strong>{{ job.title }}</strong><span>{{ job.location|default:"-" }} - {{ job.contract_type }} - {{ job.compensation_label }}</span></td>
++            <td>{{ job.area|default:"-" }}</td>
+             <td>
+-              <span class="careers-status">{{ job.get_approval_status_display }}</span>
++              <span class="careers-status careers-status-{{ job.status }}">{{ job.get_status_display }}</span>
+               {% if job.rejection_reason %}<small>{{ job.rejection_reason|truncatewords:12 }}</small>{% endif %}
+             </td>
+-            <td><a href="{% url 'careers:applications' %}?vaga={{ job.pk }}">{{ job.total_applications }}</a></td>
+-            <td>{{ job.updated_at|date:"d/m/Y H:i" }}</td>
++            <td><a href="{{ erp_public_url }}/crm/admin/rh-vaga.html?id={{ job.pk }}" target="_blank" rel="noopener">{{ job.total_applications }} no ERP</a></td>
++            <td>{{ job.expires_at|date:"d/m/Y"|default:"-" }}</td>
+             <td class="careers-row-actions">
+-              <a href="{% url 'careers:admin_job_update' job.pk %}">Editar</a>
+-              {% if job.status == "rascunho" or job.status == "ajustes_solicitados" or job.status == "rejeitada" %}
+-                <form method="post" action="{% url 'careers:admin_job_submit' job.pk %}">
++              {% if job.permissoes.editar %}
++                <a href="{% url 'careers:admin_job_update' job.pk %}">Editar</a>
++                <form method="post" action="{% url 'careers:admin_job_action' job.pk 'enviar' %}">
+                   {% csrf_token %}
+                   <button type="submit">Enviar para aprovacao</button>
+                 </form>
+               {% endif %}
+-              {% if is_master and job.approval_status == "pendente" %}
+-                <form method="post" action="{% url 'careers:admin_job_approve' job.pk %}">
++              {% if job.permissoes.aprovar %}
++                <form method="post" action="{% url 'careers:admin_job_action' job.pk 'aprovar' %}">
+                   {% csrf_token %}
+                   <button type="submit">Aprovar</button>
+                 </form>
+               {% endif %}
+-              <form method="post" action="{% url 'careers:admin_job_duplicate' job.pk %}">
+-                {% csrf_token %}
+-                <button type="submit">Duplicar</button>
+-              </form>
+-              <a href="{% url 'careers:admin_job_delete' job.pk %}">Excluir</a>
++              {% if job.permissoes.gerir %}
++                {% if job.status == "aberta" %}
++                  <form method="post" action="{% url 'careers:admin_job_action' job.pk 'pausar' %}">{% csrf_token %}<button type="submit">Pausar</button></form>
++                {% elif job.status == "pausada" %}
++                  <form method="post" action="{% url 'careers:admin_job_action' job.pk 'reabrir' %}">{% csrf_token %}<button type="submit">Reabrir</button></form>
++                {% endif %}
++                {% if job.status == "aberta" or job.status == "pausada" %}
++                  <form method="post" action="{% url 'careers:admin_job_action' job.pk 'marcar_preenchida' %}">{% csrf_token %}<button type="submit">Preenchida</button></form>
++                  <form method="post" action="{% url 'careers:admin_job_action' job.pk 'encerrar' %}">{% csrf_token %}<button type="submit">Encerrar</button></form>
++                {% endif %}
++                <form method="post" action="{% url 'careers:admin_job_duplicate' job.pk %}">
++                  {% csrf_token %}
++                  <button type="submit">Duplicar</button>
++                </form>
++              {% endif %}
+             </td>
+           </tr>
+         {% empty %}
+-          <tr><td colspan="7">Nenhuma vaga cadastrada.</td></tr>
++          <tr><td colspan="6">Nenhuma vaga para mostrar.</td></tr>
+         {% endfor %}
+       </tbody>
+     </table>
+diff --git a/django-trabalhe-conosco/templates/careers/apply.html b/django-trabalhe-conosco/templates/careers/apply.html
+index 92b2410..2f8fa5d 100644
+--- a/django-trabalhe-conosco/templates/careers/apply.html
++++ b/django-trabalhe-conosco/templates/careers/apply.html
+@@ -30,14 +30,18 @@
+         {% csrf_token %}
+         <input type="hidden" name="vaga" value="{{ job.pk }}">
+         {{ form.non_field_errors }}
+-        {% for field in form %}
++        {% for field in form %}{% if field.name != "banco_talentos" %}
+           <label>
+             <span>{{ field.label }}{% if field.field.required %} *{% endif %}</span>
+             {{ field }}
+             {% for error in field.errors %}<strong class="careers-error">{{ error }}</strong>{% endfor %}
+           </label>
+-        {% endfor %}
+-        <p class="careers-consent">Ao enviar, voce autoriza a Renostter a usar seus dados somente para processos seletivos e contato profissional.</p>
++        {% endif %}{% endfor %}
++        <label class="careers-check">
++          {{ form.banco_talentos }}
++          <span>{{ form.banco_talentos.label }} (opcional)</span>
++        </label>
++        <p class="careers-consent">Ao enviar, voce autoriza a Renostter a usar seus dados somente para este processo seletivo. Eles ficam guardados enquanto o processo estiver em andamento e, se voce marcar a opcao acima, por ate 6 meses no banco de talentos para outras vagas. Voce pode pedir a exclusao a qualquer momento. <a href="{{ erp_public_url }}/crm/privacidade.html" target="_blank" rel="noopener">Politica de privacidade</a>.</p>
+         <button class="careers-button" type="submit">Enviar candidatura</button>
+       </form>
+     </aside>
