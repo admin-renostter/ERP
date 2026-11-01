@@ -497,6 +497,17 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 // Sprint 9 — Inicia cron de lembretes diários
 dailyRemindersCron.start();
 
+// RH Fase 4: alertas de vencimento de certificações (30/7/0 dias), todo dia às 07:00 (Brasília)
+if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
+    cron.schedule('0 7 * * *', async () => {
+        try {
+            const { dbAll, dbGet, dbRun } = require('./database');
+            const r = await require('./services/rh/alertasCertificacoes').rodarAlertas({ dbAll, dbGet, dbRun });
+            if (r.enviados) console.log(`[rh] alertas de certificação enviados: ${r.enviados}`);
+        } catch (e) { console.error('[rh] alertas de certificação falharam:', e.message); }
+    }, { timezone: 'America/Sao_Paulo' });
+}
+
 // ═══════════════════════════════════════════
 // ENDPOINTS NOVOS (/api/cobrancas/*)
 // ═══════════════════════════════════════════

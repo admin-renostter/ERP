@@ -5,6 +5,7 @@
   def('auth', function () { return typeof auth !== 'undefined' ? auth : undefined; }, function (v) { auth = v; });
   def('carregar', function () { return typeof carregar !== 'undefined' ? carregar : undefined; }, function (v) { carregar = v; });
   def('filtrar', function () { return typeof filtrar !== 'undefined' ? filtrar : undefined; }, function (v) { filtrar = v; });
+  def('carregarEquipe', function () { return typeof carregarEquipe !== 'undefined' ? carregarEquipe : undefined; }, function (v) { carregarEquipe = v; });
   def('abrirFicha', function () { return typeof abrirFicha !== 'undefined' ? abrirFicha : undefined; }, function (v) { abrirFicha = v; });
 })();
 /* ── fim do bloco de escopo ── */
@@ -65,9 +66,26 @@ function filtrar() {
     }).join('');
 }
 
+async function carregarEquipe() {
+    const tb = document.getElementById('equipe');
+    try {
+        const res = await fetch('/api/rh/desempenho/equipe?periodo=' + document.getElementById('periodoEquipe').value, { headers: auth.authHeader() });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || ('Erro ' + res.status));
+        const v = (x, suf = '') => (x === null || x === undefined ? '—' : x + suf);
+        tb.innerHTML = (d.data || []).length ? d.data.map((c) => `<tr style="cursor:pointer" data-on-click="abrirFicha('${c.colaborador_id}')">
+            <td><strong>${esc(c.nome)}</strong>${c.cargo ? ` <span class="td-muted">· ${esc(c.cargo)}</span>` : ''}</td>
+            <td class="num">${c.concluidos}</td><td class="num">${v(c.slaPct, '%')}</td><td class="num">${v(c.tempoMedioHoras, ' h')}</td>
+            <td class="num">${v(c.csat)}${c.csatN ? ` <span class="td-muted">(${c.csatN})</span>` : ''}</td><td class="num">${v(c.reaberturasPct, '%')}</td>
+            <td class="num">${c.certEmDia}/${c.certTotal}</td></tr>`).join('')
+            : '<tr><td colspan="7" class="td-muted">Nenhum colaborador ativo com acesso ao ERP.</td></tr>';
+    } catch (e) { tb.innerHTML = `<tr><td colspan="7" class="td-muted">${esc(e.message)}</td></tr>`; }
+}
+
 function abrirFicha(id) { window.location.href = 'rh-colaborador.html?id=' + encodeURIComponent(id); }
 
 /* Init */
 if (!['superadmin', 'admin'].includes(session.role)) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
 initSidebar();
 carregar();
+if (['superadmin', 'admin', 'rh'].includes(session.role)) { document.getElementById('cardEquipe').style.display = ''; carregarEquipe(); }

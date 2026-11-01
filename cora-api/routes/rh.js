@@ -13,6 +13,8 @@ const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = requ
 const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
 const Cand = require('../services/rh/candidaturas');
 const Colab = require('../services/rh/colaboradores');
+const Cert = require('../services/rh/certificacoes');
+const Desempenho = require('../services/rh/desempenho');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
@@ -364,6 +366,143 @@ router.delete('/arquivos/:id', soStaff, h(async (req, res) => {
     await dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [a.id]);
     await auditar(req, 'RH_ARQUIVO_REMOVIDO', 'rh_arquivos', a.id, { dono: a.dono_id, categoria: a.categoria });
     res.json({ success: true, data: { id: a.id } });
+}));
+
+// ─────────────────────────── certificações (Fase 4) ───────────────────────────
+const SQL_CERT = `SELECT id, colaborador_id, tipo, nome_outro, numero, emitida_em, valida_ate, arquivo_id, created_at, updated_at FROM rh_certificacoes`;
+const certPublica = (row) => Cert.certificacaoPublica(row, Cert.hojeBrasil());
+
+async function carregarCertificacao(req, id) {
+    const c = await dbGet(`${SQL_CERT} WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
+    if (!c) throw new RhError('RH_CERTIFICACAO_NAO_ENCONTRADA', 404, 'Certificação não encontrada.');
+    await carregarColaborador(req, c.colaborador_id); // 404 se não pode ver o colaborador
+    return c;
+}
+async function conferirArquivoCert(arquivoId, colaboradorId) {
+    if (!arquivoId) return;
+    const a = await dbGet(`SELECT id FROM rh_arquivos WHERE id = ? AND dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL`, [arquivoId, colaboradorId]);
+    if (!a) throw new RhError('RH_CERTIFICACAO_INVALIDA', 400, 'O arquivo precisa ser um documento deste colaborador.');
+}
+
+router.get('/colaboradores/:id/certificacoes', h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const rows = await dbAll(`${SQL_CERT} WHERE colaborador_id = ? ORDER BY valida_ate NULLS LAST, tipo`, [c.id]);
+    const staff = isRhStaff(req.auditInfo);
+    // gestor vê tipo e validade, sem número nem arquivo (documentos são só do RH)
+    res.json({ success: true, data: rows.map(certPublica).map((x) => (staff ? x : { ...x, numero: undefined, arquivo_id: undefined })) });
+}));
+
+router.post('/colaboradores/:id/certificacoes', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const { campos } = Cert.validarCertificacao(req.body);
+    await conferirArquivoCert(campos.arquivo_id, c.id);
+    const id = newId('cer');
+    const cols = Object.keys(campos);
+    await dbRun(`INSERT INTO rh_certificacoes (id, tenant_id, colaborador_id, ${cols.join(', ')}) VALUES (?, ?, ?, ${cols.map(() => '?').join(', ')})`,
+        [id, tenantOf(req), c.id, ...cols.map((k) => campos[k])]);
+    await auditar(req, 'RH_CERTIFICACAO_CRIADA', 'rh_certificacoes', id, { colaborador: c.id, tipo: campos.tipo, valida_ate: campos.valida_ate || null });
+    res.status(201).json({ success: true, data: certPublica(await dbGet(`${SQL_CERT} WHERE id = ?`, [id])) });
+}));
+
+router.patch('/certificacoes/:id', soStaff, h(async (req, res) => {
+    const atual = await carregarCertificacao(req, req.params.id);
+    const { campos } = Cert.validarCertificacao({ tipo: atual.tipo, nome_outro: atual.nome_outro, ...(req.body || {}) }, { parcial: true });
+    delete campos.tipo; // tipo não muda depois de criado
+    if (campos.nome_outro === atual.nome_outro) delete campos.nome_outro;
+    await conferirArquivoCert(campos.arquivo_id, atual.colaborador_id);
+    const sets = Object.keys(campos).map((k) => `${k} = ?`);
+    const vals = Object.keys(campos).map((k) => campos[k]);
+    // nova validade: os alertas recomeçam
+    if (campos.valida_ate !== undefined && (campos.valida_ate || null) !== Cert.isoData(atual.valida_ate)) {
+        sets.push('alerta_30_em = NULL', 'alerta_7_em = NULL', 'alerta_0_em = NULL');
+    }
+    if (sets.length) {
+        await dbRun(`UPDATE rh_certificacoes SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [...vals, atual.id]);
+        await auditar(req, 'RH_CERTIFICACAO_EDITADA', 'rh_certificacoes', atual.id, { campos: Object.keys(campos) });
+    }
+    res.json({ success: true, data: certPublica(await dbGet(`${SQL_CERT} WHERE id = ?`, [atual.id])) });
+}));
+
+router.delete('/certificacoes/:id', soStaff, h(async (req, res) => {
+    const atual = await carregarCertificacao(req, req.params.id);
+    await dbRun(`DELETE FROM rh_certificacoes WHERE id = ?`, [atual.id]);
+    await auditar(req, 'RH_CERTIFICACAO_REMOVIDA', 'rh_certificacoes', atual.id, { colaborador: atual.colaborador_id, tipo: atual.tipo });
+    res.json({ success: true, data: { id: atual.id } });
+}));
+
+// Aviso no despacho (spec 4A): técnico com NR-10/NR-35 vencida. Sem bloqueio; a justificativa vai para a auditoria.
+const PODE_ATRIBUIR = new Set(['superadmin', 'admin', 'rh', 'tech', 'tecnico']);
+const podeAtribuir = (req, res, next) => (PODE_ATRIBUIR.has(req.auditInfo && req.auditInfo.role)
+    ? next() : res.status(403).json({ success: false, error: 'Sem permissão.', code: 'RH_SEM_PERMISSAO' }));
+
+async function nrVencidas(tenantId, usuarioId) {
+    const rows = await dbAll(`SELECT ce.tipo, ce.valida_ate FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
+        WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' AND ce.tipo IN ('NR10', 'NR35')`, [usuarioId, tenantId]);
+    const hoje = Cert.hojeBrasil();
+    return rows.filter((r) => Cert.situacaoCertificacao(r.valida_ate, hoje).situacao === 'vencida')
+        .map((r) => ({ tipo: r.tipo, valida_ate: Cert.isoData(r.valida_ate) }));
+}
+
+router.get('/tecnicos/:usuarioId/nr-vencidas', podeAtribuir, h(async (req, res) => {
+    res.json({ success: true, data: { vencidas: await nrVencidas(tenantOf(req), req.params.usuarioId) } });
+}));
+
+router.post('/atribuicoes-nr-vencida', podeAtribuir, h(async (req, res) => {
+    const b = req.body || {};
+    const justificativa = String(b.justificativa || '').trim().slice(0, 1000);
+    if (justificativa.length < 10) throw new RhError('RH_JUSTIFICATIVA_CURTA', 400, 'Explique em pelo menos 10 caracteres por que atribuir mesmo assim.');
+    const tecnico = String(b.tecnico_id || '').slice(0, 64);
+    const vencidas = await nrVencidas(tenantOf(req), tecnico);
+    if (!vencidas.length) throw new RhError('RH_SEM_NR_VENCIDA', 400, 'Este técnico não tem NR-10/NR-35 vencida.');
+    await auditar(req, 'RH_ATRIBUICAO_COM_NR_VENCIDA', 'chamado', String(b.chamado_id || '').slice(0, 64) || null,
+        { tecnico, tipos: vencidas.map((v) => v.tipo), justificativa });
+    res.status(201).json({ success: true, data: { registrado: true } });
+}));
+
+// ─────────────────────────── desempenho (Fase 4) ───────────────────────────
+function diasDoPeriodo(req) {
+    const p = String(req.query.periodo || 'mes');
+    if (!Desempenho.PERIODOS[p]) throw new RhError('RH_PERIODO_INVALIDO', 400, 'Período inválido (mes, trimestre ou 12m).');
+    return Desempenho.PERIODOS[p];
+}
+
+router.get('/colaboradores/:id/desempenho', h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const dias = diasDoPeriodo(req);
+    res.json({ success: true, data: await Desempenho.indicadores(db, { usuarioId: c.usuario_id, colaboradorId: c.id, dias }) });
+}));
+
+// Detalhe de um número: os chamados que o compõem (só os do técnico deste colaborador)
+router.get('/colaboradores/:id/desempenho/chamados', h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const ids = String(req.query.ids || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 500);
+    if (!c.usuario_id || !ids.length) return res.json({ success: true, data: [] });
+    const rows = await dbAll(`SELECT c.id, c.numero, c.titulo, c.status, c.prioridade, c.data_abertura, c.data_conclusao, cl.nome AS cliente
+        FROM chamados c LEFT JOIN clientes cl ON cl.id = c.cliente_id
+        WHERE c.tecnico_id = ? AND COALESCE(c.deleted, 0) = 0 AND COALESCE(c.tenant_id, 'tnt_default') = ?
+          AND c.id IN (${ids.map(() => '?').join(',')}) ORDER BY c.data_abertura DESC`, [c.usuario_id, tenantOf(req), ...ids]);
+    res.json({ success: true, data: rows });
+}));
+
+router.get('/desempenho/equipe', soStaff, h(async (req, res) => {
+    const dias = diasDoPeriodo(req);
+    const cols = await dbAll(`SELECT id, nome, cargo, usuario_id FROM rh_colaboradores
+        WHERE tenant_id = ? AND usuario_id IS NOT NULL AND situacao IN ('ativo', 'afastado', 'ferias') ORDER BY nome`, [tenantOf(req)]);
+    const data = [];
+    for (const c of cols) {
+        const i = await Desempenho.indicadores(db, { usuarioId: c.usuario_id, colaboradorId: c.id, dias });
+        data.push({ colaborador_id: c.id, nome: c.nome, cargo: c.cargo, concluidos: i.concluidos.n, tempoMedioHoras: i.tempoMedioHoras,
+            slaPct: i.sla.pct, csat: i.csat.media, csatN: i.csat.n, reaberturasPct: i.reaberturas.pct, certEmDia: i.certificacoes.emDia, certTotal: i.certificacoes.total });
+    }
+    res.json({ success: true, data });
+}));
+
+// O técnico vê as próprias certificações (somente leitura).
+router.get('/minhas-certificacoes', h(async (req, res) => {
+    const rows = await dbAll(`SELECT ce.id, ce.colaborador_id, ce.tipo, ce.nome_outro, ce.numero, ce.emitida_em, ce.valida_ate, ce.created_at, ce.updated_at
+        FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
+        WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' ORDER BY ce.valida_ate NULLS LAST`, [req.auditInfo.userId, tenantOf(req)]);
+    res.json({ success: true, data: rows.map(certPublica) });
 }));
 
 // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────

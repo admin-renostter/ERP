@@ -574,10 +574,39 @@
             toast('Categoria e SLA atualizados!', '', 'success'); viewTicket(currentDetailId); renderTable();
         }
 
-        function reassign() {
+        // RH Fase 4: técnico com NR-10/NR-35 vencida → aviso e justificativa (registrada na auditoria). Sem bloqueio rígido.
+        let atribuindo = false; // evita clique duplo enquanto a consulta de NR está em andamento
+        async function confirmarNrAntesDeAtribuir(uid) {
+            if (!uid) return { ok: true, justificativa: null };
+            try {
+                const res = await fetch('/api/rh/tecnicos/' + encodeURIComponent(uid) + '/nr-vencidas', { headers: auth.authHeader() });
+                if (!res.ok) return { ok: true, justificativa: null };
+                const vencidas = ((await res.json()).data || {}).vencidas || [];
+                if (!vencidas.length) return { ok: true, justificativa: null };
+                const lista = vencidas.map((v) => `${v.tipo === 'NR10' ? 'NR-10' : 'NR-35'} (venceu em ${String(v.valida_ate).split('-').reverse().join('/')})`).join(', ');
+                const just = window.prompt(`⚠ Este técnico está com ${lista}.\n\nPara atribuir mesmo assim, explique o motivo (fica registrado):`);
+                if (just === null) return { ok: false };
+                if (just.trim().length < 10) { toast('Justificativa obrigatória', 'Explique em pelo menos 10 caracteres.', 'warning'); return { ok: false }; }
+                return { ok: true, justificativa: just.trim() };
+            } catch (e) { return { ok: true, justificativa: null }; }
+        }
+        function registrarAtribuicaoNr(chamadoId, uid, justificativa) {
+            if (!justificativa) return;
+            fetch('/api/rh/atribuicoes-nr-vencida', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
+                body: JSON.stringify({ chamado_id: chamadoId, tecnico_id: uid, justificativa }) }).catch(() => {});
+        }
+
+        async function reassign() {
+            if (atribuindo) return;
+            const ticketId = currentDetailId;
             const val = document.getElementById('assignSelect').value;
             const [uid, uname] = val.split('|');
-            db.update('tickets', currentDetailId, { assignedTo: uid || null, assignedName: uname || null });
+            atribuindo = true;
+            let nr;
+            try { nr = await confirmarNrAntesDeAtribuir(uid); } finally { atribuindo = false; }
+            if (!nr.ok) { viewTicket(ticketId); return; }
+            db.update('tickets', ticketId, { assignedTo: uid || null, assignedName: uname || null });
+            registrarAtribuicaoNr(ticketId, uid, nr.justificativa);
             toast('Técnico atualizado', '', 'success'); renderTable();
         }
 
@@ -749,7 +778,7 @@
             openModal('modalTransfer');
         }
 
-        function confirmTransfer() {
+        async function confirmTransfer() {
             const val = document.getElementById('transferToSelect').value;
             const reason = document.getElementById('transferReason').value.trim();
             if (!val) return toast('Selecione o destinatário', '', 'warning');
@@ -757,6 +786,12 @@
 
             const [toId, toName] = val.split('|');
             const t = db.find('tickets', currentDetailId); if (!t) return;
+            if (atribuindo) return;
+            atribuindo = true;
+            let nr;
+            try { nr = await confirmarNrAntesDeAtribuir(toId); } finally { atribuindo = false; }
+            if (!nr.ok) return;
+            registrarAtribuicaoNr(t.id, toId, nr.justificativa);
 
             // Save transfer record
             db.insert('transfers', {
@@ -864,10 +899,16 @@
             document.getElementById('ntContractId').innerHTML = '<option value="">Sem contrato</option>' + contracts.map(c => `<option value="${c.id}">${c.type}</option>`).join('');
         }
 
-        function createTicket() {
+        async function createTicket() {
             const clientId = document.getElementById('ntClientId').value;
             const title = document.getElementById('ntTitle').value.trim();
             if (!clientId || !title) { toast('Obrigatório', 'Selecione o cliente e informe o título.', 'error'); return; }
+            if (atribuindo) return;
+            const [preAssignId] = document.getElementById('ntAssignTo').value.split('|');
+            atribuindo = true;
+            let nr;
+            try { nr = await confirmarNrAntesDeAtribuir(preAssignId); } finally { atribuindo = false; }
+            if (!nr.ok) return;
             const client = db.find('clients', clientId);
             const contractId = document.getElementById('ntContractId').value;
             const contract = contractId ? db.find('contracts', contractId) : null;
@@ -883,6 +924,7 @@
                 assignedTo: assignId || null, assignedName: assignName || null,
                 description: document.getElementById('ntDesc').value.trim()
             });
+            registrarAtribuicaoNr(ticket.id, assignId, nr.justificativa);
             logAudit('create_ticket', `Criou chamado ${ticket.num} para ${client?.fantasia || clientId}.`);
             toast('Chamado criado', ticket.num, 'success');
             closeModal('modalNewTicket'); loadKpis(); renderTable();

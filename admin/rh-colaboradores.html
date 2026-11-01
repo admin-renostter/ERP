@@ -14,6 +14,8 @@
         .colab-card:hover, .colab-card:focus-visible { border-color: var(--accent, #0ea5e9); outline: none; }
         .colab-card h3 { margin: 0; font-size: 1rem; }
         .colab-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
+        .equipe-tabela td, .equipe-tabela th { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .equipe-tabela td.num, .equipe-tabela th.num { text-align: right; }
     </style>
     <script src="../js/api-auth.js"></script>
     <script src="../js/csp-events.js"></script>
@@ -68,6 +70,23 @@
                 <div id="lista" class="colab-grid">
                     <div class="td-muted" style="padding:32px">Carregando colaboradores…</div>
                 </div>
+
+                <section class="card" id="cardEquipe" style="display:none;margin-top:24px;padding:18px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+                        <h3 style="margin:0;font-size:1rem">Desempenho da equipe</h3>
+                        <select class="filter-select" id="periodoEquipe" data-on-change="carregarEquipe()" aria-label="Período">
+                            <option value="mes">Últimos 30 dias</option>
+                            <option value="trimestre">Últimos 90 dias</option>
+                            <option value="12m">Últimos 12 meses</option>
+                        </select>
+                    </div>
+                    <div class="table-wrapper" style="overflow-x:auto">
+                        <table class="equipe-tabela">
+                            <thead><tr><th>Colaborador</th><th class="num">Concluídos</th><th class="num">SLA</th><th class="num">Tempo médio</th><th class="num">CSAT</th><th class="num">Reaberturas</th><th class="num">Certificações em dia</th></tr></thead>
+                            <tbody id="equipe"><tr><td colspan="7" class="td-muted">Carregando…</td></tr></tbody>
+                        </table>
+                    </div>
+                </section>
             </div>
         </div>
     </div>

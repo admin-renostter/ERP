@@ -195,6 +195,25 @@ const STATEMENTS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_colab_situacao ON rh_colaboradores(tenant_id, situacao)`,
     `CREATE INDEX IF NOT EXISTS idx_rh_colab_gestor ON rh_colaboradores(gestor_id)`,
+    // RH Fase 4 — certificações com vencimento e marcos de alerta
+    `CREATE TABLE IF NOT EXISTS rh_certificacoes (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        colaborador_id TEXT NOT NULL REFERENCES rh_colaboradores(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL,
+        nome_outro TEXT,
+        numero TEXT,
+        emitida_em DATE,
+        valida_ate DATE,
+        arquivo_id TEXT,
+        alerta_30_em TIMESTAMP,
+        alerta_7_em TIMESTAMP,
+        alerta_0_em TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_rh_cert_colab ON rh_certificacoes(colaborador_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_rh_cert_validade ON rh_certificacoes(tenant_id, valida_ate)`,
     // Multiempresa (item 10): tabela de vínculo usuário ↔ empresa. Sem ela o login
     // avisa "relation tenant_users does not exist" e o vínculo abaixo falha.
     `CREATE TABLE IF NOT EXISTS tenant_users (

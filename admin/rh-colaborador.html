@@ -20,6 +20,14 @@
         .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.84rem; }
         .lista-simples li { display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
         .lista-simples small { color: var(--text-muted); display: block; }
+        .coluna { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+        .kpi { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: none; color: inherit; font: inherit; text-align: left; }
+        button.kpi { cursor: pointer; }
+        button.kpi:hover, button.kpi:focus-visible { border-color: var(--accent, #0ea5e9); outline: none; }
+        .kpi span { display: block; font-size: 0.72rem; color: var(--text-muted); }
+        .kpi strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+        .kpi small { display: block; font-size: 0.7rem; color: var(--text-muted); }
         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
         @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
     </style>
@@ -64,6 +72,7 @@
 
             <div class="page-body">
                 <div class="ficha">
+                    <div class="coluna">
                     <section class="card">
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
                             <h4>Dados</h4>
@@ -71,7 +80,27 @@
                         </div>
                         <dl class="dados" id="dados"><dt>…</dt><dd>Carregando</dd></dl>
                     </section>
-                    <div style="display:flex;flex-direction:column;gap:16px">
+                    <section class="card" id="cardDesempenho">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                            <h4>Desempenho</h4>
+                            <select class="filter-select" id="periodo" data-on-change="carregarDesempenho()" aria-label="Período">
+                                <option value="mes">Últimos 30 dias</option>
+                                <option value="trimestre">Últimos 90 dias</option>
+                                <option value="12m">Últimos 12 meses</option>
+                            </select>
+                        </div>
+                        <div class="kpis" id="kpis"><span class="td-muted">Carregando…</span></div>
+                        <p class="td-muted" style="margin:0;font-size:.75rem">Calculado com os chamados, contratos (SLA de resolução; 72 h sem contrato) e avaliações registrados no ERP. Clique num número para ver os chamados.</p>
+                    </section>
+                    </div>
+                    <div class="coluna">
+                        <section class="card" id="cardCertificacoes">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                                <h4>Certificações</h4>
+                                <button class="btn btn-ghost btn-sm" id="btnNovaCert" style="display:none" data-on-click="abrirCertificacao()">+ Adicionar</button>
+                            </div>
+                            <ul class="lista-simples" id="certificacoes"></ul>
+                        </section>
                         <section class="card" id="cardDocumentos" style="display:none">
                             <h4>Documentos</h4>
                             <div class="form-row">
@@ -155,6 +184,49 @@
                 <button class="btn btn-ghost" data-on-click="closeModal('modalDesligar')">Cancelar</button>
                 <button class="btn btn-danger" data-on-click="confirmarDesligamento()">Desligar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Modal: certificação -->
+    <div class="modal-overlay" id="modalCert">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalCertTitulo">Certificação</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalCert')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="certId" />
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="certTipo">Tipo</label>
+                        <select class="form-input" id="certTipo" data-on-change="toggleOutro()">
+                            <option value="NR10">NR-10</option><option value="NR35">NR-35</option><option value="NR12">NR-12</option><option value="NR06">NR-06</option>
+                            <option value="ASO">ASO</option><option value="CNH">CNH</option><option value="PMOC_ART">PMOC/ART</option><option value="OUTRO">Outro</option>
+                        </select></div>
+                    <div class="form-group"><label class="form-label" for="certNumero">Número</label><input class="form-input" id="certNumero" maxlength="60" /></div>
+                </div>
+                <div class="form-group" id="grupoOutro" style="display:none"><label class="form-label" for="certNomeOutro">Nome da certificação</label><input class="form-input" id="certNomeOutro" maxlength="100" /></div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="certEmitida">Emitida em</label><input class="form-input" id="certEmitida" type="date" /></div>
+                    <div class="form-group"><label class="form-label" for="certValidade">Válida até</label><input class="form-input" id="certValidade" type="date" /></div>
+                </div>
+                <div class="form-group"><label class="form-label" for="certArquivo">Arquivo (documento já enviado)</label><select class="form-input" id="certArquivo"><option value="">— Nenhum —</option></select></div>
+                <p class="td-muted" style="margin:0;font-size:.75rem">Sem data de validade, a certificação não vence. Alertas por e-mail saem 30 e 7 dias antes e no dia do vencimento.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalCert')">Cancelar</button>
+                <button class="btn btn-primary" id="btnSalvarCert" data-on-click="salvarCertificacao()">Salvar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: chamados de um indicador -->
+    <div class="modal-overlay" id="modalChamados">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalChamadosTitulo">Chamados</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalChamados')">✕</button>
+            </div>
+            <div class="modal-body"><ul class="lista-simples" id="listaChamados"></ul></div>
         </div>
     </div>
 

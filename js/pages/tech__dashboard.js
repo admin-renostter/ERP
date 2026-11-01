@@ -72,3 +72,21 @@
             }).join('')
             : '<p style="color:var(--text-secondary);font-size:0.85rem;padding:20px;text-align:center">Nenhum chamado transferido para você ainda.</p>';
     
+
+
+// RH Fase 4: certificações do próprio técnico (somente leitura)
+(async function minhasCertificacoes() {
+    try {
+        const res = await fetch('/api/rh/minhas-certificacoes', { headers: auth.authHeader() });
+        if (!res.ok) return;
+        const lista = (await res.json()).data || [];
+        if (!lista.length) return;
+        const cor = { valida: 'var(--green)', vencendo: 'var(--orange)', vencida: 'var(--red)' };
+        const rot = { valida: 'Válida', vencendo: 'Vence em breve', vencida: 'Vencida' };
+        const data = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : 'sem vencimento');
+        document.getElementById('minhasCertificacoes').innerHTML = lista.map((c) => `<div class="activity-item" style="display:flex;justify-content:space-between;gap:8px;padding:8px 4px">
+            <span><strong>${esc(c.rotulo)}</strong> <span class="td-muted">· ${esc(data(c.valida_ate))}</span></span>
+            <span style="color:${cor[c.situacao] || 'inherit'};font-size:.8rem">${esc(rot[c.situacao] || c.situacao)}</span></div>`).join('');
+        document.getElementById('cardMinhasCert').style.display = '';
+    } catch (e) { /* sem RH para este usuário */ }
+})();

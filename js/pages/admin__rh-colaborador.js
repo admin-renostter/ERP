@@ -15,6 +15,13 @@
   def('enviarDocumento', function () { return typeof enviarDocumento !== 'undefined' ? enviarDocumento : undefined; }, function (v) { enviarDocumento = v; });
   def('baixarDocumento', function () { return typeof baixarDocumento !== 'undefined' ? baixarDocumento : undefined; }, function (v) { baixarDocumento = v; });
   def('removerDocumento', function () { return typeof removerDocumento !== 'undefined' ? removerDocumento : undefined; }, function (v) { removerDocumento = v; });
+  def('carregarDesempenho', function () { return typeof carregarDesempenho !== 'undefined' ? carregarDesempenho : undefined; }, function (v) { carregarDesempenho = v; });
+  def('abrirCertificacao', function () { return typeof abrirCertificacao !== 'undefined' ? abrirCertificacao : undefined; }, function (v) { abrirCertificacao = v; });
+  def('editarCertificacao', function () { return typeof editarCertificacao !== 'undefined' ? editarCertificacao : undefined; }, function (v) { editarCertificacao = v; });
+  def('salvarCertificacao', function () { return typeof salvarCertificacao !== 'undefined' ? salvarCertificacao : undefined; }, function (v) { salvarCertificacao = v; });
+  def('removerCertificacao', function () { return typeof removerCertificacao !== 'undefined' ? removerCertificacao : undefined; }, function (v) { removerCertificacao = v; });
+  def('toggleOutro', function () { return typeof toggleOutro !== 'undefined' ? toggleOutro : undefined; }, function (v) { toggleOutro = v; });
+  def('verChamados', function () { return typeof verChamados !== 'undefined' ? verChamados : undefined; }, function (v) { verChamados = v; });
 })();
 /* ── fim do bloco de escopo ── */
 
@@ -34,6 +41,9 @@ const CATEGORIA = { aso: 'ASO', documento_identidade: 'Documento de identidade',
 
 let col = null;
 let cpfVisivel = null;
+let certs = [];
+let indic = null;
+const SITUACAO_CERT = { valida: ['Válida', 'badge-green'], vencendo: ['Vence em breve', 'badge-yellow'], vencida: ['Vencida', 'badge-red'] };
 
 async function api(method, url, body, isForm) {
     const headers = Object.assign({}, auth.authHeader());
@@ -53,6 +63,8 @@ async function carregar() {
     try {
         col = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}`)).data;
         render();
+        carregarCertificacoes();
+        carregarDesempenho();
     } catch (e) {
         if (e.message === '401') return;
         document.getElementById('dados').innerHTML = `<dt>Erro</dt><dd>${esc(e.message)}</dd>`;
@@ -78,7 +90,7 @@ function render() {
         STAFF ? linha('CPF', cpf) : '',
         STAFF ? linha('Salário / valor', esc(col.salario || '—')) : '',
         linha('Acesso ao ERP', col.usuario_id
-            ? `${esc(PERFIL[col.perfil_erp] || col.perfil_erp)} · ${Number(col.usuario_ativo) === 1 ? 'ativo' : 'desativado'}`
+            ? `${esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? PERFIL[col.perfil_erp] : 'Acesso vinculado')} · ${Number(col.usuario_ativo) === 1 ? 'ativo' : 'desativado'}`
             : esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? `${PERFIL[col.perfil_erp]} (criado ao ativar)` : 'Sem acesso')),
     ].join('');
 
@@ -219,6 +231,100 @@ async function removerDocumento(id) {
     if (!window.confirm('Remover este documento da ficha? O arquivo continua guardado pelo prazo legal e a remoção fica registrada.')) return;
     try { await api('DELETE', `/arquivos/${encodeURIComponent(id)}`); toast('Documento removido', '', 'success'); await carregar(); }
     catch (e) { avisarErro('Não foi possível remover')(e); }
+}
+
+// ── Certificações ──
+async function carregarCertificacoes() {
+    try { certs = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/certificacoes`)).data || []; } catch (e) { certs = []; }
+    document.getElementById('btnNovaCert').style.display = STAFF && col.situacao !== 'desligado' ? '' : 'none';
+    document.getElementById('certificacoes').innerHTML = certs.length ? certs.map((c) => {
+        const [rot, cls] = SITUACAO_CERT[c.situacao] || [c.situacao, 'badge-gray'];
+        const prazo = c.valida_ate ? (c.situacao === 'vencida' ? `venceu em ${fmtData(c.valida_ate)}` : `até ${fmtData(c.valida_ate)}${c.situacao === 'vencendo' ? ` (faltam ${c.dias} dia${c.dias === 1 ? '' : 's'})` : ''}`) : 'sem vencimento';
+        return `<li><div><strong>${esc(c.rotulo)}</strong> <span class="badge ${cls}">${esc(rot)}</span><small>${esc(prazo)}${c.numero ? ' · nº ' + esc(c.numero) : ''}</small></div>
+            ${STAFF ? `<span class="acoes-linha">${c.arquivo_id ? `<button class="btn btn-ghost btn-sm" data-on-click="baixarDocumento('${c.arquivo_id}')">Arquivo</button>` : ''}
+            <button class="btn btn-ghost btn-sm" data-on-click="editarCertificacao('${c.id}')">Editar</button>
+            <button class="btn btn-ghost btn-sm" data-on-click="removerCertificacao('${c.id}')">Remover</button></span>` : ''}</li>`;
+    }).join('') : '<li class="td-muted">Nenhuma certificação cadastrada.</li>';
+}
+
+function toggleOutro() { document.getElementById('grupoOutro').style.display = document.getElementById('certTipo').value === 'OUTRO' ? '' : 'none'; }
+
+function preencherCert(c) {
+    const v = (id, x) => { document.getElementById(id).value = x == null ? '' : x; };
+    v('certId', c.id); v('certTipo', c.tipo || 'NR10'); v('certNumero', c.numero); v('certNomeOutro', c.nome_outro);
+    v('certEmitida', c.emitida_em); v('certValidade', c.valida_ate);
+    const docs = (col.arquivos || []).filter((a) => ['certificado', 'aso', 'outro'].includes(a.categoria));
+    document.getElementById('certArquivo').innerHTML = '<option value="">— Nenhum —</option>' +
+        docs.map((a) => `<option value="${esc(a.id)}">${esc(a.nome_original || a.categoria)}</option>`).join('');
+    v('certArquivo', c.arquivo_id);
+    document.getElementById('certTipo').disabled = !!c.id;
+    toggleOutro();
+}
+function abrirCertificacao() { document.getElementById('modalCertTitulo').textContent = 'Nova certificação'; preencherCert({}); openModal('modalCert'); }
+function editarCertificacao(id) {
+    const c = certs.find((x) => x.id === id); if (!c) return;
+    document.getElementById('modalCertTitulo').textContent = 'Editar ' + c.rotulo; preencherCert(c); openModal('modalCert');
+}
+
+async function salvarCertificacao() {
+    const g = (id) => document.getElementById(id).value.trim();
+    const id = g('certId');
+    const corpo = { numero: g('certNumero'), emitida_em: g('certEmitida'), valida_ate: g('certValidade'), arquivo_id: g('certArquivo') };
+    if (!id) { corpo.tipo = g('certTipo'); corpo.nome_outro = g('certNomeOutro'); }
+    const btn = document.getElementById('btnSalvarCert');
+    btn.disabled = true;
+    try {
+        await api(id ? 'PATCH' : 'POST', id ? `/certificacoes/${encodeURIComponent(id)}` : `/colaboradores/${encodeURIComponent(COL_ID)}/certificacoes`, corpo);
+        closeModal('modalCert'); toast('Certificação salva', '', 'success');
+        await carregarCertificacoes(); carregarDesempenho();
+    } catch (e) { avisarErro('Não foi possível salvar')(e); } finally { btn.disabled = false; }
+}
+
+async function removerCertificacao(id) {
+    if (!window.confirm('Remover esta certificação?')) return;
+    try { await api('DELETE', `/certificacoes/${encodeURIComponent(id)}`); toast('Certificação removida', '', 'success'); await carregarCertificacoes(); carregarDesempenho(); }
+    catch (e) { avisarErro('Não foi possível remover')(e); }
+}
+
+// ── Desempenho ──
+async function carregarDesempenho() {
+    const el = document.getElementById('kpis');
+    try {
+        indic = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/desempenho?periodo=${document.getElementById('periodo').value}`)).data;
+    } catch (e) { el.innerHTML = `<span class="td-muted">${esc(e.message)}</span>`; return; }
+    if (!col.usuario_id) {
+        el.innerHTML = '<span class="td-muted">Sem acesso ao ERP vinculado: os chamados aparecem depois da ativação com perfil Técnico.</span>';
+        return;
+    }
+    const v = (x, suf = '') => (x === null || x === undefined ? '—' : x + suf);
+    const tile = (rot, val, sub, chave) => chave
+        ? `<button type="button" class="kpi" data-on-click="verChamados('${chave}')"><span>${rot}</span><strong>${val}</strong>${sub ? `<small>${sub}</small>` : ''}</button>`
+        : `<div class="kpi"><span>${rot}</span><strong>${val}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    el.innerHTML = [
+        tile('Atendidos', indic.atendidos.n, 'abertos no período', 'atendidos'),
+        tile('Concluídos', indic.concluidos.n, '', 'concluidos'),
+        tile('SLA cumprido', v(indic.sla.pct, '%'), indic.sla.foraIds.length ? `${indic.sla.foraIds.length} fora do prazo` : '', indic.sla.foraIds.length ? 'foraSla' : null),
+        tile('Tempo médio', v(indic.tempoMedioHoras, ' h'), 'abertura → conclusão'),
+        tile('CSAT', v(indic.csat.media), `${indic.csat.n} avaliação(ões)`),
+        tile('Reaberturas', v(indic.reaberturas.pct, '%'), `${indic.reaberturas.n} chamado(s)`, indic.reaberturas.n ? 'reaberturas' : null),
+        tile('Certificações em dia', `${indic.certificacoes.emDia}/${indic.certificacoes.total}`, ''),
+    ].join('');
+}
+
+async function verChamados(chave) {
+    const mapa = { atendidos: ['Chamados atendidos', indic.atendidos.ids], concluidos: ['Chamados concluídos', indic.concluidos.ids],
+        foraSla: ['Concluídos fora do SLA', indic.sla.foraIds], reaberturas: ['Chamados reabertos', indic.reaberturas.ids] };
+    const [titulo, ids] = mapa[chave] || ['Chamados', []];
+    document.getElementById('modalChamadosTitulo').textContent = titulo;
+    const ul = document.getElementById('listaChamados');
+    ul.innerHTML = '<li class="td-muted">Carregando…</li>';
+    openModal('modalChamados');
+    try {
+        const rows = ids.length ? (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/desempenho/chamados?ids=${encodeURIComponent(ids.join(','))}`)).data : [];
+        ul.innerHTML = rows.length ? rows.map((c) => `<li><div><strong>${esc(c.numero || c.id)} — ${esc(c.titulo)}</strong><small>${esc(c.cliente || '')} · ${esc(c.status || '')}</small></div>
+            <small>${esc(dataHora(c.data_abertura))}${c.data_conclusao ? ' → ' + esc(dataHora(c.data_conclusao)) : ''}</small></li>`).join('')
+            : '<li class="td-muted">Nenhum chamado.</li>';
+    } catch (e) { ul.innerHTML = `<li class="td-muted">${esc(e.message)}</li>`; }
 }
 
 /* Init */
