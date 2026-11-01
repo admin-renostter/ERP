@@ -2,7 +2,7 @@
  * Vagas do RH: validação dos campos e máquina de estados (spec 3A).
  */
 const { RhError } = require('./errors');
-const { isRhStaff, ehGestor, podeAprovarVaga } = require('./permissoes');
+const { isRhStaff, isSuperAdmin, ehGestor, podeAprovarVaga } = require('./permissoes');
 
 const SITUACOES = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada', 'preenchida', 'encerrada', 'rejeitada'];
 const TIPOS_CONTRATO = ['CLT', 'PJ', 'Estagio', 'Freelancer'];
@@ -27,6 +27,9 @@ const ACOES_VAGA = {
     reabrir: { de: ['pausada'], para: 'aberta', quem: staff },
     encerrar: { de: ['aberta', 'pausada'], para: 'encerrada', quem: staff, campos: (agora) => ({ encerrada_em: agora }) },
     marcar_preenchida: { de: ['aberta', 'pausada'], para: 'preenchida', quem: staff, campos: (agora) => ({ encerrada_em: agora }) },
+    // acesso total do superadmin: volta a publicar uma vaga encerrada, preenchida ou rejeitada
+    reativar: { de: ['encerrada', 'preenchida', 'rejeitada'], para: 'aberta', quem: (a) => isSuperAdmin(a),
+        campos: (agora, a) => ({ encerrada_em: null, motivo_ajuste: null, aprovada_por: a.userId, aprovada_em: agora, publicada_em: agora }) },
 };
 
 /**

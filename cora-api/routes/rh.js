@@ -9,7 +9,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { dbAll, dbGet, dbRun } = require('../database');
 const { RhError } = require('../services/rh/errors');
-const { isRhStaff, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
+const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
 const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
 const Cand = require('../services/rh/candidaturas');
 const Storage = require('../services/rh/storage');
@@ -47,10 +47,15 @@ async function auditar(req, acao, entidade, entidadeId, detalhes) {
 
 function permissoesVaga(auditInfo, vaga) {
     const staff = isRhStaff(auditInfo);
+    const sup = isSuperAdmin(auditInfo);
     return {
-        editar: EDITAVEIS.includes(vaga.situacao) && (staff || ehGestor(auditInfo, vaga)),
+        // superadmin edita em qualquer situação (inclusive vaga aberta, já publicada no site)
+        editar: sup || (EDITAVEIS.includes(vaga.situacao) && (staff || ehGestor(auditInfo, vaga))),
+        enviar: EDITAVEIS.includes(vaga.situacao) && (staff || ehGestor(auditInfo, vaga)),
         aprovar: vaga.situacao === 'em_aprovacao' && podeAprovarVaga(auditInfo, vaga),
         gerir: staff,
+        reativar: sup && ['encerrada', 'preenchida', 'rejeitada'].includes(vaga.situacao),
+        excluir: sup,
     };
 }
 
@@ -157,6 +162,25 @@ router.post('/vagas/:id/duplicar', soStaff, h(async (req, res) => {
     await auditar(req, 'RH_VAGA_DUPLICADA', 'rh_vagas', id, { origem: v.id });
     avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
+}));
+
+// Exclusão definitiva (só superadmin): apaga a vaga, as candidaturas, o histórico e os currículos dela.
+router.delete('/vagas/:id', h(async (req, res) => {
+    if (!isSuperAdmin(req.auditInfo)) throw new RhError('RH_SEM_PERMISSAO', 403, 'Só o Super Admin pode excluir vagas.');
+    const v = await carregarVaga(req, req.params.id);
+    const cdts = await dbAll(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND tenant_id = ?`, [v.id, tenantOf(req)]);
+    const ids = cdts.map((c) => c.id);
+    let arquivos = [];
+    if (ids.length) {
+        const marcas = ids.map(() => '?').join(',');
+        arquivos = await dbAll(`SELECT id, caminho FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, ids);
+        await dbRun(`DELETE FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, ids);
+    }
+    await dbRun(`DELETE FROM rh_vagas WHERE id = ? AND tenant_id = ?`, [v.id, tenantOf(req)]); // candidaturas e eventos vão junto (CASCADE)
+    for (const a of arquivos) { try { require('fs').unlinkSync(a.caminho); } catch (_) { /* já não existe */ } }
+    await auditar(req, 'RH_VAGA_EXCLUIDA', 'rh_vagas', v.id, { titulo: v.titulo, situacao: v.situacao, candidaturas: ids.length, arquivos: arquivos.length });
+    avisarVagasMudaram(); // sem await: o site tira a vaga da lista
+    res.json({ success: true, data: { id: v.id, candidaturas: ids.length } });
 }));
 
 // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────

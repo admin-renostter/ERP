@@ -10,6 +10,7 @@
   def('abrirEdicao', function () { return typeof abrirEdicao !== 'undefined' ? abrirEdicao : undefined; }, function (v) { abrirEdicao = v; });
   def('salvarVaga', function () { return typeof salvarVaga !== 'undefined' ? salvarVaga : undefined; }, function (v) { salvarVaga = v; });
   def('acaoVaga', function () { return typeof acaoVaga !== 'undefined' ? acaoVaga : undefined; }, function (v) { acaoVaga = v; });
+  def('excluirVaga', function () { return typeof excluirVaga !== 'undefined' ? excluirVaga : undefined; }, function (v) { excluirVaga = v; });
   def('pedirMotivo', function () { return typeof pedirMotivo !== 'undefined' ? pedirMotivo : undefined; }, function (v) { pedirMotivo = v; });
   def('confirmarMotivo', function () { return typeof confirmarMotivo !== 'undefined' ? confirmarMotivo : undefined; }, function (v) { confirmarMotivo = v; });
   def('duplicarVaga', function () { return typeof duplicarVaga !== 'undefined' ? duplicarVaga : undefined; }, function (v) { duplicarVaga = v; });
@@ -68,10 +69,8 @@ function botoes(v) {
     const b = [];
     const p = v.permissoes || {};
     b.push(`<button class="btn btn-primary btn-sm" data-on-click="abrirQuadro('${v.id}')">Candidatos</button>`);
-    if (p.editar) {
-        b.push(`<button class="btn btn-ghost btn-sm" data-on-click="abrirEdicao('${v.id}')">Editar</button>`);
-        b.push(`<button class="btn btn-ghost btn-sm" data-on-click="acaoVaga('${v.id}','enviar')">Enviar para aprovação</button>`);
-    }
+    if (p.editar) b.push(`<button class="btn btn-ghost btn-sm" data-on-click="abrirEdicao('${v.id}')">Editar</button>`);
+    if (p.enviar) b.push(`<button class="btn btn-ghost btn-sm" data-on-click="acaoVaga('${v.id}','enviar')">Enviar para aprovação</button>`);
     if (p.aprovar) {
         b.push(`<button class="btn btn-success btn-sm" data-on-click="acaoVaga('${v.id}','aprovar')">Aprovar e publicar</button>`);
         b.push(`<button class="btn btn-ghost btn-sm" data-on-click="pedirMotivo('${v.id}','pedir_ajustes')">Pedir ajustes</button>`);
@@ -86,6 +85,8 @@ function botoes(v) {
         }
         b.push(`<button class="btn btn-ghost btn-sm" data-on-click="duplicarVaga('${v.id}')">Duplicar</button>`);
     }
+    if (p.reativar) b.push(`<button class="btn btn-success btn-sm" data-on-click="acaoVaga('${v.id}','reativar')">Reativar</button>`);
+    if (p.excluir) b.push(`<button class="btn btn-danger btn-sm" data-on-click="excluirVaga('${v.id}')">Excluir</button>`);
     return b.join('');
 }
 
@@ -157,6 +158,7 @@ function preencher(v) {
 async function abrirNovaVaga() {
     preencher({});
     document.getElementById('modalVagaTitulo').textContent = 'Nova vaga';
+    document.getElementById('btnSalvarVaga').textContent = 'Salvar rascunho';
     document.getElementById('vGestor').disabled = false;
     await carregarGestores('');
     openModal('modalVaga');
@@ -168,6 +170,7 @@ async function abrirEdicao(id) {
     if (!v) return;
     preencher(v);
     document.getElementById('modalVagaTitulo').textContent = 'Editar vaga';
+    document.getElementById('btnSalvarVaga').textContent = 'Salvar';
     await carregarGestores(v.gestor_id);
     document.getElementById('vGestor').disabled = !STAFF;
     openModal('modalVaga');
@@ -199,7 +202,23 @@ async function salvarVaga() {
 const MSG_ACAO = {
     enviar: 'Vaga enviada para aprovação', aprovar: 'Vaga aprovada e publicada', pedir_ajustes: 'Ajustes solicitados',
     rejeitar: 'Vaga rejeitada', pausar: 'Vaga pausada', reabrir: 'Vaga reaberta', encerrar: 'Vaga encerrada', marcar_preenchida: 'Vaga marcada como preenchida',
+    reativar: 'Vaga reativada e publicada',
 };
+
+async function excluirVaga(id) {
+    const v = vagas.find((x) => x.id === id);
+    if (!v) return;
+    const n = Object.values(v.contagens || {}).reduce((a, b) => a + Number(b), 0);
+    const aviso = `Excluir definitivamente a vaga "${v.titulo}"?` +
+        (n ? `\n\nIsso também apaga ${n} candidatura(s), o histórico e os currículos dela.` : '') +
+        '\n\nEsta ação não pode ser desfeita.';
+    if (!window.confirm(aviso)) return;
+    try {
+        await api('DELETE', `/vagas/${id}`);
+        toast('Vaga excluída', '', 'success');
+        await carregar();
+    } catch (e) { if (e.message !== '401') toast('Não foi possível excluir', e.message, 'error'); }
+}
 
 async function acaoVaga(id, acao, motivo) {
     if (['encerrar', 'marcar_preenchida'].includes(acao) && !window.confirm('Confirmar? A vaga deixa de receber candidaturas.')) return;
