@@ -1,0 +1,2189 @@
+diff --git a/admin/rh-colaborador.html b/admin/rh-colaborador.html
+new file mode 100644
+index 0000000..88c66d4
+--- /dev/null
++++ b/admin/rh-colaborador.html
+@@ -0,0 +1,167 @@
++<!DOCTYPE html>
++<html lang="pt-BR">
++
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Renostter CRM — Ficha do colaborador</title>
++    <link rel="preconnect" href="https://fonts.googleapis.com" />
++    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
++    <link rel="stylesheet" href="../css/global.css" />
++    <style>
++        .ficha { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
++        @media (max-width: 900px) { .ficha { grid-template-columns: 1fr; } }
++        .ficha .card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
++        .ficha h4 { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
++        .dados { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 0.86rem; margin: 0; }
++        .dados dt { color: var(--text-muted); }
++        .dados dd { margin: 0; overflow-wrap: anywhere; }
++        .acoes-linha { display: flex; flex-wrap: wrap; gap: 8px; }
++        .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.84rem; }
++        .lista-simples li { display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
++        .lista-simples small { color: var(--text-muted); display: block; }
++        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
++        @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
++    </style>
++    <script src="../js/api-auth.js"></script>
++    <script src="../js/csp-events.js"></script>
++</head>
++
++<body>
++    <div class="app-layout">
++        <aside class="sidebar" id="sidebar">
++            <div class="sidebar-logo">
++                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
++            </div>
++            <nav class="sidebar-nav">
++                <div class="nav-section-label" data-so-admin="1">Principal</div>
++                <a class="nav-item" href="dashboard.html" data-so-admin="1">
++                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
++                    <span>Dashboard</span>
++                </a>
++            </nav>
++            <div class="sidebar-footer">
++                <div class="user-card" data-on-click="auth.logout()">
++                    <div class="user-avatar" id="sidebarAvatar">A</div>
++                    <div class="user-info">
++                        <strong id="sidebarUserName">–</strong>
++                        <span id="sidebarUserRole">–</span>
++                    </div>
++                </div>
++            </div>
++        </aside>
++
++        <div class="main-content">
++            <header class="topbar">
++                <div class="topbar-left">
++                    <button class="hamburger" id="hamburger" aria-label="Abrir menu">☰</button>
++                    <a class="btn btn-ghost btn-sm" href="rh-colaboradores.html">← Colaboradores</a>
++                    <span class="page-title" id="titulo">Colaborador</span>
++                    <span class="badge" id="badgeSituacao"></span>
++                </div>
++                <div class="topbar-right acoes-linha" id="acoesTopo"></div>
++            </header>
++
++            <div class="page-body">
++                <div class="ficha">
++                    <section class="card">
++                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
++                            <h4>Dados</h4>
++                            <button class="btn btn-ghost btn-sm" id="btnEditar" style="display:none" data-on-click="abrirEdicao()">Editar</button>
++                        </div>
++                        <dl class="dados" id="dados"><dt>…</dt><dd>Carregando</dd></dl>
++                    </section>
++                    <div style="display:flex;flex-direction:column;gap:16px">
++                        <section class="card" id="cardDocumentos" style="display:none">
++                            <h4>Documentos</h4>
++                            <div class="form-row">
++                                <select class="form-input" id="docCategoria" aria-label="Categoria">
++                                    <option value="aso">ASO</option>
++                                    <option value="documento_identidade">Documento de identidade</option>
++                                    <option value="comprovante">Comprovante</option>
++                                    <option value="contrato">Contrato</option>
++                                    <option value="contrato_assinado">Contrato assinado</option>
++                                    <option value="certificado">Certificado</option>
++                                    <option value="outro">Outro</option>
++                                </select>
++                                <input class="form-input" type="file" id="docArquivo" accept=".pdf,.jpg,.jpeg,.png" aria-label="Arquivo" />
++                            </div>
++                            <button class="btn btn-primary btn-sm" id="btnEnviarDoc" data-on-click="enviarDocumento()">Enviar documento</button>
++                            <p class="td-muted" style="margin:0;font-size:.75rem">PDF, JPG ou PNG até 10 MB. Só RH, Admin e Super Admin abrem; cada abertura fica registrada.</p>
++                            <ul class="lista-simples" id="documentos"></ul>
++                        </section>
++                        <section class="card" id="cardAcessos" style="display:none">
++                            <h4>Últimos acessos aos documentos</h4>
++                            <ul class="lista-simples" id="acessos"></ul>
++                        </section>
++                    </div>
++                </div>
++            </div>
++        </div>
++    </div>
++
++    <!-- Modal: editar -->
++    <div class="modal-overlay" id="modalEditar">
++        <div class="modal">
++            <div class="modal-header">
++                <h3 class="modal-title">Editar colaborador</h3>
++                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalEditar')">✕</button>
++            </div>
++            <div class="modal-body">
++                <div class="form-group"><label class="form-label" for="eNome">Nome <span class="form-required">*</span></label><input class="form-input" id="eNome" maxlength="150" /></div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="eEmail">E-mail</label><input class="form-input" id="eEmail" type="email" maxlength="200" /></div>
++                    <div class="form-group"><label class="form-label" for="eTelefone">Telefone</label><input class="form-input" id="eTelefone" maxlength="20" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="eCargo">Cargo</label><input class="form-input" id="eCargo" maxlength="100" /></div>
++                    <div class="form-group"><label class="form-label" for="eArea">Área</label><input class="form-input" id="eArea" maxlength="100" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="eTipo">Tipo de contrato</label>
++                        <select class="form-input" id="eTipo"><option value="CLT">CLT</option><option value="PJ">PJ</option><option value="Estagio">Estágio</option><option value="Freelancer">Freelancer</option></select></div>
++                    <div class="form-group"><label class="form-label" for="eAdmissao">Admissão</label><input class="form-input" id="eAdmissao" type="date" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="eSalario">Salário / valor</label><input class="form-input" id="eSalario" maxlength="80" /></div>
++                    <div class="form-group"><label class="form-label" for="eCpf">CPF (deixe vazio para manter)</label><input class="form-input" id="eCpf" maxlength="14" inputmode="numeric" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="eGestor">Gestor</label><select class="form-input" id="eGestor"><option value="">— Sem gestor —</option></select></div>
++                    <div class="form-group"><label class="form-label" for="ePerfil">Acesso ao ERP</label>
++                        <select class="form-input" id="ePerfil"><option value="tecnico">Técnico</option><option value="financeiro">Financeiro</option><option value="rh">RH</option><option value="admin">Admin</option><option value="nenhum">Sem acesso</option></select></div>
++                </div>
++            </div>
++            <div class="modal-footer">
++                <button class="btn btn-ghost" data-on-click="closeModal('modalEditar')">Cancelar</button>
++                <button class="btn btn-primary" id="btnSalvar" data-on-click="salvarEdicao()">Salvar</button>
++            </div>
++        </div>
++    </div>
++
++    <!-- Modal: desligar -->
++    <div class="modal-overlay" id="modalDesligar">
++        <div class="modal modal-sm">
++            <div class="modal-header">
++                <h3 class="modal-title">Desligar colaborador</h3>
++                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalDesligar')">✕</button>
++            </div>
++            <div class="modal-body">
++                <div class="form-group"><label class="form-label" for="dData">Data do desligamento <span class="form-required">*</span></label><input class="form-input" id="dData" type="date" /></div>
++                <div class="form-group"><label class="form-label" for="dMotivo">Motivo <span class="form-required">*</span></label><textarea class="form-input form-textarea" id="dMotivo" rows="3"></textarea></div>
++                <p class="td-muted" style="margin:0;font-size:.8rem">Se a pessoa tem acesso ao ERP, ele é desativado e as sessões abertas são encerradas na hora.</p>
++            </div>
++            <div class="modal-footer">
++                <button class="btn btn-ghost" data-on-click="closeModal('modalDesligar')">Cancelar</button>
++                <button class="btn btn-danger" data-on-click="confirmarDesligamento()">Desligar</button>
++            </div>
++        </div>
++    </div>
++
++    <script src="../js/storage.js"></script>
++    <script src="../js/auth.js"></script>
++    <script src="../js/utils.js"></script>
++    <script src="../js/pages/admin__rh-colaborador.js"></script>
++</body>
++
++</html>
+diff --git a/admin/rh-colaboradores.html b/admin/rh-colaboradores.html
+new file mode 100644
+index 0000000..e8c5176
+--- /dev/null
++++ b/admin/rh-colaboradores.html
+@@ -0,0 +1,81 @@
++<!DOCTYPE html>
++<html lang="pt-BR">
++
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Renostter CRM — Colaboradores</title>
++    <link rel="preconnect" href="https://fonts.googleapis.com" />
++    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
++    <link rel="stylesheet" href="../css/global.css" />
++    <style>
++        .colab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
++        .colab-card { display: flex; flex-direction: column; gap: 8px; padding: 18px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
++        .colab-card:hover, .colab-card:focus-visible { border-color: var(--accent, #0ea5e9); outline: none; }
++        .colab-card h3 { margin: 0; font-size: 1rem; }
++        .colab-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
++    </style>
++    <script src="../js/api-auth.js"></script>
++    <script src="../js/csp-events.js"></script>
++</head>
++
++<body>
++    <div class="app-layout">
++        <aside class="sidebar" id="sidebar">
++            <div class="sidebar-logo">
++                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
++            </div>
++            <nav class="sidebar-nav">
++                <div class="nav-section-label" data-so-admin="1">Principal</div>
++                <a class="nav-item" href="dashboard.html" data-so-admin="1">
++                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
++                    <span>Dashboard</span>
++                </a>
++            </nav>
++            <div class="sidebar-footer">
++                <div class="user-card" data-on-click="auth.logout()">
++                    <div class="user-avatar" id="sidebarAvatar">A</div>
++                    <div class="user-info">
++                        <strong id="sidebarUserName">–</strong>
++                        <span id="sidebarUserRole">–</span>
++                    </div>
++                </div>
++            </div>
++        </aside>
++
++        <div class="main-content">
++            <header class="topbar">
++                <div class="topbar-left">
++                    <button class="hamburger" id="hamburger" aria-label="Abrir menu">☰</button>
++                    <span class="page-title">RH — Colaboradores</span>
++                </div>
++            </header>
++
++            <div class="page-body">
++                <div class="filters-bar" style="margin-bottom:16px">
++                    <div class="search-box">
++                        <input type="text" id="busca" placeholder="Buscar por nome, cargo ou área…" data-on-input="filtrar()" />
++                    </div>
++                    <select class="filter-select" id="filtroSituacao" data-on-change="carregar()">
++                        <option value="">Todas as situações</option>
++                        <option value="em_admissao">Em admissão</option>
++                        <option value="ativo">Ativo</option>
++                        <option value="afastado">Afastado</option>
++                        <option value="ferias">Férias</option>
++                        <option value="desligado">Desligado</option>
++                    </select>
++                </div>
++                <div id="lista" class="colab-grid">
++                    <div class="td-muted" style="padding:32px">Carregando colaboradores…</div>
++                </div>
++            </div>
++        </div>
++    </div>
++
++    <script src="../js/storage.js"></script>
++    <script src="../js/auth.js"></script>
++    <script src="../js/utils.js"></script>
++    <script src="../js/pages/admin__rh-colaboradores.js"></script>
++</body>
++
++</html>
+diff --git a/admin/rh-vaga.html b/admin/rh-vaga.html
+index bb858e2..9eda7cf 100644
+--- a/admin/rh-vaga.html
++++ b/admin/rh-vaga.html
+@@ -170,6 +170,41 @@
+         </div>
+     </div>
+ 
++    <!-- Modal: contratar (Fase 3) -->
++    <div class="modal-overlay" id="modalContratar">
++        <div class="modal">
++            <div class="modal-header">
++                <h3 class="modal-title">Contratar <span id="cNomeCandidato"></span></h3>
++                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalContratar')">✕</button>
++            </div>
++            <div class="modal-body">
++                <p class="td-muted" style="margin:0 0 12px;font-size:.82rem">Cria o colaborador "em admissão". O acesso ao ERP só é criado quando você concluir a admissão na ficha.</p>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="cCargo">Cargo <span class="form-required">*</span></label><input class="form-input" id="cCargo" maxlength="100" /></div>
++                    <div class="form-group"><label class="form-label" for="cArea">Área</label><input class="form-input" id="cArea" maxlength="100" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="cTipo">Tipo de contrato</label>
++                        <select class="form-input" id="cTipo"><option value="CLT">CLT</option><option value="PJ">PJ</option><option value="Estagio">Estágio</option><option value="Freelancer">Freelancer</option></select></div>
++                    <div class="form-group"><label class="form-label" for="cAdmissao">Data de admissão <span class="form-required">*</span></label><input class="form-input" id="cAdmissao" type="date" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="cSalario">Salário / valor</label><input class="form-input" id="cSalario" maxlength="80" placeholder="Ex.: R$ 3.500,00" /></div>
++                    <div class="form-group"><label class="form-label" for="cCpf">CPF</label><input class="form-input" id="cCpf" maxlength="14" inputmode="numeric" placeholder="000.000.000-00" /></div>
++                </div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="cGestor">Gestor</label><select class="form-input" id="cGestor"><option value="">— Sem gestor —</option></select></div>
++                    <div class="form-group"><label class="form-label" for="cPerfil">Acesso ao ERP</label>
++                        <select class="form-input" id="cPerfil"><option value="tecnico">Técnico</option><option value="financeiro">Financeiro</option><option value="rh">RH</option><option value="admin">Admin</option><option value="nenhum">Sem acesso</option></select></div>
++                </div>
++            </div>
++            <div class="modal-footer">
++                <button class="btn btn-ghost" data-on-click="closeModal('modalContratar')">Cancelar</button>
++                <button class="btn btn-success" id="btnContratar" data-on-click="confirmarContratacao()">Contratar</button>
++            </div>
++        </div>
++    </div>
++
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+diff --git a/cora-api/db/ensureSchema.js b/cora-api/db/ensureSchema.js
+index 25d819d..92ad2a7 100755
+--- a/cora-api/db/ensureSchema.js
++++ b/cora-api/db/ensureSchema.js
+@@ -168,6 +168,33 @@ const STATEMENTS = [
+         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+     )`,
+     `CREATE INDEX IF NOT EXISTS idx_rh_arquivos_dono ON rh_arquivos(dono_tipo, dono_id)`,
++    // RH Fase 3 — colaboradores (CPF e salário só cifrados: crypto.js)
++    `CREATE TABLE IF NOT EXISTS rh_colaboradores (
++        id TEXT PRIMARY KEY,
++        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
++        nome TEXT NOT NULL,
++        cpf_cifrado TEXT,
++        cpf_final TEXT,
++        email TEXT,
++        telefone TEXT,
++        cargo TEXT,
++        area TEXT,
++        tipo_contrato TEXT NOT NULL,
++        admissao DATE,
++        desligamento DATE,
++        motivo_desligamento TEXT,
++        gestor_id TEXT,
++        situacao TEXT NOT NULL DEFAULT 'em_admissao',
++        usuario_id TEXT UNIQUE,
++        perfil_erp TEXT DEFAULT 'nenhum',
++        candidatura_id TEXT UNIQUE,
++        salario_cifrado TEXT,
++        criado_por TEXT,
++        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
++    )`,
++    `CREATE INDEX IF NOT EXISTS idx_rh_colab_situacao ON rh_colaboradores(tenant_id, situacao)`,
++    `CREATE INDEX IF NOT EXISTS idx_rh_colab_gestor ON rh_colaboradores(gestor_id)`,
+     // Multiempresa (item 10): tabela de vínculo usuário ↔ empresa. Sem ela o login
+     // avisa "relation tenant_users does not exist" e o vínculo abaixo falha.
+     `CREATE TABLE IF NOT EXISTS tenant_users (
+diff --git a/cora-api/middleware/authJWT.js b/cora-api/middleware/authJWT.js
+index 03eeadc..21bf096 100755
+--- a/cora-api/middleware/authJWT.js
++++ b/cora-api/middleware/authJWT.js
+@@ -234,6 +234,7 @@ function populateAuditInfoFromToken(req, payload) {
+         clientId: payload.clientId || null,
+         tenantId: payload.tenantId || null,   // Sprint 13
+         jti: payload.jti || null,             // V09: para blacklist
++        iat: payload.iat || null,             // revogação por usuário vale para tokens emitidos antes dela
+         authSource: 'jwt',
+     };
+ }
+diff --git a/cora-api/routes/crm.js b/cora-api/routes/crm.js
+index cb429a0..8fd0fdc 100755
+--- a/cora-api/routes/crm.js
++++ b/cora-api/routes/crm.js
+@@ -127,6 +127,7 @@ router.get('/equipe', LER, async (req, res) => {
+ // troca-la no primeiro login (ver services/PasswordPolicy.js e /api/auth/set-password).
+ const PasswordPolicy = require('../services/PasswordPolicy');
+ const AccessInvite = require('../services/AccessInviteService');
++const UsuarioService = require('../services/UsuarioService');
+ const PAPEIS = new Set(['superadmin', 'admin', 'tech', 'financeiro', 'cliente', 'rh']);
+ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+ function papelDe(r) { return r === 'tecnico' ? 'tech' : r; }
+@@ -144,31 +145,10 @@ router.post('/equipe', ADMIN, async (req, res) => {
+         if (!PAPEIS.has(role)) return res.status(400).json({ success: false, error: 'Perfil inválido.' });
+         if (role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode criar outro Super Admin.' });
+ 
+-        const existe = await dbGet('SELECT id FROM usuarios WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1', [email, email]);
+-        if (existe) {
+-            const naLixeira = await infoExclusao(existe.id);
+-            return res.status(409).json({ success: false, error: naLixeira
+-                ? 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".'
+-                : 'Já existe um usuário com este e-mail.' });
+-        }
+-
+-        const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
+-        await dbRun(
+-            `INSERT INTO usuarios (id, nome, name, username, email, password, role, client_id, ativo, must_change_password, created_at, updated_at)
+-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+-            [id, name, name, email, email, hash, role, str(b.clientId, 64)]
+-        );
+-        try {
+-            await dbRun(
+-                `INSERT INTO tenant_users (id, tenant_id, usuario_id, role, ativo, convidado_por, convidado_em, aceito_em)
+-                 VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING`,
+-                ['tu_' + id, tenantOf(req), id, role === 'admin' || role === 'superadmin' ? 'owner' : 'user', req.auditInfo.userId || null]
+-            );
+-        } catch (e) { console.warn('[crm] vinculo tenant_users falhou:', e.message); }
+-
+-        const u = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password, password FROM usuarios WHERE id = ?', [id]);
+-        // E-mail "acesso liberado" com link de uso único para o usuário criar a senha
+-        const convite = await AccessInvite.enviarConvite(u, 'novo');
++        const { usuario: u, conviteEmail } = await UsuarioService.criarComConvite({
++            name, email, role, id, tenantId: tenantOf(req), criadoPor: req.auditInfo.userId || null, clientId: str(b.clientId, 64),
++        });
++        const convite = { mode: conviteEmail };
+         await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode });
+         res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
+     } catch (e) { fail(res, e); }
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index cbe4214..e2c8480 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -12,6 +12,7 @@ const { RhError } = require('../services/rh/errors');
+ const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
+ const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
+ const Cand = require('../services/rh/candidaturas');
++const Colab = require('../services/rh/colaboradores');
+ const Storage = require('../services/rh/storage');
+ const Emails = require('../services/rh/emails');
+ const { mascararEmail } = require('../services/Mailer');
+@@ -183,6 +184,188 @@ router.delete('/vagas/:id', h(async (req, res) => {
+     res.json({ success: true, data: { id: v.id, candidaturas: ids.length } });
+ }));
+ 
++// ─────────────────────────── colaboradores (Fase 3) ───────────────────────────
++const SQL_COLAB = `SELECT c.*, COALESCE(g.name, g.nome) AS gestor_nome, COALESCE(u.ativo, 1) AS usuario_ativo
++                   FROM rh_colaboradores c LEFT JOIN usuarios g ON g.id = c.gestor_id LEFT JOIN usuarios u ON u.id = c.usuario_id`;
++
++/** Colaborador do tenant que o usuário pode ver; senão 404 (não revela que existe). */
++async function carregarColaborador(req, id) {
++    const c = await dbGet(`${SQL_COLAB} WHERE c.id = ? AND c.tenant_id = ?`, [id, tenantOf(req)]);
++    if (!c || !Colab.podeVerColaborador(req.auditInfo, c)) throw new RhError('RH_COLABORADOR_NAO_ENCONTRADO', 404, 'Colaborador não encontrado.');
++    return c;
++}
++const fichaPublica = (req, c) => Colab.fichaPara(req.auditInfo, c);
++const ehAdmin = (req) => ['admin', 'superadmin'].includes(req.auditInfo && req.auditInfo.role);
++
++router.get('/colaboradores', h(async (req, res) => {
++    const where = ['c.tenant_id = ?'];
++    const params = [tenantOf(req)];
++    if (!isRhStaff(req.auditInfo)) { where.push('c.gestor_id = ?'); params.push(req.auditInfo.userId); }
++    if (req.query.situacao && Colab.SITUACOES_COLAB.includes(req.query.situacao)) { where.push('c.situacao = ?'); params.push(req.query.situacao); }
++    const busca = String(req.query.busca || '').trim().toLowerCase();
++    if (busca) { where.push(`LOWER(c.nome || ' ' || COALESCE(c.cargo, '') || ' ' || COALESCE(c.area, '')) LIKE ?`); params.push('%' + busca + '%'); }
++    const rows = await dbAll(`${SQL_COLAB} WHERE ${where.join(' AND ')} ORDER BY c.nome LIMIT 1000`, params);
++    res.json({ success: true, data: rows.map(Colab.colaboradorLista) });
++}));
++
++router.get('/colaboradores/:id', h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const ficha = fichaPublica(req, c);
++    if (Colab.podeVerSensivel(req.auditInfo)) {
++        ficha.arquivos = await dbAll(`SELECT id, categoria, nome_original, mime, tamanho, enviado_por, created_at FROM rh_arquivos
++            WHERE dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL ORDER BY created_at DESC`, [c.id]);
++        const ids = ficha.arquivos.map((a) => a.id);
++        ficha.ultimosAcessos = ids.length ? await dbAll(
++            `SELECT l.user_name, l.created_at, l.ip_address, a.nome_original FROM logs_auditoria l JOIN rh_arquivos a ON a.id = l.entidade_id
++             WHERE l.acao = 'RH_ARQUIVO_ABERTO' AND l.entidade_id IN (${ids.map(() => '?').join(',')}) ORDER BY l.created_at DESC LIMIT 20`, ids) : [];
++    }
++    res.json({ success: true, data: ficha });
++}));
++
++router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    if (c.situacao === 'desligado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Colaborador desligado não pode ser editado.');
++    const { campos } = Colab.validarDadosColaborador(req.body, { parcial: true });
++    if (c.usuario_id) {
++        // o acesso já existe: e-mail e perfil mudam na tela de Usuários
++        if (campos.perfil_erp !== undefined && campos.perfil_erp !== c.perfil_erp) throw new RhError('RH_COLABORADOR_INVALIDO', 409, 'O acesso ao ERP já foi criado: mude o perfil em Usuários.');
++        if (campos.email !== undefined && (campos.email || '') !== (c.email || '')) throw new RhError('RH_COLABORADOR_INVALIDO', 409, 'O acesso ao ERP já foi criado: mude o e-mail em Usuários.');
++        delete campos.perfil_erp; delete campos.email;
++    }
++    if (campos.perfil_erp && ['admin', 'rh'].includes(campos.perfil_erp) && !ehAdmin(req)) {
++        throw new RhError('RH_SEM_PERMISSAO', 403, 'Só Admin ou Super Admin definem acesso Admin ou RH.');
++    }
++    if (campos.gestor_id && !(await dbGet(`SELECT id FROM usuarios WHERE id = ?`, [campos.gestor_id]))) {
++        throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Gestor não encontrado.');
++    }
++    if (campos.cpf_cifrado && await Colab.cpfEmUso(db, { tenantId: tenantOf(req), cpfCifrado: campos.cpf_cifrado, cpfFinal: campos.cpf_final, excetoId: c.id })) {
++        throw new RhError('RH_CPF_DUPLICADO', 409, 'Este CPF já pertence a outro colaborador.');
++    }
++    const cols = Object.keys(campos);
++    if (cols.length) {
++        await dbRun(`UPDATE rh_colaboradores SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
++            [...cols.map((k) => campos[k]), c.id]);
++        await auditar(req, 'RH_COLABORADOR_EDITADO', 'rh_colaboradores', c.id, { campos: cols.map((k) => k.replace('_cifrado', '')) });
++    }
++    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
++}));
++
++router.post('/colaboradores/:id/cpf', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    if (!c.cpf_cifrado) throw new RhError('RH_CPF_AUSENTE', 404, 'CPF não informado.');
++    await auditar(req, 'RH_CPF_VISUALIZADO', 'rh_colaboradores', c.id, {});
++    res.set('Cache-Control', 'no-store');
++    res.json({ success: true, data: { cpf: require('../crypto').decrypt(c.cpf_cifrado) } });
++}));
++
++// Conclui a admissão (nesta fase, manual; na 3b vem do contrato assinado): ativa e cria/vincula o usuário do ERP.
++router.post('/colaboradores/:id/ativar', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador já está "${c.situacao}".`);
++    let usuarioId = c.usuario_id || null;
++    let conviteEmail = null;
++    if (['admin', 'rh'].includes(c.perfil_erp) && !ehAdmin(req)) {
++        throw new RhError('RH_SEM_PERMISSAO', 403, 'Acesso Admin ou RH só pode ser liberado por Admin ou Super Admin.');
++    }
++    if (!usuarioId && c.perfil_erp && c.perfil_erp !== 'nenhum') {
++        if (!c.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador para criar o acesso ao ERP.');
++        const UsuarioService = require('../services/UsuarioService');
++        const role = c.perfil_erp === 'tecnico' ? 'tech' : c.perfil_erp;
++        const existente = await UsuarioService.buscarPorEmail(c.email);
++        if (existente && existente.excluido_em) {
++            throw new RhError('RH_USUARIO_EXCLUIDO', 409, 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".');
++        }
++        if (existente) {
++            // só vincula um acesso do mesmo perfil, nunca Admin/Super Admin, e que não seja de outro colaborador
++            const outro = await dbGet(`SELECT id, situacao FROM rh_colaboradores WHERE usuario_id = ? AND id <> ?`, [existente.id, c.id]);
++            const recontratacao = outro && outro.situacao === 'desligado';
++            if (existente.role !== role || ['admin', 'superadmin'].includes(existente.role) || (outro && !recontratacao)) {
++                throw new RhError('RH_USUARIO_CONFLITO', 409, 'Já existe um acesso ao ERP com este e-mail e outro perfil (ou de outra pessoa). Ajuste em Usuários ou use outro e-mail.');
++            }
++            usuarioId = existente.id;
++            // a ficha antiga (desligada) fica no histórico, sem o vínculo de acesso
++            if (recontratacao) await dbRun(`UPDATE rh_colaboradores SET usuario_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [outro.id]);
++            // recontratação: o acesso antigo volta a valer (a revogação só derruba tokens antigos)
++            if (Number(existente.ativo) === 0) await dbRun(`UPDATE usuarios SET ativo = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [existente.id]);
++        } else {
++            const r = await UsuarioService.criarComConvite({ name: c.nome, email: c.email, role, tenantId: tenantOf(req), criadoPor: req.auditInfo.userId });
++            usuarioId = r.usuario.id;
++            conviteEmail = r.conviteEmail;
++        }
++    }
++    const u = await dbRun(`UPDATE rh_colaboradores SET situacao = 'ativo', usuario_id = ?, updated_at = CURRENT_TIMESTAMP
++        WHERE id = ? AND situacao = 'em_admissao'`, [usuarioId, c.id]);
++    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O colaborador mudou enquanto você agia. Recarregue a página.');
++    await auditar(req, 'RH_COLABORADOR_ATIVADO', 'rh_colaboradores', c.id, { usuario: usuarioId, conviteEmail });
++    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)), conviteEmail });
++}));
++
++router.post('/colaboradores/:id/situacao', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const para = String((req.body && req.body.situacao) || '');
++    if (!['ativo', 'afastado', 'ferias'].includes(para)) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Situação inválida (ativo, afastado ou férias).');
++    if (!['ativo', 'afastado', 'ferias'].includes(c.situacao)) throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador "${c.situacao}" não muda por aqui.`);
++    await dbRun(`UPDATE rh_colaboradores SET situacao = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [para, c.id]);
++    await auditar(req, 'RH_COLABORADOR_SITUACAO', 'rh_colaboradores', c.id, { de: c.situacao, para });
++    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
++}));
++
++// Desligamento (spec 3E): usuário do ERP desativado e sessões revogadas na hora.
++router.post('/colaboradores/:id/desligar', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    if (c.situacao === 'desligado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Colaborador já desligado.');
++    const b = req.body || {};
++    const motivo = String(b.motivo || '').trim().slice(0, 2000);
++    const dataDeslig = String(b.data || '').trim() || new Date().toISOString().slice(0, 10);
++    if (!motivo) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o motivo do desligamento.');
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(dataDeslig) || isNaN(Date.parse(dataDeslig))) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Data de desligamento inválida.');
++    if (c.usuario_id) {
++        const u = await dbGet(`SELECT role FROM usuarios WHERE id = ?`, [c.usuario_id]);
++        if (u && ['admin', 'superadmin'].includes(u.role) && req.auditInfo.role !== 'superadmin') {
++            throw new RhError('RH_SEM_PERMISSAO', 403, 'Só o Super Admin desliga quem tem acesso Admin.');
++        }
++        // primeiro o acesso (se falhar, nada muda e dá para tentar de novo); depois a ficha
++        await dbRun(`UPDATE usuarios SET ativo = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [c.usuario_id]);
++        await require('../services/JWTBlacklistService').revokeAllForUser(c.usuario_id, 'desligamento', req.auditInfo.userId);
++    }
++    await dbRun(`UPDATE rh_colaboradores SET situacao = 'desligado', desligamento = ?, motivo_desligamento = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
++        [dataDeslig, motivo, c.id]);
++    await auditar(req, 'RH_DESLIGADO', 'rh_colaboradores', c.id, { data: dataDeslig, usuario: c.usuario_id || null });
++    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
++}));
++
++// Documentos privados do colaborador (spec 4B): PDF/JPG/PNG até 10 MB; só RH/Admin/Super Admin.
++const COLS_ARQ = 'id, categoria, nome_original, mime, tamanho, enviado_por, created_at';
++router.get('/colaboradores/:id/arquivos', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    res.json({ success: true, data: await dbAll(`SELECT ${COLS_ARQ} FROM rh_arquivos WHERE dono_tipo = 'colaborador' AND dono_id = ?
++        AND removido_em IS NULL ORDER BY created_at DESC`, [c.id]) });
++}));
++
++router.post('/colaboradores/:id/arquivos', soStaff, Storage.uploadDocumento, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const categoria = String((req.body && req.body.categoria) || '');
++    if (!Colab.CATEGORIAS_DOC.includes(categoria)) throw new RhError('RH_ARQUIVO_INVALIDO', 400, 'Categoria de documento inválida.');
++    if (!req.file) throw new RhError('RH_ARQUIVO_INVALIDO', 400, 'Escolha o arquivo.');
++    Storage.validarArquivo(req.file.buffer, categoria, Storage.LIMITE_DOCUMENTO);
++    const arq = await Storage.salvarArquivo(db, {
++        buffer: req.file.buffer, nomeOriginal: req.file.originalname, categoria, donoTipo: 'colaborador', donoId: c.id,
++        tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId, limiteBytes: Storage.LIMITE_DOCUMENTO,
++    });
++    await auditar(req, 'RH_ARQUIVO_ENVIADO', 'rh_arquivos', arq.id, { dono: c.id, categoria });
++    res.status(201).json({ success: true, data: await dbGet(`SELECT ${COLS_ARQ} FROM rh_arquivos WHERE id = ?`, [arq.id]) });
++}));
++
++router.delete('/arquivos/:id', soStaff, h(async (req, res) => {
++    const a = await dbGet(`SELECT id, dono_tipo, dono_id, caminho, categoria FROM rh_arquivos WHERE id = ? AND tenant_id = ? AND removido_em IS NULL`,
++        [req.params.id, tenantOf(req)]);
++    if (!a || a.dono_tipo !== 'colaborador') throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
++    // some da ficha, mas o arquivo fica guardado pelo prazo legal (spec 5); o descarte é da rotina de retenção (Fase 5)
++    await dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [a.id]);
++    await auditar(req, 'RH_ARQUIVO_REMOVIDO', 'rh_arquivos', a.id, { dono: a.dono_id, categoria: a.categoria });
++    res.json({ success: true, data: { id: a.id } });
++}));
++
+ // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────
+ // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
+ router.get('/equipe', soStaff, h(async (req, res) => {
+@@ -268,6 +451,20 @@ router.post('/candidaturas/:id/etapa', h(async (req, res) => {
+     res.json({ success: true, data: resto });
+ }));
+ 
++// Contratação (Fase 3): candidatura → colaborador em admissão. O usuário do ERP só nasce na ativação.
++router.post('/candidaturas/:id/contratar', soStaff, h(async (req, res) => {
++    const c = await carregarCandidatura(req, req.params.id);
++    const vaga = await dbGet(`SELECT * FROM rh_vagas WHERE id = ?`, [c.vaga_id]);
++    const candidato = await dbGet(`SELECT nome, email, telefone FROM rh_candidatos WHERE id = ?`, [c.candidato_id]);
++    const { colaborador, vagaPreenchida } = await Colab.contratar(db, {
++        candidatura: c, vaga, candidato, dados: req.body || {}, autorId: req.auditInfo.userId, tenantId: tenantOf(req),
++    });
++    await auditar(req, 'RH_CONTRATADO', 'rh_colaboradores', colaborador.id,
++        { candidatura: c.id, vaga: vaga.id, cargo: colaborador.cargo, perfil_erp: colaborador.perfil_erp, vagaPreenchida });
++    if (vagaPreenchida) avisarVagasMudaram();
++    res.status(201).json({ success: true, data: { colaborador: Colab.colaboradorPublico(colaborador, { verSensivel: false }), vagaPreenchida } });
++}));
++
+ router.post('/candidaturas/:id/eventos', h(async (req, res) => {
+     const c = await carregarCandidatura(req, req.params.id);
+     const b = req.body || {};
+@@ -281,10 +478,15 @@ router.post('/candidaturas/:id/eventos', h(async (req, res) => {
+ // ─────────────────────────── arquivos ───────────────────────────
+ router.get('/arquivos/:id', h(async (req, res) => {
+     const meta = await dbGet(`SELECT dono_tipo, dono_id FROM rh_arquivos WHERE id = ? AND tenant_id = ? AND removido_em IS NULL`, [req.params.id, tenantOf(req)]);
+-    if (!meta || meta.dono_tipo !== 'candidatura') throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
+-    try { await carregarCandidatura(req, meta.dono_id); } catch (e) {
+-        throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
+-    }
++    const naoAchou = () => new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
++    if (!meta) throw naoAchou();
++    if (meta.dono_tipo === 'candidatura') {
++        try { await carregarCandidatura(req, meta.dono_id); } catch (e) { throw naoAchou(); }
++    } else if (meta.dono_tipo === 'colaborador') {
++        // documentos do colaborador: só RH/Admin/Super Admin (gestor de área não vê)
++        if (!Colab.podeVerSensivel(req.auditInfo)) throw naoAchou();
++        try { await carregarColaborador(req, meta.dono_id); } catch (e) { throw naoAchou(); }
++    } else throw naoAchou();
+     const { buffer, arquivo } = await Storage.lerArquivo(db, { id: req.params.id, tenantId: tenantOf(req) });
+     await auditar(req, 'RH_ARQUIVO_ABERTO', 'rh_arquivos', arquivo.id, { dono: meta.dono_id, categoria: arquivo.categoria });
+     const nome = encodeURIComponent(arquivo.nome_original || 'arquivo');
+diff --git a/cora-api/scripts/rotate-db-encryption-key.js b/cora-api/scripts/rotate-db-encryption-key.js
+index 6b958b1..064bf24 100755
+--- a/cora-api/scripts/rotate-db-encryption-key.js
++++ b/cora-api/scripts/rotate-db-encryption-key.js
+@@ -3,7 +3,8 @@
+  * formato do crypto.js: iv:authTag:dados).
+  *
+  * Dados criptografados hoje: bancos_cadastrados.client_secret_encrypted e
+- * bancos_cadastrados.webhook_secret_encrypted (credenciais dos bancos).
++ * bancos_cadastrados.webhook_secret_encrypted (credenciais dos bancos) e
++ * rh_colaboradores.cpf_cifrado / salario_cifrado (RH).
+  *
+  * Uso (dentro do container, com as duas chaves no ambiente):
+  *   DB_ENCRYPTION_KEY      = chave ATUAL
+@@ -23,6 +24,8 @@ const ALG = 'aes-256-gcm';
+ const COLS = [
+     { table: 'bancos_cadastrados', id: 'id', col: 'client_secret_encrypted' },
+     { table: 'bancos_cadastrados', id: 'id', col: 'webhook_secret_encrypted' },
++    { table: 'rh_colaboradores', id: 'id', col: 'cpf_cifrado' },
++    { table: 'rh_colaboradores', id: 'id', col: 'salario_cifrado' },
+ ];
+ 
+ const keyOf = (raw) => Buffer.from(String(raw), 'utf8').slice(0, 32); // igual ao crypto.js
+diff --git a/cora-api/services/JWTBlacklistService.js b/cora-api/services/JWTBlacklistService.js
+index a75384b..7b5e9f6 100755
+--- a/cora-api/services/JWTBlacklistService.js
++++ b/cora-api/services/JWTBlacklistService.js
+@@ -127,16 +127,18 @@ async function revokeAllForUser(userId, reason = 'admin_action', revokedBy = nul
+     const marker = `USER:${userId}`;
+     // Marker expira em 30 dias (forçar re-login, mas não é eterno)
+     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
++    // revoked_at em UTC explícito: o marker só derruba tokens emitidos ATÉ este momento
++    const revokedAt = new Date().toISOString();
+ 
+     await dbRun(
+         `INSERT INTO jwt_revoked (jti, user_id, expires_at, revoked_at, reason, revoked_by)
+-         VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
++         VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (jti) DO UPDATE SET user_id = excluded.user_id, expires_at = excluded.expires_at,
+              revoked_at = excluded.revoked_at, reason = excluded.reason, revoked_by = excluded.revoked_by`,
+-        [marker, userId, expiresAt, reason, revokedBy]
++        [marker, userId, expiresAt, revokedAt, reason, revokedBy]
+     );
+ 
+-    cacheSet(marker, { revoked: true, expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
++    cacheSet(marker, { revoked: true, revokedAtSec: Math.floor(Date.parse(revokedAt) / 1000), expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+ 
+     return { success: true, userId, marker, expiresAt };
+ }
+@@ -144,10 +146,25 @@ async function revokeAllForUser(userId, reason = 'admin_action', revokedBy = nul
+ /**
+  * Verifica se há um marker de "force re-login" para o user.
+  */
+-async function isUserRevoked(userId) {
++async function isUserRevoked(userId, iatSec) {
+     if (!userId) return false;
+     const marker = `USER:${userId}`;
+-    return await isTokenRevoked(marker);
++    // "Forçar novo login": derruba os tokens emitidos até a revogação; um login depois dela vale.
++    // Sem iat (token antigo) ou sem como ler a data, mantém o comportamento conservador (revogado).
++    let entry = cacheGet(marker);
++    if (!entry) {
++        let row;
++        try {
++            row = await dbGet(`SELECT EXTRACT(EPOCH FROM revoked_at) AS ts FROM jwt_revoked WHERE jti = ? LIMIT 1`, [marker]);
++            entry = { revoked: !!row, revokedAtSec: row ? Math.floor(Number(row.ts)) : null, expiresAt: null };
++        } catch (_) {
++            entry = { revoked: await isTokenRevoked(marker), revokedAtSec: null, expiresAt: null };
++        }
++        cacheSet(marker, entry);
++    }
++    if (!entry.revoked) return false;
++    if (!iatSec || !entry.revokedAtSec) return true;
++    return Number(iatSec) <= entry.revokedAtSec;
+ }
+ 
+ /**
+@@ -208,7 +225,7 @@ function checkRevokedToken(req, res, next) {
+                 });
+             }
+             // Também checa marker de "force re-login" do user
+-            return isUserRevoked(req.auditInfo.userId);
++            return isUserRevoked(req.auditInfo.userId, req.auditInfo.iat);
+         })
+         .then((userRevoked) => {
+             if (userRevoked === false) return next();
+diff --git a/cora-api/services/UsuarioService.js b/cora-api/services/UsuarioService.js
+new file mode 100644
+index 0000000..e0fc6e7
+--- /dev/null
++++ b/cora-api/services/UsuarioService.js
+@@ -0,0 +1,57 @@
++/**
++ * Criação de usuário da equipe com convite por e-mail (link de uso único para criar a senha).
++ * Usado por /api/crm/equipe (tela Usuários) e pela ativação de colaborador do RH.
++ */
++const crypto = require('crypto');
++const { dbGet, dbRun } = require('../database');
++const PasswordPolicy = require('./PasswordPolicy');
++const AccessInvite = require('./AccessInviteService');
++
++const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
++const erro = (status, message) => Object.assign(new Error(message), { status });
++
++/** Usuário com este e-mail (ou username), com a marca de lixeira; null se não houver. */
++async function buscarPorEmail(email) {
++    const e = String(email || '').trim().toLowerCase();
++    if (!e) return null;
++    let u;
++    try { u = await dbGet('SELECT id, role, ativo, excluido_em FROM usuarios WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1', [e, e]); } catch (_) {
++        u = await dbGet('SELECT id, role, ativo FROM usuarios WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1', [e, e]);
++    }
++    return u || null;
++}
++
++/**
++ * @returns {{ usuario: object, conviteEmail: string }}
++ * Lança Error com .status (400/409) e a mensagem para a tela.
++ */
++async function criarComConvite({ name, email, role, tenantId = 'tnt_default', criadoPor = null, clientId = null, id }) {
++    const nome = String(name || '').trim().slice(0, 200);
++    const em = String(email || '').trim().toLowerCase();
++    if (!nome || !EMAIL_RE.test(em)) throw erro(400, 'Informe nome e um e-mail válido.');
++    const existe = await buscarPorEmail(em);
++    if (existe) {
++        throw erro(409, existe.excluido_em
++            ? 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".'
++            : 'Já existe um usuário com este e-mail.');
++    }
++    const uid = id || 'usr_' + crypto.randomBytes(6).toString('hex');
++    const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
++    await dbRun(
++        `INSERT INTO usuarios (id, nome, name, username, email, password, role, client_id, ativo, must_change_password, created_at, updated_at)
++         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
++        [uid, nome, nome, em, em, hash, role, clientId]
++    );
++    try {
++        await dbRun(
++            `INSERT INTO tenant_users (id, tenant_id, usuario_id, role, ativo, convidado_por, convidado_em, aceito_em)
++             VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING`,
++            ['tu_' + uid, tenantId, uid, role === 'admin' || role === 'superadmin' ? 'owner' : 'user', criadoPor]
++        );
++    } catch (e) { console.warn('[usuarios] vinculo tenant_users falhou:', e.message); }
++    const usuario = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password, password FROM usuarios WHERE id = ?', [uid]);
++    const convite = await AccessInvite.enviarConvite(usuario, 'novo');
++    return { usuario, conviteEmail: convite.mode };
++}
++
++module.exports = { criarComConvite, buscarPorEmail };
+diff --git a/cora-api/services/rh/candidaturas.js b/cora-api/services/rh/candidaturas.js
+index 2a72f20..f54104d 100644
+--- a/cora-api/services/rh/candidaturas.js
++++ b/cora-api/services/rh/candidaturas.js
+@@ -106,9 +106,12 @@ async function vincularCurriculo(db, candidaturaId, arquivoId) {
+ 
+ async function moverEtapa(db, { candidatura, para, motivo, autorId }) {
+     if (!ETAPAS.includes(para)) throw new RhError('RH_CANDIDATURA_INVALIDA', 400, 'Etapa inválida.');
+-    if (para === 'contratado') throw new RhError('RH_ETAPA_FASE3', 409, 'A contratação estará disponível na próxima fase.');
++    if (para === 'contratado') throw new RhError('RH_USE_CONTRATAR', 409, 'Use o botão "Contratar": ele cria o colaborador.');
+     const de = candidatura.etapa;
+     if (para === de) throw new RhError('RH_TRANSICAO_INVALIDA', 409, `A candidatura já está em "${de}".`);
++    if (de === 'contratado') {
++        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contratação já registrada: o colaborador existe. Para desfazer, desligue-o na ficha.');
++    }
+     if (ETAPAS_FINAIS.includes(de) && para !== 'triagem') {
+         throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Candidatura encerrada ("${de}"): só é possível reabrir para triagem.`);
+     }
+diff --git a/cora-api/services/rh/colaboradores.js b/cora-api/services/rh/colaboradores.js
+new file mode 100644
+index 0000000..29b12ab
+--- /dev/null
++++ b/cora-api/services/rh/colaboradores.js
+@@ -0,0 +1,186 @@
++/**
++ * Colaboradores do RH (Fase 3) — spec 2 (rh_colaboradores), 3D, 3E, 4B.
++ * CPF e salário só existem cifrados no banco (crypto.js, DB_ENCRYPTION_KEY).
++ */
++const { RhError } = require('./errors');
++const { isRhStaff } = require('./permissoes');
++const { TIPOS_CONTRATO } = require('./vagas');
++const crypto = require('crypto');
++const { encrypt, decrypt } = require('../../crypto');
++
++const SITUACOES_COLAB = ['em_admissao', 'ativo', 'afastado', 'ferias', 'desligado'];
++const PERFIS_ERP = ['tecnico', 'financeiro', 'rh', 'admin', 'nenhum'];
++const CATEGORIAS_DOC = ['contrato', 'contrato_assinado', 'aso', 'documento_identidade', 'comprovante', 'certificado', 'outro'];
++const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
++const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
++
++const erro = (msg) => { throw new RhError('RH_COLABORADOR_INVALIDO', 400, msg); };
++const txt = (v, max) => { const s = String(v == null ? '' : v).trim(); return s ? s.slice(0, max) : null; };
++
++function validarCpf(cpf) {
++    const d = String(cpf || '').replace(/\D/g, '');
++    const invalido = () => { throw new RhError('RH_CPF_INVALIDO', 400, 'CPF inválido.'); };
++    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) invalido();
++    for (const n of [9, 10]) {
++        let soma = 0;
++        for (let i = 0; i < n; i++) soma += Number(d[i]) * (n + 1 - i);
++        const dv = (soma * 10) % 11 % 10;
++        if (dv !== Number(d[n])) invalido();
++    }
++    return d;
++}
++
++function data(v, nome) {
++    const s = String(v || '').trim();
++    if (!s) return null;
++    if (!DATA_RE.test(s) || isNaN(Date.parse(s))) erro(`${nome} inválida (use AAAA-MM-DD).`);
++    return s;
++}
++
++/** Campos em claro → colunas (CPF/salário cifrados). Com { parcial }, só o que veio. */
++function validarDadosColaborador(body, { parcial = false } = {}) {
++    const b = body || {};
++    const tem = (k) => Object.prototype.hasOwnProperty.call(b, k);
++    const c = {};
++    if (!parcial || tem('nome')) { c.nome = txt(b.nome, 150); if (!c.nome) erro('Informe o nome.'); }
++    if (!parcial || tem('tipo_contrato')) {
++        if (!TIPOS_CONTRATO.includes(b.tipo_contrato)) erro('Tipo de contrato inválido.');
++        c.tipo_contrato = b.tipo_contrato;
++    }
++    if (!parcial || tem('admissao')) { c.admissao = data(b.admissao, 'Data de admissão'); if (!c.admissao) erro('Informe a data de admissão.'); }
++    if (tem('perfil_erp') || !parcial) {
++        const p = b.perfil_erp || 'nenhum';
++        if (!PERFIS_ERP.includes(p)) erro('Perfil do ERP inválido.');
++        c.perfil_erp = p;
++    }
++    if (tem('email')) {
++        const e = String(b.email || '').trim().toLowerCase();
++        if (e && !EMAIL_RE.test(e)) erro('E-mail inválido.');
++        c.email = e || null;
++    }
++    for (const [k, max] of [['telefone', 20], ['cargo', 100], ['area', 100]]) if (tem(k)) c[k] = txt(b[k], max);
++    if (tem('gestor_id')) c.gestor_id = txt(b.gestor_id, 64);
++    if (tem('cpf') && String(b.cpf || '').trim()) {
++        const d = validarCpf(b.cpf);
++        c.cpf_cifrado = encrypt(d);
++        c.cpf_final = d.slice(-2);
++    }
++    if (tem('salario')) {
++        const s = txt(b.salario, 80);
++        c.salario_cifrado = s ? encrypt(s) : null;
++    }
++    return { campos: c };
++}
++
++function colaboradorPublico(row, { verSensivel = false } = {}) {
++    const out = { ...row };
++    delete out.cpf_cifrado; delete out.salario_cifrado; delete out.cpf_final;
++    out.cpf_mascarado = row.cpf_final ? `***.***.***-${row.cpf_final}` : null;
++    if (verSensivel) {
++        try { out.salario = row.salario_cifrado ? decrypt(row.salario_cifrado) : null; } catch (_) { out.salario = null; }
++    }
++    return out;
++}
++
++function mascararTelefone(t) {
++    const d = String(t || '').replace(/\D/g, '');
++    return d.length >= 4 ? `***-${d.slice(-4)}` : (d ? '***' : null);
++}
++function mascararEmail(e) {
++    const [u, dom] = String(e || '').split('@');
++    return dom ? `${u.slice(0, 1)}***@${dom}` : null;
++}
++const INTERNOS = ['usuario_id', 'criado_por', 'candidatura_id', 'motivo_desligamento'];
++
++/** Item de lista (spec 5: contatos mascarados em listas; nada sensível). */
++function colaboradorLista(row) {
++    const out = colaboradorPublico(row, { verSensivel: false });
++    out.email = mascararEmail(row.email);
++    out.telefone = mascararTelefone(row.telefone);
++    for (const k of INTERNOS) delete out[k];
++    return out;
++}
++
++/** Ficha conforme quem vê: staff RH tudo (menos o CPF completo); gestor sem sensíveis nem campos internos. */
++function fichaPara(auditInfo, row) {
++    const staff = isRhStaff(auditInfo);
++    const out = colaboradorPublico(row, { verSensivel: staff });
++    if (!staff) { delete out.cpf_mascarado; for (const k of INTERNOS) delete out[k]; }
++    return out;
++}
++
++const podeVerSensivel = (auditInfo) => isRhStaff(auditInfo);
++const podeVerColaborador = (auditInfo, col) =>
++    isRhStaff(auditInfo) || !!(auditInfo && col && col.gestor_id && col.gestor_id === auditInfo.userId);
++
++const COLUNAS = ['nome', 'cpf_cifrado', 'cpf_final', 'email', 'telefone', 'cargo', 'area', 'tipo_contrato', 'admissao',
++    'gestor_id', 'perfil_erp', 'salario_cifrado'];
++const ETAPAS_CONTRATAVEIS = ['entrevista', 'teste_tecnico', 'proposta'];
++
++/** CPF já usado por outro colaborador não desligado? (CPF é cifrado com IV aleatório: compara abrindo os candidatos pelo final) */
++async function cpfEmUso(db, { tenantId, cpfCifrado, cpfFinal, excetoId }) {
++    if (!cpfCifrado) return false;
++    const alvo = decrypt(cpfCifrado);
++    const rows = await db.dbAll(`SELECT id, cpf_cifrado FROM rh_colaboradores
++        WHERE tenant_id = ? AND cpf_final = ? AND situacao <> 'desligado' AND id <> ?`, [tenantId, cpfFinal, excetoId || '']);
++    return rows.some((r) => { try { return decrypt(r.cpf_cifrado) === alvo; } catch (_) { return false; } });
++}
++
++/**
++ * Candidatura → colaborador "em admissão" (spec 3D). Sem transação no adaptador: grava o colaborador
++ * (candidatura_id é UNIQUE) e só então muda a etapa com guarda; se a etapa mudou no meio, desfaz.
++ */
++async function contratar(db, { candidatura, vaga, candidato, dados, autorId, tenantId }) {
++    if (!ETAPAS_CONTRATAVEIS.includes(candidatura.etapa)) {
++        if (candidatura.etapa === 'contratado') throw new RhError('RH_JA_CONTRATADO', 409, 'Esta candidatura já foi contratada.');
++        throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Candidatura em "${candidatura.etapa}": contrate a partir de entrevista, teste técnico ou proposta.`);
++    }
++    const b = { nome: candidato.nome, email: candidato.email, telefone: candidato.telefone, area: vaga.area,
++        tipo_contrato: vaga.tipo_contrato, gestor_id: vaga.gestor_id, ...(dados || {}) };
++    const { campos } = validarDadosColaborador(b);
++    if (await cpfEmUso(db, { tenantId, cpfCifrado: campos.cpf_cifrado, cpfFinal: campos.cpf_final })) {
++        throw new RhError('RH_CPF_DUPLICADO', 409, 'Este CPF já pertence a outro colaborador.');
++    }
++    const id = 'col_' + crypto.randomBytes(6).toString('hex');
++    const cols = COLUNAS.filter((k) => campos[k] !== undefined);
++    try {
++        await db.dbRun(
++            `INSERT INTO rh_colaboradores (id, tenant_id, candidatura_id, situacao, criado_por, ${cols.join(', ')})
++             VALUES (?, ?, ?, 'em_admissao', ?, ${cols.map(() => '?').join(', ')})`,
++            [id, tenantId, candidatura.id, autorId, ...cols.map((k) => campos[k])]);
++    } catch (e) {
++        if (e && e.code === '23505') throw new RhError('RH_JA_CONTRATADO', 409, 'Esta candidatura já foi contratada.');
++        throw e;
++    }
++    let r;
++    try {
++        r = await db.dbRun(`UPDATE rh_candidaturas SET etapa = 'contratado', etapa_desde = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
++            WHERE id = ? AND etapa = ?`, [candidatura.id, candidatura.etapa]);
++    } catch (e) {
++        await db.dbRun(`DELETE FROM rh_colaboradores WHERE id = ?`, [id]).catch(() => {});
++        throw e;
++    }
++    if (!r.changes) {
++        await db.dbRun(`DELETE FROM rh_colaboradores WHERE id = ?`, [id]).catch(() => {});
++        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A candidatura mudou enquanto você agia. Recarregue a página.');
++    }
++    const Cand = require('./candidaturas');
++    await Cand.inserirEvento(db, tenantId, candidatura.id, { tipo: 'etapa', etapa_de: candidatura.etapa, etapa_para: 'contratado',
++        texto: `Contratado — colaborador ${id}`, autor_id: autorId });
++    // vaga preenchida quando os contratados chegam à quantidade
++    const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_candidaturas WHERE vaga_id = ? AND etapa = 'contratado'`, [vaga.id]);
++    let vagaPreenchida = false;
++    if (Number(n.n) >= Number(vaga.quantidade || 1) && ['aberta', 'pausada'].includes(vaga.situacao)) {
++        const u = await db.dbRun(`UPDATE rh_vagas SET situacao = 'preenchida', encerrada_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
++            WHERE id = ? AND situacao IN ('aberta', 'pausada')`, [vaga.id]);
++        vagaPreenchida = !!u.changes;
++    }
++    const colaborador = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [id]);
++    return { colaborador, vagaPreenchida };
++}
++
++module.exports = {
++    COLUNAS, ETAPAS_CONTRATAVEIS, cpfEmUso, contratar,
++    SITUACOES_COLAB, PERFIS_ERP, CATEGORIAS_DOC,
++    validarCpf, validarDadosColaborador, colaboradorPublico, colaboradorLista, fichaPara, podeVerSensivel, podeVerColaborador,
++};
+diff --git a/cora-api/services/rh/storage.js b/cora-api/services/rh/storage.js
+index 76c5a28..31cae59 100644
+--- a/cora-api/services/rh/storage.js
++++ b/cora-api/services/rh/storage.js
+@@ -19,7 +19,12 @@ const MIME = {
+ };
+ const EXT_POR_MIME = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e]));
+ const TIPOS_POR_CATEGORIA = { curriculo: [MIME.pdf, MIME.doc, MIME.docx] };
++// documentos do colaborador (Fase 3): PDF ou imagem
++for (const c of ['contrato', 'contrato_assinado', 'aso', 'documento_identidade', 'comprovante', 'certificado', 'outro']) {
++    TIPOS_POR_CATEGORIA[c] = [MIME.pdf, MIME.png, MIME.jpg];
++}
+ const LIMITE_PADRAO = 5 * 1024 * 1024;
++const LIMITE_DOCUMENTO = 10 * 1024 * 1024;
+ 
+ const baseDir = () => process.env.RH_UPLOAD_DIR || '/app/uploads/rh';
+ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+@@ -45,7 +50,8 @@ function validarArquivo(buffer, categoria, limiteBytes = LIMITE_PADRAO) {
+     const mime = detectarTipo(buffer);
+     const aceitos = TIPOS_POR_CATEGORIA[categoria] || [];
+     if (!mime || !aceitos.includes(mime)) {
+-        throw new RhError('RH_ARQUIVO_INVALIDO', 400, 'Tipo de arquivo não aceito. Envie PDF, DOC ou DOCX.');
++        throw new RhError('RH_ARQUIVO_INVALIDO', 400, categoria === 'curriculo'
++            ? 'Tipo de arquivo não aceito. Envie PDF, DOC ou DOCX.' : 'Tipo de arquivo não aceito. Envie PDF, JPG ou PNG.');
+     }
+     return { mime, ext: EXT_POR_MIME[mime] };
+ }
+@@ -102,17 +108,21 @@ function nomeUtf8(nome) {
+     return u.includes('\ufffd') ? s : u;
+ }
+ 
+-function uploadCurriculo(req, res, next) {
+-    const multer = require('multer');
+-    const up = multer({ storage: multer.memoryStorage(), limits: { fileSize: LIMITE_PADRAO, files: 1, fields: 30 } }).single('curriculo');
+-    up(req, res, (err) => {
+-        if (!err) {
+-            if (req.file) req.file.originalname = nomeUtf8(req.file.originalname);
+-            return next();
+-        }
+-        if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: 'Arquivo maior que 5 MB.', code: 'RH_ARQUIVO_GRANDE' });
+-        return res.status(400).json({ success: false, error: 'Envio de arquivo inválido.', code: 'RH_ARQUIVO_INVALIDO' });
+-    });
++function upload(campo, limite) {
++    return (req, res, next) => {
++        const multer = require('multer');
++        const up = multer({ storage: multer.memoryStorage(), limits: { fileSize: limite, files: 1, fields: 30 } }).single(campo);
++        up(req, res, (err) => {
++            if (!err) {
++                if (req.file) req.file.originalname = nomeUtf8(req.file.originalname);
++                return next();
++            }
++            if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: `Arquivo maior que ${Math.round(limite / 1024 / 1024)} MB.`, code: 'RH_ARQUIVO_GRANDE' });
++            return res.status(400).json({ success: false, error: 'Envio de arquivo inválido.', code: 'RH_ARQUIVO_INVALIDO' });
++        });
++    };
+ }
++const uploadCurriculo = upload('curriculo', LIMITE_PADRAO);
++const uploadDocumento = upload('arquivo', LIMITE_DOCUMENTO);
+ 
+-module.exports = { MIME, TIPOS_POR_CATEGORIA, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo, nomeUtf8 };
++module.exports = { MIME, TIPOS_POR_CATEGORIA, LIMITE_DOCUMENTO, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo, uploadDocumento, nomeUtf8 };
+diff --git a/cora-api/tests/_rhApp.js b/cora-api/tests/_rhApp.js
+index f96eab9..e5cea41 100644
+--- a/cora-api/tests/_rhApp.js
++++ b/cora-api/tests/_rhApp.js
+@@ -2,12 +2,13 @@
+ // Chamar SÓ depois de prepararBanco() (database.js lê DB_DRIVER/DATABASE_URL ao carregar).
+ const { load } = require('./_stubs');
+ 
+-async function startRhApp({ integracao = false } = {}) {
++async function startRhApp({ integracao = false, revogacao = false } = {}) {
+     const express = require('express');
+     process.env.AUTH_MODE = 'jwt';
+     const app = express();
+     app.set('trust proxy', 1);
+     app.use(load('middleware/authJWT').authMiddleware);
++    if (revogacao) app.use(load('services/JWTBlacklistService').checkRevokedToken);
+     app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
+     if (integracao) app.use('/api/rh/integracao', load('routes/rh-integracao'));
+     app.use('/api/rh', load('routes/rh'));
+diff --git a/cora-api/tests/excluirUsuario.test.js b/cora-api/tests/excluirUsuario.test.js
+index 51daf2c..ab6a497 100755
+--- a/cora-api/tests/excluirUsuario.test.js
++++ b/cora-api/tests/excluirUsuario.test.js
+@@ -25,5 +25,8 @@ test('excluir é reversível; restaurar força nova senha; travas mantidas', ()
+ 
+ test('lista normal esconde excluídos e criar com e-mail da lixeira orienta a restaurar', () => {
+     assert.match(src, /!excluidoDe\(u\) && \(todos \|\| ativoDe\(u\)\)/);
+-    assert.match(src, /Restaure-o em "Usuários excluídos"/);
++    // a criação (e a mensagem de e-mail na lixeira) fica no serviço compartilhado com o RH
++    assert.match(src, /UsuarioService\.criarComConvite/);
++    const svc = require('fs').readFileSync(require('path').join(__dirname, '..', 'services', 'UsuarioService.js'), 'utf8');
++    assert.match(svc, /Restaure-o em "Usuários excluídos"/);
+ });
+diff --git a/cora-api/tests/rhCandidaturas.test.js b/cora-api/tests/rhCandidaturas.test.js
+index 911c9d8..e470682 100644
+--- a/cora-api/tests/rhCandidaturas.test.js
++++ b/cora-api/tests/rhCandidaturas.test.js
+@@ -72,7 +72,7 @@ T('mover etapas: regras e histórico', async () => {
+     cdt = await C.moverEtapa(db, { candidatura: cdt, para: 'entrevista', autorId: 'u' });
+     assert.equal(cdt.etapa, 'entrevista');
+     await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'entrevista', autorId: 'u' }), erroCom('RH_TRANSICAO_INVALIDA', 409));
+-    await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'contratado', autorId: 'u' }), erroCom('RH_ETAPA_FASE3', 409));
++    await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'contratado', autorId: 'u' }), erroCom('RH_USE_CONTRATAR', 409));
+     await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'reprovado', autorId: 'u' }), erroCom('RH_CANDIDATURA_INVALIDA', 400));
+     await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'xyz', autorId: 'u' }), erroCom('RH_CANDIDATURA_INVALIDA', 400));
+     cdt = await C.moverEtapa(db, { candidatura: cdt, para: 'reprovado', motivo: 'Sem NR-35', autorId: 'u' });
+diff --git a/cora-api/tests/rhColaboradores.test.js b/cora-api/tests/rhColaboradores.test.js
+new file mode 100644
+index 0000000..84c0e69
+--- /dev/null
++++ b/cora-api/tests/rhColaboradores.test.js
+@@ -0,0 +1,69 @@
++// RH Fase 3 — regras do colaborador (CPF/salário cifrados, visibilidade) e tipos de documento.
++const { test } = require('node:test');
++const assert = require('node:assert/strict');
++const { load } = require('./_stubs');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const C = load('services/rh/colaboradores');
++const S = load('services/rh/storage');
++const { decrypt } = load('crypto');
++const erroCom = (code, status) => (e) => e.code === code && (!status || e.status === status);
++const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(100, 0x20)]);
++const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), Buffer.alloc(50)]);
++const DOCX = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(30), Buffer.from('word/document.xml')]);
++
++test('validarCpf: dígitos verificadores', () => {
++    assert.equal(C.validarCpf('529.982.247-25'), '52998224725');
++    for (const ruim of ['111.111.111-11', '123', '529.982.247-24', '', null]) {
++        assert.throws(() => C.validarCpf(ruim), erroCom('RH_CPF_INVALIDO', 400), String(ruim));
++    }
++});
++
++test('validarDadosColaborador cifra CPF e salário', () => {
++    const { campos } = C.validarDadosColaborador({ nome: ' Ana ', cpf: '529.982.247-25', salario: '3500', tipo_contrato: 'CLT',
++        admissao: '2026-11-10', perfil_erp: 'tecnico', cargo: 'Técnico' });
++    assert.equal(campos.nome, 'Ana');
++    assert.equal(campos.cpf_final, '25');
++    assert.notEqual(campos.cpf_cifrado, '52998224725');
++    assert.equal(decrypt(campos.cpf_cifrado), '52998224725');
++    assert.equal(decrypt(campos.salario_cifrado), '3500');
++    assert.equal(campos.cpf, undefined);
++    assert.equal(campos.salario, undefined);
++    assert.throws(() => C.validarDadosColaborador({ nome: 'A', perfil_erp: 'x', tipo_contrato: 'CLT', admissao: '2026-11-10' }), erroCom('RH_COLABORADOR_INVALIDO', 400));
++    assert.throws(() => C.validarDadosColaborador({ nome: 'A', tipo_contrato: 'CLT', admissao: '10/11/2026' }), erroCom('RH_COLABORADOR_INVALIDO', 400));
++    assert.throws(() => C.validarDadosColaborador({ tipo_contrato: 'CLT', admissao: '2026-11-10' }), erroCom('RH_COLABORADOR_INVALIDO', 400), 'sem nome');
++    const { campos: p } = C.validarDadosColaborador({ cargo: 'Líder' }, { parcial: true });
++    assert.deepEqual(Object.keys(p), ['cargo']);
++});
++
++test('colaboradorPublico e visibilidade', () => {
++    const { campos } = C.validarDadosColaborador({ nome: 'Ana', cpf: '52998224725', salario: '3500', tipo_contrato: 'CLT', admissao: '2026-11-10' });
++    const row = { id: 'col_1', gestor_id: 'u_g', situacao: 'ativo', ...campos };
++    const restrito = C.colaboradorPublico(row, { verSensivel: false });
++    for (const k of ['cpf_cifrado', 'salario_cifrado', 'salario', 'cpf_final']) assert.equal(restrito[k], undefined, k);
++    assert.equal(restrito.cpf_mascarado, '***.***.***-25');
++    assert.equal(C.colaboradorPublico(row, { verSensivel: true }).salario, '3500');
++    assert.equal(C.podeVerColaborador({ userId: 'u_g', role: 'tecnico' }, row), true, 'gestor');
++    assert.equal(C.podeVerColaborador({ userId: 'u_x', role: 'tecnico' }, row), false);
++    assert.equal(C.podeVerColaborador({ userId: 'u_r', role: 'rh' }, row), true);
++    assert.equal(C.podeVerSensivel({ role: 'rh' }), true);
++    assert.equal(C.podeVerSensivel({ role: 'tecnico' }), false);
++});
++
++test('documentos: PDF/PNG/JPG até 10 MB', () => {
++    assert.ok(C.CATEGORIAS_DOC.includes('aso'));
++    assert.equal(S.validarArquivo(PNG, 'aso', S.LIMITE_DOCUMENTO).mime, 'image/png');
++    assert.equal(S.validarArquivo(PDF, 'documento_identidade', S.LIMITE_DOCUMENTO).mime, 'application/pdf');
++    assert.throws(() => S.validarArquivo(DOCX, 'aso', S.LIMITE_DOCUMENTO), erroCom('RH_ARQUIVO_INVALIDO', 400));
++    assert.equal(S.LIMITE_DOCUMENTO, 10 * 1024 * 1024);
++});
++
++(disponivel ? test : test.skip)('ensureSchema cria rh_colaboradores', async () => {
++    const banco = await prepararBanco();
++    try {
++        const db = require('../db/postgres');
++        await require('../db/ensureSchema').ensureSchema(db.dbRun);
++        const cols = (await db.dbAll(`SELECT column_name FROM information_schema.columns WHERE table_name = 'rh_colaboradores'`)).map((r) => r.column_name);
++        for (const c of ['cpf_cifrado', 'cpf_final', 'salario_cifrado', 'situacao', 'usuario_id', 'perfil_erp', 'candidatura_id', 'gestor_id', 'desligamento']) assert.ok(cols.includes(c), c);
++    } finally { await banco.descartar(); }
++});
+diff --git a/cora-api/tests/rhColaboradoresRotas.test.js b/cora-api/tests/rhColaboradoresRotas.test.js
+new file mode 100644
+index 0000000..2c1b911
+--- /dev/null
++++ b/cora-api/tests/rhColaboradoresRotas.test.js
+@@ -0,0 +1,178 @@
++// RH Fase 3 — ficha, ativação com usuário do ERP e desligamento (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++delete process.env.SMTP_HOST; delete process.env.SMTP_USER;
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['m_rh', 'rh'], ['m_gestor', 'tech'], ['m_tec', 'tech']]);
++    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo) VALUES ('m_super', 'Super', 'Super', 'super@x.com', 'super@x.com', 'superadmin', 1)`);
++    await criarUsuarios(db.dbRun, [['m_adm', 'admin']]);
++    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo) VALUES ('m_exist', 'Exist', 'Exist', 'existe@x.com', 'existe@x.com', 'tech', 1)`);
++    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo, excluido_em) VALUES ('m_lix', 'Lix', 'Lix', 'lixeira@x.com', 'lixeira@x.com', 'tech', 1, CURRENT_TIMESTAMP)`);
++    app = await startRhApp({ revogacao: true });
++    tk = { rh: app.token('m_rh', 'rh'), gestor: app.token('m_gestor', 'tech'), tec: app.token('m_tec', 'tech') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++const C = () => require('../services/rh/colaboradores');
++async function colaborador(extra = {}) {
++    const { campos } = C().validarDadosColaborador({ nome: 'Col', tipo_contrato: 'CLT', admissao: '2026-11-10', cpf: '529.982.247-25', salario: '4000',
++        perfil_erp: 'tecnico', gestor_id: 'm_gestor', email: `c${Math.random().toString(16).slice(2, 8)}@x.com`, ...extra });
++    const id = 'col_' + Math.random().toString(16).slice(2, 14).padEnd(12, '0');
++    const cols = Object.keys(campos);
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, ${cols.join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')})`, [id, ...cols.map((k) => campos[k])]);
++    return id;
++}
++
++T('lista e ficha: RH vê salário e CPF mascarado; gestor vê sem sensíveis; técnico qualquer não', async () => {
++    const id = await colaborador();
++    let r = await app.call('GET', '/api/rh/colaboradores', { tk: tk.rh });
++    assert.equal(r.status, 200);
++    const item = r.body.data.find((x) => x.id === id);
++    assert.equal(item.cpf_mascarado, '***.***.***-25');
++    assert.equal(item.cpf_cifrado, undefined);
++    assert.equal(item.salario, undefined, 'lista nunca traz salário');
++    assert.match(item.email, /^c\*\*\*@x\.com$/, 'e-mail mascarado na lista');
++    assert.equal(item.usuario_id, undefined);
++    r = await app.call('GET', `/api/rh/colaboradores/${id}`, { tk: tk.rh });
++    assert.equal(r.body.data.salario, '4000');
++    r = await app.call('GET', `/api/rh/colaboradores/${id}`, { tk: tk.gestor });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.salario, undefined);
++    assert.equal(r.body.data.arquivos, undefined);
++    assert.equal(r.body.data.cpf_mascarado, undefined, 'gestor não vê nem o CPF mascarado');
++    assert.equal(r.body.data.motivo_desligamento, undefined);
++    r = await app.call('GET', '/api/rh/colaboradores', { tk: tk.gestor });
++    assert.ok(r.body.data.every((x) => x.gestor_id === 'm_gestor'));
++    r = await app.call('GET', `/api/rh/colaboradores/${id}`, { tk: tk.tec });
++    assert.equal(r.status, 404);
++    r = await app.call('PATCH', `/api/rh/colaboradores/${id}`, { tk: tk.gestor, body: { cargo: 'X' } });
++    assert.equal(r.status, 403);
++    r = await app.call('PATCH', `/api/rh/colaboradores/${id}`, { tk: tk.rh, body: { cargo: 'Técnico líder', salario: '4500' } });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.cargo, 'Técnico líder');
++    assert.equal(r.body.data.salario, '4500');
++});
++
++T('ver CPF completo é auditado', async () => {
++    const id = await colaborador({ cpf: '111.444.777-35' });
++    let r = await app.call('POST', `/api/rh/colaboradores/${id}/cpf`, { tk: tk.gestor });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/cpf`, { tk: tk.rh });
++    assert.equal(r.body.data.cpf, '11144477735');
++    const log = await db.dbGet(`SELECT user_id FROM logs_auditoria WHERE acao = 'RH_CPF_VISUALIZADO' AND entidade_id = ?`, [id]);
++    assert.equal(log.user_id, 'm_rh');
++});
++
++T('ativar cria usuário com convite; e-mail existente vincula; e-mail na lixeira → 409', async () => {
++    const id = await colaborador({ email: 'novo.tec@x.com', cpf: '' });
++    let r = await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    assert.equal(r.body.data.situacao, 'ativo');
++    const u = await db.dbGet(`SELECT id, role, must_change_password FROM usuarios WHERE email = 'novo.tec@x.com'`);
++    assert.equal(u.role, 'tech');
++    assert.equal(Number(u.must_change_password), 1);
++    assert.equal(r.body.data.usuario_id, u.id);
++    assert.equal(r.body.conviteEmail, 'log');
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 409, 'já ativo');
++
++    const id2 = await colaborador({ email: 'EXISTE@x.com', cpf: '' });
++    const n = Number((await db.dbGet(`SELECT COUNT(*) AS n FROM usuarios`)).n);
++    r = await app.call('POST', `/api/rh/colaboradores/${id2}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.usuario_id, 'm_exist');
++    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM usuarios`)).n), n);
++
++    const id3 = await colaborador({ email: 'lixeira@x.com', cpf: '' });
++    r = await app.call('POST', `/api/rh/colaboradores/${id3}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 409);
++    assert.match(r.body.error, /excluído/);
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_colaboradores WHERE id = ?`, [id3])).situacao, 'em_admissao');
++
++    const id4 = await colaborador({ email: '', perfil_erp: 'nenhum', cpf: '' });
++    r = await app.call('POST', `/api/rh/colaboradores/${id4}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.usuario_id, null);
++});
++
++T('desligar exige motivo, desativa o usuário e derruba a sessão', async () => {
++    const id = await colaborador({ email: 'sai@x.com', cpf: '' });
++    let r = await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    const uid = r.body.data.usuario_id;
++    const tkDele = app.token(uid, 'tech');
++    r = await app.call('GET', '/api/rh/colaboradores', { tk: tkDele });
++    assert.notEqual(r.status, 401, 'token vale antes');
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/desligar`, { tk: tk.rh, body: { data: '2026-12-01' } });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/desligar`, { tk: tk.rh, body: { data: '2026-12-01', motivo: 'Pedido de demissão' } });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.situacao, 'desligado');
++    assert.equal(String(r.body.data.desligamento).slice(0, 10), '2026-12-01');
++    assert.equal(Number((await db.dbGet(`SELECT ativo FROM usuarios WHERE id = ?`, [uid])).ativo), 0);
++    r = await app.call('GET', '/api/rh/colaboradores', { tk: tkDele });
++    assert.equal(r.status, 401, 'sessão revogada');
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/situacao`, { tk: tk.rh, body: { situacao: 'ativo' } });
++    assert.equal(r.status, 409, 'desligado não volta por aqui');
++});
++
++T('situação: ativo ↔ afastado/férias', async () => {
++    const id = await colaborador({ cpf: '', perfil_erp: 'nenhum' });
++    await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    let r = await app.call('POST', `/api/rh/colaboradores/${id}/situacao`, { tk: tk.rh, body: { situacao: 'ferias' } });
++    assert.equal(r.body.data.situacao, 'ferias');
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/situacao`, { tk: tk.rh, body: { situacao: 'desligado' } });
++    assert.equal(r.status, 400);
++});
++
++T('rh não libera acesso Admin/RH; e-mail de Super Admin nunca é vinculado', async () => {
++    const id = await colaborador({ email: 'novo.adm@x.com', perfil_erp: 'admin', cpf: '' });
++    let r = await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 403);
++    r = await app.call('PATCH', `/api/rh/colaboradores/${id}`, { tk: tk.rh, body: { perfil_erp: 'rh' } });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: app.token('m_adm', 'admin') });
++    assert.equal(r.status, 200);
++    assert.equal((await db.dbGet(`SELECT role FROM usuarios WHERE email = 'novo.adm@x.com'`)).role, 'admin');
++
++    const id2 = await colaborador({ email: 'super@x.com', perfil_erp: 'tecnico', cpf: '' });
++    r = await app.call('POST', `/api/rh/colaboradores/${id2}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 409);
++    assert.equal(r.body.code, 'RH_USUARIO_CONFLITO');
++    assert.equal(Number((await db.dbGet(`SELECT ativo FROM usuarios WHERE id = 'm_super'`)).ativo), 1);
++});
++
++T('acesso criado: e-mail e perfil mudam só em Usuários; gestor precisa existir', async () => {
++    const id = await colaborador({ email: 'trava@x.com', cpf: '' });
++    await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    let r = await app.call('PATCH', `/api/rh/colaboradores/${id}`, { tk: tk.rh, body: { email: 'outro@x.com' } });
++    assert.equal(r.status, 409);
++    r = await app.call('PATCH', `/api/rh/colaboradores/${id}`, { tk: tk.rh, body: { email: 'trava@x.com', cargo: 'Ok' } });
++    assert.equal(r.status, 200, 'mesmo e-mail passa');
++    r = await app.call('PATCH', `/api/rh/colaboradores/${id}`, { tk: tk.rh, body: { gestor_id: 'nao_existe' } });
++    assert.equal(r.status, 400);
++});
++
++T('recontratação: acesso antigo volta a valer com novo login', async () => {
++    const id = await colaborador({ email: 'volta@x.com', cpf: '' });
++    let r = await app.call('POST', `/api/rh/colaboradores/${id}/ativar`, { tk: tk.rh });
++    const uid = r.body.data.usuario_id;
++    await app.call('POST', `/api/rh/colaboradores/${id}/desligar`, { tk: tk.rh, body: { motivo: 'Fim de contrato' } });
++    await new Promise((ok) => setTimeout(ok, 1100)); // novo login acontece depois da revogação
++    const id2 = await colaborador({ email: 'volta@x.com', cpf: '' });
++    r = await app.call('POST', `/api/rh/colaboradores/${id2}/ativar`, { tk: tk.rh });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    assert.equal(r.body.data.usuario_id, uid);
++    assert.equal(Number((await db.dbGet(`SELECT ativo FROM usuarios WHERE id = ?`, [uid])).ativo), 1);
++    r = await app.call('GET', '/api/rh/colaboradores', { tk: app.token(uid, 'tech') });
++    assert.notEqual(r.status, 401, 'token emitido depois da revogação vale');
++});
+diff --git a/cora-api/tests/rhContratacao.test.js b/cora-api/tests/rhContratacao.test.js
+new file mode 100644
+index 0000000..bcf17df
+--- /dev/null
++++ b/cora-api/tests/rhContratacao.test.js
+@@ -0,0 +1,95 @@
++// RH Fase 3 — contratar cria colaborador em admissão (PostgreSQL real; pula sem TEST_DATABASE_URL).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++delete process.env.SMTP_HOST; delete process.env.SMTP_USER;
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++const CONTRATO = { cargo: 'Técnico', area: 'Operação', tipo_contrato: 'CLT', admissao: '2026-11-10', cpf: '529.982.247-25', salario: '3500', perfil_erp: 'tecnico', gestor_id: 'k_rh' };
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['k_rh', 'rh'], ['k_fin', 'financeiro']]);
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao, quantidade) VALUES
++        ('vag_1', 'Uma vaga', 'd', 'CLT', 'aberta', 1), ('vag_2', 'Duas vagas', 'd', 'CLT', 'aberta', 2)`);
++    app = await startRhApp();
++    tk = { rh: app.token('k_rh', 'rh'), fin: app.token('k_fin', 'financeiro') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++let seq = 0;
++async function candidatura(vaga, etapa = 'proposta') {
++    seq += 1;
++    const f = new FormData(); f.append('nome', 'Pessoa ' + seq); f.append('email', `p${seq}@x.com`); f.append('telefone', '11999990000');
++    const r = await app.call('POST', `/api/rh/vagas/${vaga}/candidaturas`, { tk: tk.rh, form: f });
++    await db.dbRun(`UPDATE rh_candidaturas SET etapa = ? WHERE id = ?`, [etapa, r.body.data.id]);
++    return r.body.data.id;
++}
++const usuarios = async () => Number((await db.dbGet(`SELECT COUNT(*) AS n FROM usuarios`)).n);
++
++T('contratar de proposta cria colaborador em admissão e preenche a vaga', async () => {
++    const id = await candidatura('vag_1');
++    const antes = await usuarios();
++    let r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.fin, body: CONTRATO });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.rh, body: CONTRATO });
++    assert.equal(r.status, 201, JSON.stringify(r.body));
++    const col = r.body.data.colaborador;
++    assert.match(col.id, /^col_[0-9a-f]{12}$/);
++    assert.equal(col.situacao, 'em_admissao');
++    assert.equal(col.perfil_erp, 'tecnico');
++    assert.equal(col.email, `p${seq}@x.com`);
++    assert.equal(col.cpf_mascarado, '***.***.***-25');
++    assert.equal(col.cpf_cifrado, undefined);
++    assert.equal(r.body.data.vagaPreenchida, true);
++    assert.equal(await usuarios(), antes, 'usuário do ERP só na ativação');
++    assert.equal((await db.dbGet(`SELECT etapa FROM rh_candidaturas WHERE id = ?`, [id])).etapa, 'contratado');
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_vagas WHERE id = 'vag_1'`)).situacao, 'preenchida');
++    const log = await db.dbGet(`SELECT detalhes_json FROM logs_auditoria WHERE acao = 'RH_CONTRATADO' AND entidade_id = ?`, [col.id]);
++    assert.ok(log);
++    assert.ok(!JSON.stringify(log.detalhes_json).includes('52998224725'), 'CPF fora da auditoria');
++    assert.ok(!JSON.stringify(log.detalhes_json).includes('3500'), 'salário fora da auditoria');
++
++    r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.rh, body: CONTRATO });
++    assert.equal(r.status, 409);
++    assert.equal(r.body.code, 'RH_JA_CONTRATADO');
++    r = await app.call('POST', `/api/rh/candidaturas/${id}/etapa`, { tk: tk.rh, body: { para: 'triagem' } });
++    assert.equal(r.status, 409, 'contratado não reabre (o colaborador existe)');
++    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_colaboradores WHERE candidatura_id = ?`, [id])).n), 1);
++});
++
++T('vaga com 2 posições continua aberta após 1 contratação', async () => {
++    const id = await candidatura('vag_2', 'entrevista');
++    const r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.rh, body: { ...CONTRATO, cpf: '' } });
++    assert.equal(r.status, 201);
++    assert.equal(r.body.data.vagaPreenchida, false);
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_vagas WHERE id = 'vag_2'`)).situacao, 'aberta');
++});
++
++T('reprovado, CPF inválido e etapa genérica', async () => {
++    let id = await candidatura('vag_2', 'reprovado');
++    let r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.rh, body: CONTRATO });
++    assert.equal(r.status, 409);
++    id = await candidatura('vag_2');
++    const n = Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_colaboradores`)).n);
++    r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.rh, body: { ...CONTRATO, cpf: '111.111.111-11' } });
++    assert.equal(r.status, 400);
++    assert.equal(r.body.code, 'RH_CPF_INVALIDO');
++    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_colaboradores`)).n), n);
++    assert.equal((await db.dbGet(`SELECT etapa FROM rh_candidaturas WHERE id = ?`, [id])).etapa, 'proposta');
++    r = await app.call('POST', `/api/rh/candidaturas/${id}/etapa`, { tk: tk.rh, body: { para: 'contratado' } });
++    assert.equal(r.status, 409);
++    assert.equal(r.body.code, 'RH_USE_CONTRATAR');
++});
++
++T('CPF já usado por outro colaborador ativo → 409', async () => {
++    const id = await candidatura('vag_2');
++    const r = await app.call('POST', `/api/rh/candidaturas/${id}/contratar`, { tk: tk.rh, body: CONTRATO });
++    assert.equal(r.status, 409);
++    assert.equal(r.body.code, 'RH_CPF_DUPLICADO');
++});
+diff --git a/cora-api/tests/rhDocumentos.test.js b/cora-api/tests/rhDocumentos.test.js
+new file mode 100644
+index 0000000..c574b54
+--- /dev/null
++++ b/cora-api/tests/rhDocumentos.test.js
+@@ -0,0 +1,84 @@
++// RH Fase 3 — documentos privados do colaborador (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const { disponivel, prepararBanco } = require('./_pg');
++
++process.env.RH_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rhdocs-'));
++const T = disponivel ? test : test.skip;
++const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(1000, 0x20)]);
++const EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100, 1)]);
++let banco, app, db, tk;
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['d_rh', 'rh'], ['d_gestor', 'tech']]);
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao, gestor_id) VALUES ('col_doc', 'Doc', 'CLT', 'ativo', 'd_gestor')`);
++    app = await startRhApp();
++    tk = { rh: app.token('d_rh', 'rh'), gestor: app.token('d_gestor', 'tech') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++function form(categoria, buf, nome = 'aso.pdf') {
++    const f = new FormData();
++    if (categoria) f.append('categoria', categoria);
++    if (buf) f.append('arquivo', new Blob([buf]), nome);
++    return f;
++}
++
++T('envio: tipos, tamanho e categoria', async () => {
++    let r = await app.call('POST', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.gestor, form: form('aso', PDF) });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.rh, form: form('aso', EXE, 'aso.pdf') });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.rh, form: form('xyz', PDF) });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.rh, form: form('aso', Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)])) });
++    assert.equal(r.status, 413);
++    r = await app.call('POST', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.rh, form: form('aso', PDF, 'ASO admissão.pdf') });
++    assert.equal(r.status, 201, JSON.stringify(r.body));
++    assert.equal(r.body.data.caminho, undefined);
++    assert.equal(r.body.data.nome_original, 'ASO admissão.pdf');
++});
++
++T('download auditado, gestor não acessa, remoção', async () => {
++    const lista = await app.call('GET', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.rh });
++    assert.equal(lista.status, 200);
++    const arq = lista.body.data[0];
++    assert.equal(arq.caminho, undefined);
++    let r = await app.call('GET', `/api/rh/arquivos/${arq.id}`, { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.equal(r.headers.get('cache-control'), 'no-store');
++    assert.match(r.headers.get('content-disposition'), /^attachment/);
++    assert.equal(Buffer.compare(r.body, PDF), 0);
++    r = await app.call('GET', `/api/rh/arquivos/${arq.id}`, { tk: tk.gestor });
++    assert.equal(r.status, 404);
++    r = await app.call('GET', '/api/rh/colaboradores/col_doc/arquivos', { tk: tk.gestor });
++    assert.equal(r.status, 403);
++    r = await app.call('GET', '/api/rh/colaboradores/col_doc', { tk: tk.rh });
++    assert.equal(r.body.data.ultimosAcessos.length, 1);
++    assert.equal(r.body.data.ultimosAcessos[0].nome_original, 'ASO admissão.pdf');
++
++    const caminho = (await db.dbGet(`SELECT caminho FROM rh_arquivos WHERE id = ?`, [arq.id])).caminho;
++    r = await app.call('DELETE', `/api/rh/arquivos/${arq.id}`, { tk: tk.gestor });
++    assert.equal(r.status, 403);
++    r = await app.call('DELETE', `/api/rh/arquivos/${arq.id}`, { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.ok(fs.existsSync(caminho), 'arquivo fica guardado pelo prazo legal (só sai da ficha)');
++    r = await app.call('GET', `/api/rh/arquivos/${arq.id}`, { tk: tk.rh });
++    assert.equal(r.status, 404);
++    const log = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'RH_ARQUIVO_REMOVIDO' AND entidade_id = ?`, [arq.id]);
++    assert.equal(Number(log.n), 1);
++});
++
++test('nginx aceita os uploads do RH (até 10 MB)', () => {
++    const conf = fs.readFileSync(path.join(__dirname, '..', '..', 'nginx', 'conf.d', 'default.conf'), 'utf8');
++    assert.match(conf, /location \/api\/rh\/ \{\s*client_max_body_size 11m;/);
++    assert.match(conf, /location \^~ \/api\/rh\/integracao\/ \{\s*return 404;/, 'integração continua fechada');
++});
+diff --git a/cora-api/tests/rhIntegracaoCandidaturas.test.js b/cora-api/tests/rhIntegracaoCandidaturas.test.js
+index 74c0041..ff9e52b 100644
+--- a/cora-api/tests/rhIntegracaoCandidaturas.test.js
++++ b/cora-api/tests/rhIntegracaoCandidaturas.test.js
+@@ -54,11 +54,12 @@ const DADOS = { vaga_id: 'vag_s', nome: 'Bruno Site', email: 'Bruno@Exemplo.com'
+ 
+ T('3 envios com a mesma chave → 1 candidatura, mesmo id', async () => {
+     const chave = 'idem-123';
+-    const a = await enviar(DADOS, { chave, nome: 'currículo São.pdf' });
+-    assert.equal(a.status, 201, JSON.stringify(a.body));
+     const agora = Math.floor(Date.now() / 1000);
+-    const b = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 1 });
+-    const c = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 2 });
++    // carimbos diferentes: a mesma assinatura repetida seria recusada como repetição
++    const a = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 10 });
++    assert.equal(a.status, 201, JSON.stringify(a.body));
++    const b = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 20 });
++    const c = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 30 });
+     assert.equal(b.status, 200); assert.equal(c.status, 200);
+     assert.equal(b.body.data.id, a.body.data.id); assert.equal(c.body.data.id, a.body.data.id);
+     const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_candidaturas WHERE vaga_id = 'vag_s'`);
+diff --git a/cora-api/tests/rhRotasIntegracao.test.js b/cora-api/tests/rhRotasIntegracao.test.js
+index 58fe66a..b94f31e 100644
+--- a/cora-api/tests/rhRotasIntegracao.test.js
++++ b/cora-api/tests/rhRotasIntegracao.test.js
+@@ -127,7 +127,7 @@ T('origem_ref: repetir a criação devolve a mesma vaga (200)', async () => {
+     const body = { ...VAGA, titulo: 'Importada do site', origem_ref: 'site:42' };
+     const a = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body });
+     assert.equal(a.status, 201);
+-    const b = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body, ts: Math.floor(Date.now() / 1000) - 1 });
++    const b = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body, ts: Math.floor(Date.now() / 1000) - 15 });
+     assert.equal(b.status, 200);
+     assert.equal(b.body.data.id, a.body.data.id);
+     const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_vagas WHERE origem_ref = 'site:42'`);
+diff --git a/cora-api/tests/rhTelas.test.js b/cora-api/tests/rhTelas.test.js
+index 162eaa8..6cbb9f5 100644
+--- a/cora-api/tests/rhTelas.test.js
++++ b/cora-api/tests/rhTelas.test.js
+@@ -9,6 +9,8 @@ const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+ const TELAS = [
+     ['admin/rh-vagas.html', 'js/pages/admin__rh-vagas.js'],
+     ['admin/rh-vaga.html', 'js/pages/admin__rh-vaga.js'],
++    ['admin/rh-colaboradores.html', 'js/pages/admin__rh-colaboradores.js'],
++    ['admin/rh-colaborador.html', 'js/pages/admin__rh-colaborador.js'],
+ ];
+ 
+ for (const [html, js] of TELAS) {
+@@ -38,3 +40,12 @@ test('menu, redirecionamento e perfil RH ligados', () => {
+     assert.equal((users.match(/<option value="rh">RH<\/option>/g) || []).length, 3, 'opção RH em cadastro, edição e filtro');
+     assert.match(ler('js/pages/admin__users.js'), /rh:\s*'<span class="badge/, 'etiqueta do perfil RH');
+ });
++
++test('Fase 3: menu Colaboradores e contratação pelo quadro', () => {
++    assert.match(ler('js/utils.js'), /navRhColab/, 'link Colaboradores no menu');
++    const quadro = ler('js/pages/admin__rh-vaga.js');
++    assert.match(quadro, /\/contratar/, 'quadro chama a rota de contratação');
++    assert.match(ler('admin/rh-vaga.html'), /id="modalContratar"/);
++    const ficha = ler('js/pages/admin__rh-colaborador.js');
++    for (const rota of ['/ativar', '/desligar', '/situacao', '/cpf', '/arquivos']) assert.ok(ficha.includes(rota), rota);
++});
+diff --git a/docs/RH-FASE-3.md b/docs/RH-FASE-3.md
+new file mode 100644
+index 0000000..ae95aef
+--- /dev/null
++++ b/docs/RH-FASE-3.md
+@@ -0,0 +1,39 @@
++# Módulo de RH — Fase 3: contratação, colaboradores, desligamento e documentos
++
++**Data:** 01/11/2026 · Plano: `docs/superpowers/plans/2026-11-01-rh-fase3-colaboradores.md` · Spec: `docs/superpowers/specs/2026-10-31-modulo-rh-design.md` (3D, 3E, 4B, 5)
++
++## O que muda
++| Onde | O quê |
++|---|---|
++| Quadro da vaga | Mover para **Contratado** abre o formulário de contratação (cargo, área, contrato, admissão, gestor, salário, CPF, acesso ao ERP). Cria o colaborador **em admissão**. Quando os contratados chegam ao número de vagas, a vaga vira **Preenchida** e sai do site. Contratado não volta para outra etapa. |
++| Menu RH → **Colaboradores** | Lista com busca e filtro por situação (contatos mascarados). |
++| Ficha do colaborador | Dados, editar, "Ver CPF" (registrado na auditoria), situação (ativo/afastado/férias), **Ativar** (conclui a admissão e cria/vincula o acesso ao ERP com convite por e-mail), **Desligar** (data + motivo; acesso desativado e sessões encerradas na hora), **Documentos** e **últimos acessos**. |
++| Documentos | ASO, identidade, comprovante, contrato, contrato assinado, certificado, outro. PDF/JPG/PNG até 10 MB. Só RH, Admin e Super Admin abrem; cada abertura vai para a auditoria. "Remover" tira da ficha, mas o arquivo fica guardado pelo prazo legal. |
++
++## Regras de acesso
++| Perfil | Pode |
++|---|---|
++| Super Admin, Admin | Tudo, inclusive liberar acesso **Admin** ou **RH** ao ativar. Só o Super Admin desliga quem tem acesso Admin. |
++| RH | Contratar, editar, ativar com acesso Técnico/Financeiro/sem acesso, desligar, documentos. |
++| Gestor (gestor do colaborador) | Vê a ficha da sua equipe, sem CPF, salário, documentos e campos internos. |
++| Técnico, Financeiro, Cliente | Nada. |
++
++- CPF e salário ficam só cifrados no banco (`DB_ENCRYPTION_KEY`); a troca de chave (`scripts/rotate-db-encryption-key.js`) já inclui essas colunas.
++- Ativar só vincula um acesso existente se for do mesmo perfil, não for Admin/Super Admin e não pertencer a outro colaborador ativo. Recontratação reativa o acesso antigo.
++- Com o acesso criado, e-mail e perfil do colaborador mudam na tela de **Usuários**.
++
++## Correção junto (sessões)
++"Forçar novo login" (desligamento, exclusão de usuário e outras ações administrativas) passa a derrubar só os tokens emitidos **antes** da revogação. Antes, a pessoa ficava 30 dias sem conseguir entrar mesmo fazendo login de novo (afetava também a restauração de usuários).
++
++## Publicação
++Só o ERP (commit + push no GitHub Desktop; deploy automático). O deploy aplica também o nginx: `location /api/rh/` aceita uploads de até 11 MB (antes o limite geral de 2 MB barrava currículos maiores). Nenhuma variável nova.
++
++## Roteiro de teste no navegador
++1. Numa vaga aberta, leve um candidato até **Proposta** e mova para **Contratado** → preencha e confirme → abre a ficha "Em admissão".
++2. **Ativar** → a pessoa recebe o e-mail de acesso; o usuário aparece em Usuários com perfil Técnico.
++3. Envie um ASO em PDF → baixe → confira em "Últimos acessos".
++4. **Ver CPF** → mostra completo.
++5. **Desligar** → a sessão da pessoa cai na hora; ela não entra mais.
++
++## Fica para a Fase 3b
++Contrato automático (modelos CLT/PJ), n8n, assinatura pela Autentique, ativação automática após assinatura e aviso às demais candidaturas quando a vaga é preenchida.
+diff --git a/docs/superpowers/plans/2026-11-01-rh-fase3-colaboradores.md b/docs/superpowers/plans/2026-11-01-rh-fase3-colaboradores.md
+new file mode 100644
+index 0000000..b868c4d
+--- /dev/null
++++ b/docs/superpowers/plans/2026-11-01-rh-fase3-colaboradores.md
+@@ -0,0 +1,115 @@
++# Módulo de RH — Fase 3 (Contratação, Colaboradores, Desligamento, Documentos) Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
++
++**Goal:** Mover um candidato para "contratado" cria o colaborador "em admissão"; o RH mantém a ficha, ativa (criando o usuário do ERP com convite), desliga (desativando o usuário e revogando sessões) e guarda documentos privados com auditoria de cada acesso.
++
++**Architecture:** Nova tabela `rh_colaboradores` (CPF e salário cifrados com `crypto.js`), regras em `cora-api/services/rh/colaboradores.js`, rotas novas no mesmo `routes/rh.js` (padrão da Fase 1), criação de usuário extraída de `routes/crm.js` para `services/UsuarioService.js` e reutilizada. Telas `admin/rh-colaboradores.html` e `admin/rh-colaborador.html` + modal "Contratar" no quadro da vaga.
++
++**Tech Stack:** Node 20 / Express 5, PostgreSQL 16, `node:test` com PG real (`TEST_DATABASE_URL`), multer 2, frontend CSP-safe (`data-on-*` + `window.__cspScope`).
++
++**Spec:** `docs/superpowers/specs/2026-10-31-modulo-rh-design.md` — seções 2 (`rh_colaboradores`, `rh_arquivos`), 3D, 3E, 4B, 5 (perfis), 8 (Fase 3).
++
++## Global Constraints
++- Prefixo de id `col_`; `tenant_id TEXT NOT NULL DEFAULT 'tnt_default'`; tabela criada em `db/ensureSchema.js` (idempotente).
++- `rh_colaboradores`: `nome`, `cpf_cifrado`, `cpf_final` (2 últimos dígitos), `email`, `telefone`, `cargo`, `area`, `tipo_contrato` (CLT/PJ/Estagio/Freelancer), `admissao` (DATE), `desligamento` (DATE), `motivo_desligamento`, `gestor_id`, `situacao` (em_admissao, ativo, afastado, ferias, desligado), `usuario_id` (UNIQUE, opcional), `perfil_erp` (tecnico, financeiro, rh, admin, nenhum), `candidatura_id` (UNIQUE, opcional), `salario_cifrado`, `created_at`, `updated_at`.
++- CPF e salário: AES-256-GCM via `cora-api/crypto.js` (`encrypt`/`decrypt`, `DB_ENCRYPTION_KEY`); nunca em log, auditoria ou lista. Exibição mascarada `***.***.***-NN`.
++- Documentos do colaborador: categorias `contrato, contrato_assinado, aso, documento_identidade, comprovante, certificado, outro`; PDF/JPG/PNG; até **10 MB**; download só RH/Admin/Super Admin com `Cache-Control: no-store`, `Content-Disposition: attachment`; cada abertura → `logs_auditoria` `RH_ARQUIVO_ABERTO`.
++- Gestor de área (= `gestor_id` do colaborador) vê a ficha **sem** CPF, salário e documentos. Técnico/financeiro/cliente: nada.
++- O usuário do ERP **não** é criado na contratação. Nesta fase, o RH conclui a admissão com "Ativar" (que cria o usuário e envia o convite); a Fase 3b automatiza isso após o contrato assinado.
++- Contrato (`rh_contratos`), fila do n8n e Autentique ficam para a Fase 3b. O aviso opcional às demais candidaturas quando a vaga é preenchida também fica para depois.
++
++## Review Focus
++1. Contratar duas vezes a mesma candidatura (duplo clique) → um colaborador; a segunda resposta 409 `RH_JA_CONTRATADO`.
++2. Ativar colaborador cujo e-mail já é de um usuário do ERP → vincula ao usuário existente (sem duplicar); e-mail de usuário na lixeira → 409 com a mensagem da tela de usuários.
++3. Desligar colaborador vinculado → `usuarios.ativo = 0` e o token atual dele passa a receber 401.
++4. CPF inválido (dígitos verificadores) ou já usado por outro colaborador ativo → 400/409, nada gravado.
++5. Gestor de área abrindo a ficha via API → sem `cpf`, `salario`, `arquivos`; `GET /api/rh/arquivos/:id` de documento → 404.
++
++---
++
++### Task 1: Tabela e regras do colaborador
++
++**Files:**
++- Modify: `cora-api/db/ensureSchema.js` (tabela + índices `idx_rh_colab_situacao (tenant_id, situacao)`, `UNIQUE(usuario_id)`, `UNIQUE(candidatura_id)`)
++- Create: `cora-api/services/rh/colaboradores.js`
++- Modify: `cora-api/services/rh/storage.js` (`TIPOS_POR_CATEGORIA` + 7 categorias de documento → `[pdf, png, jpg]`; `LIMITE_DOCUMENTO = 10 MB`; `uploadDocumento` = multer `.single('arquivo')`, 10 MB)
++- Modify: `cora-api/scripts/rotate-db-encryption-key.js` (incluir `rh_colaboradores.cpf_cifrado` e `salario_cifrado`)
++- Test: `cora-api/tests/rhColaboradores.test.js`
++
++**Interfaces — Produces:**
++- `SITUACOES_COLAB`, `PERFIS_ERP = ['tecnico','financeiro','rh','admin','nenhum']`, `CATEGORIAS_DOC`
++- `validarCpf(cpf: string) -> string` (só dígitos; lança `RH_CPF_INVALIDO` 400)
++- `validarDadosColaborador(body, {parcial}) -> {campos}` (campos em claro; `cpf` → `cpf_cifrado` + `cpf_final`; `salario` → `salario_cifrado`)
++- `colaboradorPublico(row, {verSensivel: bool}) -> object` (sem `*_cifrado`; `cpf_mascarado`; `salario` só se `verSensivel`)
++- `podeVerColaborador(auditInfo, col)`, `podeVerSensivel(auditInfo)` (= staff RH)
++
++- [ ] **Step 1: Testes** — `validarCpf('529.982.247-25')` → `'52998224725'`; `'111.111.111-11'` e `'123'` → `RH_CPF_INVALIDO`; `validarDadosColaborador({nome:'A', cpf:'52998224725', salario:'3500', tipo_contrato:'CLT', admissao:'2026-11-10', perfil_erp:'tecnico'})` devolve `cpf_final:'25'` e `cpf_cifrado` ≠ CPF e `decrypt(cpf_cifrado) === '52998224725'`; `perfil_erp:'x'` → 400; `colaboradorPublico(row,{verSensivel:false})` não tem `salario`, `cpf_cifrado`, `salario_cifrado` e tem `cpf_mascarado:'***.***.***-25'`; gestor (`gestor_id` = userId) pode ver, técnico qualquer não; `validarArquivo(PNG, 'aso', LIMITE_DOCUMENTO)` aceita e `validarArquivo(DOCX,'aso')` recusa; ensureSchema em PG cria a tabela (consulta `information_schema.columns`).
++- [ ] **Step 2:** rodar `node --test tests/rhColaboradores.test.js` → FAIL.
++- [ ] **Step 3:** implementar (CPF: algoritmo padrão dos dois dígitos verificadores; recusa 11 dígitos iguais).
++- [ ] **Step 4:** PASS + suíte completa (`/tmp/rhtest.sh`).
++- [ ] **Step 5:** commit `feat(rh): colaboradores — tabela, CPF/salário cifrados, categorias de documento`.
++
++### Task 2: Contratação (candidatura → colaborador em admissão)
++
++**Files:**
++- Modify: `cora-api/services/rh/candidaturas.js` (`moverEtapa` para `contratado` → 409 `RH_USE_CONTRATAR` "Use o botão Contratar"; remove `RH_ETAPA_FASE3`; ajustar testes antigos que esperavam `RH_ETAPA_FASE3`)
++- Modify: `cora-api/services/rh/colaboradores.js` (`contratar`)
++- Modify: `cora-api/routes/rh.js` (`POST /candidaturas/:id/contratar`, `soStaff`)
++- Test: `cora-api/tests/rhContratacao.test.js`
++
++**Interfaces — Produces:** `contratar(db, {candidatura, vaga, candidato, dados, autorId, tenantId}) -> {colaborador, vagaPreenchida: bool}`.
++- Pré-condição: candidatura em `proposta` (ou `entrevista`/`teste_tecnico`); final → 409 `RH_TRANSICAO_INVALIDA`.
++- Sem transação no adaptador: insere o colaborador (UNIQUE `candidatura_id` → 409 `RH_JA_CONTRATADO`), depois `UPDATE rh_candidaturas SET etapa='contratado' ... WHERE id=? AND etapa=?`; se não mudou, apaga o colaborador e 409 `RH_TRANSICAO_INVALIDA`.
++- Nome/e-mail/telefone vêm do candidato (o corpo pode corrigir); evento `etapa` com texto `Contratado — colaborador <col_id>`; auditoria `RH_CONTRATADO` (sem CPF/salário).
++- Contratados da vaga ≥ `quantidade` → vaga `preenchida` + `encerrada_em` + `avisarVagasMudaram()`.
++
++- [ ] **Step 1: Testes (PG real):** contratar de `proposta` → 201, colaborador `em_admissao`, `perfil_erp` gravado, candidatura `contratado`, nenhum usuário novo em `usuarios`; segunda chamada → 409 `RH_JA_CONTRATADO` e 1 colaborador; vaga `quantidade=1` vira `preenchida`, com `quantidade=2` continua `aberta`; candidatura `reprovado` → 409; CPF inválido → 400 e nada gravado; financeiro → 403; `POST /etapa {para:'contratado'}` → 409 `RH_USE_CONTRATAR`; auditoria não contém o CPF (`detalhes_json` não inclui os dígitos).
++- [ ] **Step 2–4:** FAIL → implementar → PASS + suíte.
++- [ ] **Step 5:** commit `feat(rh): contratar cria colaborador em admissão`.
++
++### Task 3: Ficha, ativação e desligamento
++
++**Files:**
++- Create: `cora-api/services/UsuarioService.js` (extraído de `POST /equipe` em `routes/crm.js`, que passa a usá-lo)
++- Modify: `cora-api/routes/crm.js`, `cora-api/routes/rh.js`, `cora-api/services/rh/colaboradores.js`
++- Test: `cora-api/tests/rhColaboradoresRotas.test.js`
++
++**Interfaces — Produces:**
++- `UsuarioService.criarComConvite({ name, email, role, tenantId, criadoPor, clientId? }) -> { usuario, conviteEmail }` (lança `{status:409, message}` igual às mensagens atuais de e-mail duplicado/lixeira; mantém `tenant_users` e o convite `novo`).
++- Rotas (`/api/rh`): `GET /colaboradores?situacao=&busca=` (staff: todos; gestor: só os dele), `GET /colaboradores/:id` (ficha + `ultimosAcessos` aos documentos para staff), `PATCH /colaboradores/:id` (staff; campos de `validarDadosColaborador` parcial; não muda `situacao` para `desligado`), `POST /colaboradores/:id/ativar` (staff; `em_admissao` → `ativo`; `perfil_erp ≠ nenhum` e sem `usuario_id`: usuário existente ativo com o e-mail → vincula; senão `criarComConvite` com role = `perfil_erp`), `POST /colaboradores/:id/situacao {situacao: ativo|afastado|ferias}`, `POST /colaboradores/:id/desligar {data, motivo}` (motivo obrigatório; `usuarios.ativo=0` + `JWTBlacklistService.revokeAllForUser(usuario_id,'desligamento',autor)`), `POST /colaboradores/:id/cpf` (staff; devolve o CPF completo; auditoria `RH_CPF_VISUALIZADO`).
++- Auditoria: `RH_COLABORADOR_EDITADO`, `RH_COLABORADOR_ATIVADO`, `RH_DESLIGADO`.
++
++- [ ] **Step 1: Testes:** lista do RH mostra `cpf_mascarado` e nunca `cpf_cifrado`; gestor vê só o dele e sem `salario`; técnico → 403; ativar com `perfil_erp:'tecnico'` cria usuário `tecnico` com `must_change_password=1` e e-mail em modo log; ativar com e-mail de usuário existente vincula sem criar; e-mail de usuário excluído → 409; desligar sem motivo → 400; desligar vinculado → `usuarios.ativo=0` e chamada com o token antigo do usuário em `/api/rh/vagas` → 401 (usar `checkRevokedToken` no app de teste); `POST /cpf` devolve os dígitos e grava `RH_CPF_VISUALIZADO`; `POST /equipe` do CRM continua passando nos testes existentes.
++- [ ] **Step 2–4:** FAIL → implementar → PASS + suíte.
++- [ ] **Step 5:** commit `feat(rh): ficha do colaborador, ativação com usuário e desligamento`.
++
++### Task 4: Documentos privados
++
++**Files:** Modify `cora-api/routes/rh.js`; Test `cora-api/tests/rhDocumentos.test.js`
++
++**Interfaces — Produces:** `POST /colaboradores/:id/arquivos` (staff; multipart `arquivo` + `categoria`), `GET /colaboradores/:id/arquivos` (staff; lista sem `caminho`), `DELETE /arquivos/:id` (staff; `removido_em`, arquivo apagado do disco; `RH_ARQUIVO_REMOVIDO`), `GET /arquivos/:id` estendido: `dono_tipo='colaborador'` exige staff (gestor → 404).
++
++- [ ] **Step 1: Testes:** PDF 1 KB categoria `aso` → 201; `.exe` → 400; 10 MB + 1 → 413; categoria inválida → 400; download pelo RH → 200 com `no-store`/`attachment` e grava `RH_ARQUIVO_ABERTO`; gestor → 404; após `DELETE`, download → 404; `GET /colaboradores/:id` traz `ultimosAcessos` com o acesso feito.
++- [ ] **Step 2–4:** FAIL → implementar → PASS + suíte.
++- [ ] **Step 5:** commit `feat(rh): documentos privados do colaborador com auditoria`.
++
++### Task 5: Telas
++
++**Files:**
++- Create: `admin/rh-colaboradores.html`, `js/pages/admin__rh-colaboradores.js` (lista com busca/filtro por situação; cards com cargo, área, situação, admissão)
++- Create: `admin/rh-colaborador.html`, `js/pages/admin__rh-colaborador.js` (ficha: dados + editar; "Ver CPF"; situação; Ativar; Desligar com modal de data/motivo; documentos com upload/baixar/remover; últimos acessos)
++- Modify: `admin/rh-vaga.html`, `js/pages/admin__rh-vaga.js` (mover para "Contratado" abre modal Contratar: cargo, área, tipo, admissão, gestor, salário, CPF, perfil do ERP; sucesso → link para a ficha)
++- Modify: `js/utils.js#injetarLinkRh` (link "Colaboradores" para staff RH)
++- Test: `cora-api/tests/rhTelas.test.js` (novas páginas na lista; todo `data-on-*` tem `def` no escopo CSP; sem `onclick=`/`<script>` inline)
++
++- [ ] **Step 1:** acrescentar as páginas ao teste de telas → FAIL.
++- [ ] **Step 2:** implementar no padrão visual de `admin/rh-vagas.html` (mesmos componentes `card`, `badge`, `modal`).
++- [ ] **Step 3:** PASS + suíte; abrir as telas num navegador headless (Playwright) com a API de teste e conferir que carregam sem erro de console.
++- [ ] **Step 4:** commit `feat(rh): telas de colaboradores e contratação`.
++
++### Task 6: Documentação e publicação
++- [ ] `docs/RH-FASE-3.md` (o que muda, perfis, roteiro de teste: contratar → ficha → ativar → login do novo usuário → documento → desligar → login recusado) + doc do projeto `claude/RH-FASE-3.md`.
++- [ ] Revisão final (subagente) sobre `git diff <base>..HEAD`; corrigir críticos/importantes.
++- [ ] Patch para a pasta do usuário, commit/push pelo GitHub Desktop, conferir em produção.
++- [ ] **Lembrar o responsável:** atualizar o repositório `Site-Renostter` no GitHub com o código da Fase 2 (hoje só na VPS).
+diff --git a/js/pages/admin__rh-colaborador.js b/js/pages/admin__rh-colaborador.js
+new file mode 100644
+index 0000000..81e462c
+--- /dev/null
++++ b/js/pages/admin__rh-colaborador.js
+@@ -0,0 +1,227 @@
++/* ── bloco de escopo (CSP: handlers data-on-* resolvidos por window.__cspScope) ── */
++;(function () {
++  var s = window.__cspScope || (window.__cspScope = {});
++  function def(n, g, st) { Object.defineProperty(s, n, { configurable: true, enumerable: true, get: g, set: st }); }
++  def('auth', function () { return typeof auth !== 'undefined' ? auth : undefined; }, function (v) { auth = v; });
++  def('openModal', function () { return typeof openModal !== 'undefined' ? openModal : undefined; }, function (v) { openModal = v; });
++  def('closeModal', function () { return typeof closeModal !== 'undefined' ? closeModal : undefined; }, function (v) { closeModal = v; });
++  def('abrirEdicao', function () { return typeof abrirEdicao !== 'undefined' ? abrirEdicao : undefined; }, function (v) { abrirEdicao = v; });
++  def('salvarEdicao', function () { return typeof salvarEdicao !== 'undefined' ? salvarEdicao : undefined; }, function (v) { salvarEdicao = v; });
++  def('verCpf', function () { return typeof verCpf !== 'undefined' ? verCpf : undefined; }, function (v) { verCpf = v; });
++  def('ativar', function () { return typeof ativar !== 'undefined' ? ativar : undefined; }, function (v) { ativar = v; });
++  def('mudarSituacao', function () { return typeof mudarSituacao !== 'undefined' ? mudarSituacao : undefined; }, function (v) { mudarSituacao = v; });
++  def('abrirDesligar', function () { return typeof abrirDesligar !== 'undefined' ? abrirDesligar : undefined; }, function (v) { abrirDesligar = v; });
++  def('confirmarDesligamento', function () { return typeof confirmarDesligamento !== 'undefined' ? confirmarDesligamento : undefined; }, function (v) { confirmarDesligamento = v; });
++  def('enviarDocumento', function () { return typeof enviarDocumento !== 'undefined' ? enviarDocumento : undefined; }, function (v) { enviarDocumento = v; });
++  def('baixarDocumento', function () { return typeof baixarDocumento !== 'undefined' ? baixarDocumento : undefined; }, function (v) { baixarDocumento = v; });
++  def('removerDocumento', function () { return typeof removerDocumento !== 'undefined' ? removerDocumento : undefined; }, function (v) { removerDocumento = v; });
++})();
++/* ── fim do bloco de escopo ── */
++
++const session = auth.protect(['superadmin', 'admin', 'rh', 'tecnico', 'tech', 'financeiro']);
++if (!session) throw new Error('Acesso negado');
++const STAFF = ['superadmin', 'admin', 'rh'].includes(session.role);
++const COL_ID = new URLSearchParams(window.location.search).get('id');
++
++const SITUACAO_COLAB = {
++    em_admissao: ['Em admissão', 'badge-yellow'], ativo: ['Ativo', 'badge-green'], afastado: ['Afastado', 'badge-orange'],
++    ferias: ['Férias', 'badge-blue'], desligado: ['Desligado', 'badge-gray'],
++};
++const TIPO = { CLT: 'CLT', PJ: 'PJ', Estagio: 'Estágio', Freelancer: 'Freelancer' };
++const PERFIL = { tecnico: 'Técnico', financeiro: 'Financeiro', rh: 'RH', admin: 'Admin', nenhum: 'Sem acesso' };
++const CATEGORIA = { aso: 'ASO', documento_identidade: 'Documento de identidade', comprovante: 'Comprovante', contrato: 'Contrato',
++    contrato_assinado: 'Contrato assinado', certificado: 'Certificado', outro: 'Outro' };
++
++let col = null;
++let cpfVisivel = null;
++
++async function api(method, url, body, isForm) {
++    const headers = Object.assign({}, auth.authHeader());
++    if (!isForm && body !== undefined) headers['Content-Type'] = 'application/json';
++    const res = await fetch('/api/rh' + url, { method, headers, body: body === undefined ? undefined : (isForm ? body : JSON.stringify(body)) });
++    const data = await res.json().catch(() => ({}));
++    if (res.status === 401) { toast('Sessão expirada', 'Entre de novo.', 'error'); throw new Error('401'); }
++    if (!res.ok || data.success === false) throw new Error(data.error || ('Erro ' + res.status));
++    return data;
++}
++const avisarErro = (titulo) => (e) => { if (e.message !== '401') toast(titulo, e.message, 'error'); };
++const fmtData = (d) => { if (!d) return '—'; const s = String(d).slice(0, 10).split('-'); return s.length === 3 ? `${s[2]}/${s[1]}/${s[0]}` : String(d); };
++const dataHora = (d) => { try { return new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); } catch (e) { return String(d || ''); } };
++const tamanho = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
++
++async function carregar() {
++    try {
++        col = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}`)).data;
++        render();
++    } catch (e) {
++        if (e.message === '401') return;
++        document.getElementById('dados').innerHTML = `<dt>Erro</dt><dd>${esc(e.message)}</dd>`;
++    }
++}
++
++function render() {
++    const [rot, cls] = SITUACAO_COLAB[col.situacao] || [col.situacao, 'badge-gray'];
++    document.getElementById('titulo').textContent = col.nome;
++    const badge = document.getElementById('badgeSituacao');
++    badge.textContent = rot; badge.className = 'badge ' + cls;
++    const linha = (rotulo, valor) => `<dt>${esc(rotulo)}</dt><dd>${valor}</dd>`;
++    const cpf = col.cpf_mascarado
++        ? `${esc(cpfVisivel || col.cpf_mascarado)}${STAFF && !cpfVisivel ? ' <button class="btn btn-ghost btn-sm" data-on-click="verCpf()">Ver CPF</button>' : ''}`
++        : '—';
++    document.getElementById('dados').innerHTML = [
++        linha('Cargo', esc(col.cargo || '—')), linha('Área', esc(col.area || '—')),
++        linha('Contrato', esc(TIPO[col.tipo_contrato] || col.tipo_contrato || '—')),
++        linha('Admissão', fmtData(col.admissao)),
++        col.situacao === 'desligado' ? linha('Desligamento', `${fmtData(col.desligamento)} — ${esc(col.motivo_desligamento || '')}`) : '',
++        linha('Gestor', esc(col.gestor_nome || '—')),
++        linha('E-mail', esc(col.email || '—')), linha('Telefone', esc(col.telefone || '—')),
++        STAFF ? linha('CPF', cpf) : '',
++        STAFF ? linha('Salário / valor', esc(col.salario || '—')) : '',
++        linha('Acesso ao ERP', col.usuario_id
++            ? `${esc(PERFIL[col.perfil_erp] || col.perfil_erp)} · ${Number(col.usuario_ativo) === 1 ? 'ativo' : 'desativado'}`
++            : esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? `${PERFIL[col.perfil_erp]} (criado ao ativar)` : 'Sem acesso')),
++    ].join('');
++
++    const acoes = [];
++    if (STAFF && col.situacao === 'em_admissao') acoes.push('<button class="btn btn-success btn-sm" data-on-click="ativar()">Ativar (concluir admissão)</button>');
++    if (STAFF && ['ativo', 'afastado', 'ferias'].includes(col.situacao)) {
++        for (const s of ['ativo', 'afastado', 'ferias']) {
++            if (s !== col.situacao) acoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="mudarSituacao('${s}')">Marcar ${esc(SITUACAO_COLAB[s][0].toLowerCase())}</button>`);
++        }
++    }
++    if (STAFF && col.situacao !== 'desligado') acoes.push('<button class="btn btn-danger btn-sm" data-on-click="abrirDesligar()">Desligar</button>');
++    document.getElementById('acoesTopo').innerHTML = acoes.join('');
++    document.getElementById('btnEditar').style.display = STAFF && col.situacao !== 'desligado' ? '' : 'none';
++
++    if (STAFF) {
++        document.getElementById('cardDocumentos').style.display = '';
++        document.getElementById('cardAcessos').style.display = '';
++        const docs = col.arquivos || [];
++        document.getElementById('documentos').innerHTML = docs.length ? docs.map((a) => `<li>
++            <div><strong>${esc(CATEGORIA[a.categoria] || a.categoria)}</strong><small>${esc(a.nome_original || '')} · ${tamanho(Number(a.tamanho))} · ${esc(dataHora(a.created_at))}</small></div>
++            <span class="acoes-linha"><button class="btn btn-ghost btn-sm" data-on-click="baixarDocumento('${a.id}')">Baixar</button>
++            <button class="btn btn-ghost btn-sm" data-on-click="removerDocumento('${a.id}')">Remover</button></span></li>`).join('')
++            : '<li class="td-muted">Nenhum documento.</li>';
++        const ac = col.ultimosAcessos || [];
++        document.getElementById('acessos').innerHTML = ac.length ? ac.map((x) => `<li><div>${esc(x.user_name || '—')}<small>${esc(x.nome_original || '')}</small></div>
++            <small>${esc(dataHora(x.created_at))}</small></li>`).join('') : '<li class="td-muted">Nenhum acesso registrado.</li>';
++    }
++}
++
++async function verCpf() {
++    try { cpfVisivel = (await api('POST', `/colaboradores/${encodeURIComponent(COL_ID)}/cpf`)).data.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4'); render(); }
++    catch (e) { avisarErro('Não foi possível mostrar o CPF')(e); }
++}
++
++async function ativar() {
++    const comAcesso = col.perfil_erp && col.perfil_erp !== 'nenhum';
++    const aviso = comAcesso
++        ? `Concluir a admissão de ${col.nome}?\n\nSerá criado o acesso ao ERP (${PERFIL[col.perfil_erp]}) e enviado o convite para ${col.email || '(sem e-mail)'}.`
++        : `Concluir a admissão de ${col.nome}? (sem acesso ao ERP)`;
++    if (!window.confirm(aviso)) return;
++    try {
++        const r = await api('POST', `/colaboradores/${encodeURIComponent(COL_ID)}/ativar`);
++        toast('Colaborador ativo', r.conviteEmail === 'smtp' ? 'Convite de acesso enviado por e-mail.' : (r.conviteEmail ? 'Acesso criado (e-mail não configurado).' : ''), 'success');
++        col = r.data; render();
++    } catch (e) { avisarErro('Não foi possível ativar')(e); }
++}
++
++async function mudarSituacao(situacao) {
++    try { col = (await api('POST', `/colaboradores/${encodeURIComponent(COL_ID)}/situacao`, { situacao })).data; render(); toast('Situação atualizada', '', 'success'); }
++    catch (e) { avisarErro('Não foi possível mudar a situação')(e); }
++}
++
++function abrirDesligar() {
++    document.getElementById('dData').value = new Date().toISOString().slice(0, 10);
++    document.getElementById('dMotivo').value = '';
++    openModal('modalDesligar');
++}
++
++async function confirmarDesligamento() {
++    const motivo = document.getElementById('dMotivo').value.trim();
++    if (!motivo) return toast('Informe o motivo', '', 'warning');
++    try {
++        col = (await api('POST', `/colaboradores/${encodeURIComponent(COL_ID)}/desligar`, { data: document.getElementById('dData').value, motivo })).data;
++        closeModal('modalDesligar'); render();
++        toast('Colaborador desligado', col.usuario_id ? 'O acesso ao ERP foi desativado.' : '', 'success');
++    } catch (e) { avisarErro('Não foi possível desligar')(e); }
++}
++
++async function carregarGestores(selecionado) {
++    const sel = document.getElementById('eGestor');
++    try {
++        const d = await api('GET', '/equipe');
++        sel.innerHTML = '<option value="">— Sem gestor —</option>' + (d.data || []).map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
++    } catch (e) { /* mantém "sem gestor" */ }
++    sel.value = selecionado || '';
++}
++
++async function abrirEdicao() {
++    const v = (id, x) => { document.getElementById(id).value = x == null ? '' : x; };
++    v('eNome', col.nome); v('eEmail', col.email); v('eTelefone', col.telefone); v('eCargo', col.cargo); v('eArea', col.area);
++    v('eTipo', col.tipo_contrato || 'CLT'); v('eAdmissao', col.admissao ? String(col.admissao).slice(0, 10) : '');
++    v('eSalario', col.salario); v('eCpf', ''); v('ePerfil', col.perfil_erp || 'nenhum');
++    document.getElementById('ePerfil').disabled = !!col.usuario_id;
++    document.getElementById('eEmail').disabled = !!col.usuario_id; // com acesso criado, e-mail e perfil mudam em Usuários
++    await carregarGestores(col.gestor_id);
++    openModal('modalEditar');
++}
++
++async function salvarEdicao() {
++    const g = (id) => document.getElementById(id).value.trim();
++    if (!g('eNome')) return toast('Informe o nome', '', 'warning');
++    const corpo = { nome: g('eNome'), telefone: g('eTelefone'), cargo: g('eCargo'), area: g('eArea'),
++        tipo_contrato: g('eTipo'), admissao: g('eAdmissao'), salario: g('eSalario'), gestor_id: g('eGestor') };
++    if (!col.usuario_id) { corpo.perfil_erp = g('ePerfil'); corpo.email = g('eEmail'); }
++    if (g('eCpf')) corpo.cpf = g('eCpf');
++    const btn = document.getElementById('btnSalvar');
++    btn.disabled = true;
++    try {
++        await api('PATCH', `/colaboradores/${encodeURIComponent(COL_ID)}`, corpo);
++        closeModal('modalEditar'); cpfVisivel = null;
++        toast('Dados salvos', '', 'success');
++        await carregar();
++    } catch (e) { avisarErro('Não foi possível salvar')(e); } finally { btn.disabled = false; }
++}
++
++async function enviarDocumento() {
++    const arq = document.getElementById('docArquivo').files[0];
++    if (!arq) return toast('Escolha o arquivo', '', 'warning');
++    if (arq.size > 10 * 1024 * 1024) return toast('Arquivo grande demais', 'O limite é 10 MB.', 'warning');
++    const f = new FormData();
++    f.append('categoria', document.getElementById('docCategoria').value);
++    f.append('arquivo', arq, arq.name);
++    const btn = document.getElementById('btnEnviarDoc');
++    btn.disabled = true;
++    try {
++        await api('POST', `/colaboradores/${encodeURIComponent(COL_ID)}/arquivos`, f, true);
++        document.getElementById('docArquivo').value = '';
++        toast('Documento enviado', '', 'success');
++        await carregar();
++    } catch (e) { avisarErro('Não foi possível enviar')(e); } finally { btn.disabled = false; }
++}
++
++async function baixarDocumento(id) {
++    try {
++        const res = await fetch('/api/rh/arquivos/' + encodeURIComponent(id), { headers: auth.authHeader() });
++        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || ('Erro ' + res.status)); }
++        const m = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') || '');
++        const url = URL.createObjectURL(await res.blob());
++        const a = document.createElement('a');
++        a.href = url; a.download = m ? decodeURIComponent(m[1]) : 'documento';
++        document.body.appendChild(a); a.click(); a.remove();
++        setTimeout(() => URL.revokeObjectURL(url), 10000);
++        carregar(); // atualiza "últimos acessos"
++    } catch (e) { toast('Não foi possível baixar', e.message, 'error'); }
++}
++
++async function removerDocumento(id) {
++    if (!window.confirm('Remover este documento da ficha? O arquivo continua guardado pelo prazo legal e a remoção fica registrada.')) return;
++    try { await api('DELETE', `/arquivos/${encodeURIComponent(id)}`); toast('Documento removido', '', 'success'); await carregar(); }
++    catch (e) { avisarErro('Não foi possível remover')(e); }
++}
++
++/* Init */
++if (!['superadmin', 'admin'].includes(session.role)) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
++initSidebar();
++carregar();
+diff --git a/js/pages/admin__rh-colaboradores.js b/js/pages/admin__rh-colaboradores.js
+new file mode 100644
+index 0000000..d31690f
+--- /dev/null
++++ b/js/pages/admin__rh-colaboradores.js
+@@ -0,0 +1,73 @@
++/* ── bloco de escopo (CSP: handlers data-on-* resolvidos por window.__cspScope) ── */
++;(function () {
++  var s = window.__cspScope || (window.__cspScope = {});
++  function def(n, g, st) { Object.defineProperty(s, n, { configurable: true, enumerable: true, get: g, set: st }); }
++  def('auth', function () { return typeof auth !== 'undefined' ? auth : undefined; }, function (v) { auth = v; });
++  def('carregar', function () { return typeof carregar !== 'undefined' ? carregar : undefined; }, function (v) { carregar = v; });
++  def('filtrar', function () { return typeof filtrar !== 'undefined' ? filtrar : undefined; }, function (v) { filtrar = v; });
++  def('abrirFicha', function () { return typeof abrirFicha !== 'undefined' ? abrirFicha : undefined; }, function (v) { abrirFicha = v; });
++})();
++/* ── fim do bloco de escopo ── */
++
++const session = auth.protect(['superadmin', 'admin', 'rh', 'tecnico', 'tech', 'financeiro']);
++if (!session) throw new Error('Acesso negado');
++
++const SITUACAO_COLAB = {
++    em_admissao: ['Em admissão', 'badge-yellow'], ativo: ['Ativo', 'badge-green'], afastado: ['Afastado', 'badge-orange'],
++    ferias: ['Férias', 'badge-blue'], desligado: ['Desligado', 'badge-gray'],
++};
++const TIPO = { CLT: 'CLT', PJ: 'PJ', Estagio: 'Estágio', Freelancer: 'Freelancer' };
++let todos = [];
++
++function fmtData(d) {
++    if (!d) return '';
++    const s = String(d).slice(0, 10).split('-');
++    return s.length === 3 ? `${s[2]}/${s[1]}/${s[0]}` : String(d);
++}
++
++async function carregar() {
++    const sit = document.getElementById('filtroSituacao').value;
++    try {
++        const res = await fetch('/api/rh/colaboradores' + (sit ? '?situacao=' + encodeURIComponent(sit) : ''), { headers: auth.authHeader() });
++        const d = await res.json().catch(() => ({}));
++        if (res.status === 401) return toast('Sessão expirada', 'Entre de novo.', 'error');
++        if (!res.ok) throw new Error(d.error || ('Erro ' + res.status));
++        todos = d.data || [];
++        filtrar();
++    } catch (e) {
++        document.getElementById('lista').innerHTML = `<div class="empty-state" style="grid-column:1/-1">Não foi possível carregar: ${esc(e.message)}</div>`;
++    }
++}
++
++function filtrar() {
++    const termo = (document.getElementById('busca').value || '').trim().toLowerCase();
++    const lista = todos.filter((c) => !termo || [c.nome, c.cargo, c.area].join(' ').toLowerCase().includes(termo));
++    const el = document.getElementById('lista');
++    if (!lista.length) {
++        el.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${todos.length ? 'Nenhum colaborador com esses filtros.'
++            : 'Nenhum colaborador ainda. Eles aparecem aqui quando um candidato é contratado no quadro da vaga.'}</div>`;
++        return;
++    }
++    el.innerHTML = lista.map((c) => {
++        const [rot, cls] = SITUACAO_COLAB[c.situacao] || [c.situacao, 'badge-gray'];
++        return `<button type="button" class="card colab-card" data-on-click="abrirFicha('${c.id}')">
++            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;width:100%">
++                <h3>${esc(c.nome)}</h3><span class="badge ${cls}">${esc(rot)}</span>
++            </div>
++            <div class="colab-meta">
++                ${c.cargo ? `<span>${esc(c.cargo)}</span>` : ''}
++                ${c.area ? `<span>${esc(c.area)}</span>` : ''}
++                <span>${esc(TIPO[c.tipo_contrato] || c.tipo_contrato || '')}</span>
++                ${c.admissao ? `<span>Admissão ${fmtData(c.admissao)}</span>` : ''}
++                ${c.gestor_nome ? `<span>Gestor: ${esc(c.gestor_nome)}</span>` : ''}
++            </div>
++        </button>`;
++    }).join('');
++}
++
++function abrirFicha(id) { window.location.href = 'rh-colaborador.html?id=' + encodeURIComponent(id); }
++
++/* Init */
++if (!['superadmin', 'admin'].includes(session.role)) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
++initSidebar();
++carregar();
+diff --git a/js/pages/admin__rh-vaga.js b/js/pages/admin__rh-vaga.js
+index 69280a8..703952a 100644
+--- a/js/pages/admin__rh-vaga.js
++++ b/js/pages/admin__rh-vaga.js
+@@ -11,6 +11,7 @@
+   def('abrirCandidatura', function () { return typeof abrirCandidatura !== 'undefined' ? abrirCandidatura : undefined; }, function (v) { abrirCandidatura = v; });
+   def('fecharPainel', function () { return typeof fecharPainel !== 'undefined' ? fecharPainel : undefined; }, function (v) { fecharPainel = v; });
+   def('moverSelecionado', function () { return typeof moverSelecionado !== 'undefined' ? moverSelecionado : undefined; }, function (v) { moverSelecionado = v; });
++  def('confirmarContratacao', function () { return typeof confirmarContratacao !== 'undefined' ? confirmarContratacao : undefined; }, function (v) { confirmarContratacao = v; });
+   def('confirmarReprovacao', function () { return typeof confirmarReprovacao !== 'undefined' ? confirmarReprovacao : undefined; }, function (v) { confirmarReprovacao = v; });
+   def('baixarCurriculo', function () { return typeof baixarCurriculo !== 'undefined' ? baixarCurriculo : undefined; }, function (v) { baixarCurriculo = v; });
+   def('salvarAnotacao', function () { return typeof salvarAnotacao !== 'undefined' ? salvarAnotacao : undefined; }, function (v) { salvarAnotacao = v; });
+@@ -165,6 +166,7 @@ async function moverSelecionado() {
+         openModal('modalReprovar');
+         return;
+     }
++    if (para === 'contratado') return abrirContratar();
+     try {
+         await api('POST', `/candidaturas/${atual.id}/etapa`, { para });
+         toast('Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
+@@ -172,6 +174,32 @@ async function moverSelecionado() {
+     } catch (e) { avisarErro('Não foi possível mover')(e); }
+ }
+ 
++function abrirContratar() {
++    if (!STAFF) return toast('Sem permissão', 'Só o RH pode contratar.', 'warning');
++    document.getElementById('cNomeCandidato').textContent = atual.candidato.nome;
++    const v = (id, x) => { document.getElementById(id).value = x == null ? '' : x; };
++    v('cCargo', vaga.titulo); v('cArea', vaga.area); v('cTipo', vaga.tipo_contrato || 'CLT');
++    v('cAdmissao', ''); v('cSalario', vaga.salario_tipo === 'valor' ? vaga.salario_valor : ''); v('cCpf', ''); v('cPerfil', 'tecnico');
++    const sel = document.getElementById('cGestor');
++    sel.innerHTML = '<option value="">— Sem gestor —</option>' + equipe.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
++    sel.value = vaga.gestor_id || '';
++    openModal('modalContratar');
++}
++
++async function confirmarContratacao() {
++    const g = (id) => document.getElementById(id).value.trim();
++    if (!g('cCargo') || !g('cAdmissao')) return toast('Campos obrigatórios', 'Preencha cargo e data de admissão.', 'warning');
++    const btn = document.getElementById('btnContratar');
++    btn.disabled = true;
++    try {
++        const r = await api('POST', `/candidaturas/${atual.id}/contratar`, { cargo: g('cCargo'), area: g('cArea'), tipo_contrato: g('cTipo'),
++            admissao: g('cAdmissao'), salario: g('cSalario'), cpf: g('cCpf'), gestor_id: g('cGestor'), perfil_erp: g('cPerfil') });
++        closeModal('modalContratar');
++        toast('Contratado', r.vagaPreenchida ? 'A vaga foi marcada como preenchida e saiu do site.' : 'Abrindo a ficha do colaborador…', 'success');
++        setTimeout(() => { window.location.href = 'rh-colaborador.html?id=' + encodeURIComponent(r.colaborador.id); }, 1200);
++    } catch (e) { avisarErro('Não foi possível contratar')(e); } finally { btn.disabled = false; }
++}
++
+ async function confirmarReprovacao() {
+     const motivo = document.getElementById('rMotivo').value.trim();
+     if (!motivo) return toast('Informe o motivo', '', 'warning');
+diff --git a/js/utils.js b/js/utils.js
+index 5ac65c8..9044218 100755
+--- a/js/utils.js
++++ b/js/utils.js
+@@ -301,6 +301,15 @@ function injetarLinkRh(session) {
+         if (/\/rh-vaga(s)?\.html$/.test(window.location.pathname)) link.classList.add('active');
+         nav.appendChild(label);
+         nav.appendChild(link);
++        if (['superadmin', 'admin', 'rh'].includes(session.role)) {
++            const colab = document.createElement('a');
++            colab.id = 'navRhColab';
++            colab.className = 'nav-item';
++            colab.href = isInAdmin ? 'rh-colaboradores.html' : '../admin/rh-colaboradores.html';
++            colab.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0"/><path d="M15 10h4M15 14h3"/></svg><span>Colaboradores</span>';
++            if (/\/rh-colaborador(es)?\.html$/.test(window.location.pathname)) colab.classList.add('active');
++            nav.appendChild(colab);
++        }
+     };
+     if (['superadmin', 'admin', 'rh'].includes(session.role)) return adicionar();
+     fetch('/api/rh/vagas?minhas=1', { headers: auth.authHeader() })
+diff --git a/nginx/conf.d/default.conf b/nginx/conf.d/default.conf
+index 75568ef..156dd57 100755
+--- a/nginx/conf.d/default.conf
++++ b/nginx/conf.d/default.conf
+@@ -67,6 +67,11 @@ server {
+     location ^~ /api/rh/integracao/ {
+         return 404;
+     }
++    # RH: curriculo ate 5 MB e documentos do colaborador ate 10 MB (services/rh/storage.js)
++    location /api/rh/ {
++        client_max_body_size 11m;
++        proxy_pass http://erp-app:3000;
++    }
+     # Uploads: o app aceita ate 50 MB (routes/uploads.js)
+     location /api/uploads/ {
+         client_max_body_size 51m;
