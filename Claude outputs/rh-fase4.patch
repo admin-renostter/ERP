@@ -1,0 +1,1337 @@
+diff --git a/admin/rh-colaborador.html b/admin/rh-colaborador.html
+index 88c66d4..0a3a3e1 100644
+--- a/admin/rh-colaborador.html
++++ b/admin/rh-colaborador.html
+@@ -20,6 +20,14 @@
+         .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.84rem; }
+         .lista-simples li { display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+         .lista-simples small { color: var(--text-muted); display: block; }
++        .coluna { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
++        .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
++        .kpi { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: none; color: inherit; font: inherit; text-align: left; }
++        button.kpi { cursor: pointer; }
++        button.kpi:hover, button.kpi:focus-visible { border-color: var(--accent, #0ea5e9); outline: none; }
++        .kpi span { display: block; font-size: 0.72rem; color: var(--text-muted); }
++        .kpi strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
++        .kpi small { display: block; font-size: 0.7rem; color: var(--text-muted); }
+         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+         @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+     </style>
+@@ -64,6 +72,7 @@
+ 
+             <div class="page-body">
+                 <div class="ficha">
++                    <div class="coluna">
+                     <section class="card">
+                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                             <h4>Dados</h4>
+@@ -71,7 +80,27 @@
+                         </div>
+                         <dl class="dados" id="dados"><dt>…</dt><dd>Carregando</dd></dl>
+                     </section>
+-                    <div style="display:flex;flex-direction:column;gap:16px">
++                    <section class="card" id="cardDesempenho">
++                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
++                            <h4>Desempenho</h4>
++                            <select class="filter-select" id="periodo" data-on-change="carregarDesempenho()" aria-label="Período">
++                                <option value="mes">Últimos 30 dias</option>
++                                <option value="trimestre">Últimos 90 dias</option>
++                                <option value="12m">Últimos 12 meses</option>
++                            </select>
++                        </div>
++                        <div class="kpis" id="kpis"><span class="td-muted">Carregando…</span></div>
++                        <p class="td-muted" style="margin:0;font-size:.75rem">Calculado com os chamados, contratos (SLA de resolução; 72 h sem contrato) e avaliações registrados no ERP. Clique num número para ver os chamados.</p>
++                    </section>
++                    </div>
++                    <div class="coluna">
++                        <section class="card" id="cardCertificacoes">
++                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
++                                <h4>Certificações</h4>
++                                <button class="btn btn-ghost btn-sm" id="btnNovaCert" style="display:none" data-on-click="abrirCertificacao()">+ Adicionar</button>
++                            </div>
++                            <ul class="lista-simples" id="certificacoes"></ul>
++                        </section>
+                         <section class="card" id="cardDocumentos" style="display:none">
+                             <h4>Documentos</h4>
+                             <div class="form-row">
+@@ -158,6 +187,49 @@
+         </div>
+     </div>
+ 
++    <!-- Modal: certificação -->
++    <div class="modal-overlay" id="modalCert">
++        <div class="modal modal-sm">
++            <div class="modal-header">
++                <h3 class="modal-title" id="modalCertTitulo">Certificação</h3>
++                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalCert')">✕</button>
++            </div>
++            <div class="modal-body">
++                <input type="hidden" id="certId" />
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="certTipo">Tipo</label>
++                        <select class="form-input" id="certTipo" data-on-change="toggleOutro()">
++                            <option value="NR10">NR-10</option><option value="NR35">NR-35</option><option value="NR12">NR-12</option><option value="NR06">NR-06</option>
++                            <option value="ASO">ASO</option><option value="CNH">CNH</option><option value="PMOC_ART">PMOC/ART</option><option value="OUTRO">Outro</option>
++                        </select></div>
++                    <div class="form-group"><label class="form-label" for="certNumero">Número</label><input class="form-input" id="certNumero" maxlength="60" /></div>
++                </div>
++                <div class="form-group" id="grupoOutro" style="display:none"><label class="form-label" for="certNomeOutro">Nome da certificação</label><input class="form-input" id="certNomeOutro" maxlength="100" /></div>
++                <div class="form-row">
++                    <div class="form-group"><label class="form-label" for="certEmitida">Emitida em</label><input class="form-input" id="certEmitida" type="date" /></div>
++                    <div class="form-group"><label class="form-label" for="certValidade">Válida até</label><input class="form-input" id="certValidade" type="date" /></div>
++                </div>
++                <div class="form-group"><label class="form-label" for="certArquivo">Arquivo (documento já enviado)</label><select class="form-input" id="certArquivo"><option value="">— Nenhum —</option></select></div>
++                <p class="td-muted" style="margin:0;font-size:.75rem">Sem data de validade, a certificação não vence. Alertas por e-mail saem 30 e 7 dias antes e no dia do vencimento.</p>
++            </div>
++            <div class="modal-footer">
++                <button class="btn btn-ghost" data-on-click="closeModal('modalCert')">Cancelar</button>
++                <button class="btn btn-primary" id="btnSalvarCert" data-on-click="salvarCertificacao()">Salvar</button>
++            </div>
++        </div>
++    </div>
++
++    <!-- Modal: chamados de um indicador -->
++    <div class="modal-overlay" id="modalChamados">
++        <div class="modal">
++            <div class="modal-header">
++                <h3 class="modal-title" id="modalChamadosTitulo">Chamados</h3>
++                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalChamados')">✕</button>
++            </div>
++            <div class="modal-body"><ul class="lista-simples" id="listaChamados"></ul></div>
++        </div>
++    </div>
++
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+diff --git a/admin/rh-colaboradores.html b/admin/rh-colaboradores.html
+index e8c5176..5d63208 100644
+--- a/admin/rh-colaboradores.html
++++ b/admin/rh-colaboradores.html
+@@ -14,6 +14,8 @@
+         .colab-card:hover, .colab-card:focus-visible { border-color: var(--accent, #0ea5e9); outline: none; }
+         .colab-card h3 { margin: 0; font-size: 1rem; }
+         .colab-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
++        .equipe-tabela td, .equipe-tabela th { font-variant-numeric: tabular-nums; white-space: nowrap; }
++        .equipe-tabela td.num, .equipe-tabela th.num { text-align: right; }
+     </style>
+     <script src="../js/api-auth.js"></script>
+     <script src="../js/csp-events.js"></script>
+@@ -68,6 +70,23 @@
+                 <div id="lista" class="colab-grid">
+                     <div class="td-muted" style="padding:32px">Carregando colaboradores…</div>
+                 </div>
++
++                <section class="card" id="cardEquipe" style="display:none;margin-top:24px;padding:18px">
++                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">
++                        <h3 style="margin:0;font-size:1rem">Desempenho da equipe</h3>
++                        <select class="filter-select" id="periodoEquipe" data-on-change="carregarEquipe()" aria-label="Período">
++                            <option value="mes">Últimos 30 dias</option>
++                            <option value="trimestre">Últimos 90 dias</option>
++                            <option value="12m">Últimos 12 meses</option>
++                        </select>
++                    </div>
++                    <div class="table-wrapper" style="overflow-x:auto">
++                        <table class="equipe-tabela">
++                            <thead><tr><th>Colaborador</th><th class="num">Concluídos</th><th class="num">SLA</th><th class="num">Tempo médio</th><th class="num">CSAT</th><th class="num">Reaberturas</th><th class="num">Certificações em dia</th></tr></thead>
++                            <tbody id="equipe"><tr><td colspan="7" class="td-muted">Carregando…</td></tr></tbody>
++                        </table>
++                    </div>
++                </section>
+             </div>
+         </div>
+     </div>
+diff --git a/cora-api/db/ensureSchema.js b/cora-api/db/ensureSchema.js
+index 92ad2a7..7fe4ac1 100755
+--- a/cora-api/db/ensureSchema.js
++++ b/cora-api/db/ensureSchema.js
+@@ -195,6 +195,25 @@ const STATEMENTS = [
+     )`,
+     `CREATE INDEX IF NOT EXISTS idx_rh_colab_situacao ON rh_colaboradores(tenant_id, situacao)`,
+     `CREATE INDEX IF NOT EXISTS idx_rh_colab_gestor ON rh_colaboradores(gestor_id)`,
++    // RH Fase 4 — certificações com vencimento e marcos de alerta
++    `CREATE TABLE IF NOT EXISTS rh_certificacoes (
++        id TEXT PRIMARY KEY,
++        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
++        colaborador_id TEXT NOT NULL REFERENCES rh_colaboradores(id) ON DELETE CASCADE,
++        tipo TEXT NOT NULL,
++        nome_outro TEXT,
++        numero TEXT,
++        emitida_em DATE,
++        valida_ate DATE,
++        arquivo_id TEXT,
++        alerta_30_em TIMESTAMP,
++        alerta_7_em TIMESTAMP,
++        alerta_0_em TIMESTAMP,
++        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
++    )`,
++    `CREATE INDEX IF NOT EXISTS idx_rh_cert_colab ON rh_certificacoes(colaborador_id)`,
++    `CREATE INDEX IF NOT EXISTS idx_rh_cert_validade ON rh_certificacoes(tenant_id, valida_ate)`,
+     // Multiempresa (item 10): tabela de vínculo usuário ↔ empresa. Sem ela o login
+     // avisa "relation tenant_users does not exist" e o vínculo abaixo falha.
+     `CREATE TABLE IF NOT EXISTS tenant_users (
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index e2c8480..78e4e14 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -13,6 +13,8 @@ const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = requ
+ const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
+ const Cand = require('../services/rh/candidaturas');
+ const Colab = require('../services/rh/colaboradores');
++const Cert = require('../services/rh/certificacoes');
++const Desempenho = require('../services/rh/desempenho');
+ const Storage = require('../services/rh/storage');
+ const Emails = require('../services/rh/emails');
+ const { mascararEmail } = require('../services/Mailer');
+@@ -366,6 +368,143 @@ router.delete('/arquivos/:id', soStaff, h(async (req, res) => {
+     res.json({ success: true, data: { id: a.id } });
+ }));
+ 
++// ─────────────────────────── certificações (Fase 4) ───────────────────────────
++const SQL_CERT = `SELECT id, colaborador_id, tipo, nome_outro, numero, emitida_em, valida_ate, arquivo_id, created_at, updated_at FROM rh_certificacoes`;
++const certPublica = (row) => Cert.certificacaoPublica(row, Cert.hojeBrasil());
++
++async function carregarCertificacao(req, id) {
++    const c = await dbGet(`${SQL_CERT} WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
++    if (!c) throw new RhError('RH_CERTIFICACAO_NAO_ENCONTRADA', 404, 'Certificação não encontrada.');
++    await carregarColaborador(req, c.colaborador_id); // 404 se não pode ver o colaborador
++    return c;
++}
++async function conferirArquivoCert(arquivoId, colaboradorId) {
++    if (!arquivoId) return;
++    const a = await dbGet(`SELECT id FROM rh_arquivos WHERE id = ? AND dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL`, [arquivoId, colaboradorId]);
++    if (!a) throw new RhError('RH_CERTIFICACAO_INVALIDA', 400, 'O arquivo precisa ser um documento deste colaborador.');
++}
++
++router.get('/colaboradores/:id/certificacoes', h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const rows = await dbAll(`${SQL_CERT} WHERE colaborador_id = ? ORDER BY valida_ate NULLS LAST, tipo`, [c.id]);
++    const staff = isRhStaff(req.auditInfo);
++    // gestor vê tipo e validade, sem número nem arquivo (documentos são só do RH)
++    res.json({ success: true, data: rows.map(certPublica).map((x) => (staff ? x : { ...x, numero: undefined, arquivo_id: undefined })) });
++}));
++
++router.post('/colaboradores/:id/certificacoes', soStaff, h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const { campos } = Cert.validarCertificacao(req.body);
++    await conferirArquivoCert(campos.arquivo_id, c.id);
++    const id = newId('cer');
++    const cols = Object.keys(campos);
++    await dbRun(`INSERT INTO rh_certificacoes (id, tenant_id, colaborador_id, ${cols.join(', ')}) VALUES (?, ?, ?, ${cols.map(() => '?').join(', ')})`,
++        [id, tenantOf(req), c.id, ...cols.map((k) => campos[k])]);
++    await auditar(req, 'RH_CERTIFICACAO_CRIADA', 'rh_certificacoes', id, { colaborador: c.id, tipo: campos.tipo, valida_ate: campos.valida_ate || null });
++    res.status(201).json({ success: true, data: certPublica(await dbGet(`${SQL_CERT} WHERE id = ?`, [id])) });
++}));
++
++router.patch('/certificacoes/:id', soStaff, h(async (req, res) => {
++    const atual = await carregarCertificacao(req, req.params.id);
++    const { campos } = Cert.validarCertificacao({ tipo: atual.tipo, nome_outro: atual.nome_outro, ...(req.body || {}) }, { parcial: true });
++    delete campos.tipo; // tipo não muda depois de criado
++    if (campos.nome_outro === atual.nome_outro) delete campos.nome_outro;
++    await conferirArquivoCert(campos.arquivo_id, atual.colaborador_id);
++    const sets = Object.keys(campos).map((k) => `${k} = ?`);
++    const vals = Object.keys(campos).map((k) => campos[k]);
++    // nova validade: os alertas recomeçam
++    if (campos.valida_ate !== undefined && (campos.valida_ate || null) !== Cert.isoData(atual.valida_ate)) {
++        sets.push('alerta_30_em = NULL', 'alerta_7_em = NULL', 'alerta_0_em = NULL');
++    }
++    if (sets.length) {
++        await dbRun(`UPDATE rh_certificacoes SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [...vals, atual.id]);
++        await auditar(req, 'RH_CERTIFICACAO_EDITADA', 'rh_certificacoes', atual.id, { campos: Object.keys(campos) });
++    }
++    res.json({ success: true, data: certPublica(await dbGet(`${SQL_CERT} WHERE id = ?`, [atual.id])) });
++}));
++
++router.delete('/certificacoes/:id', soStaff, h(async (req, res) => {
++    const atual = await carregarCertificacao(req, req.params.id);
++    await dbRun(`DELETE FROM rh_certificacoes WHERE id = ?`, [atual.id]);
++    await auditar(req, 'RH_CERTIFICACAO_REMOVIDA', 'rh_certificacoes', atual.id, { colaborador: atual.colaborador_id, tipo: atual.tipo });
++    res.json({ success: true, data: { id: atual.id } });
++}));
++
++// Aviso no despacho (spec 4A): técnico com NR-10/NR-35 vencida. Sem bloqueio; a justificativa vai para a auditoria.
++const PODE_ATRIBUIR = new Set(['superadmin', 'admin', 'rh', 'tech', 'tecnico']);
++const podeAtribuir = (req, res, next) => (PODE_ATRIBUIR.has(req.auditInfo && req.auditInfo.role)
++    ? next() : res.status(403).json({ success: false, error: 'Sem permissão.', code: 'RH_SEM_PERMISSAO' }));
++
++async function nrVencidas(tenantId, usuarioId) {
++    const rows = await dbAll(`SELECT ce.tipo, ce.valida_ate FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
++        WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' AND ce.tipo IN ('NR10', 'NR35')`, [usuarioId, tenantId]);
++    const hoje = Cert.hojeBrasil();
++    return rows.filter((r) => Cert.situacaoCertificacao(r.valida_ate, hoje).situacao === 'vencida')
++        .map((r) => ({ tipo: r.tipo, valida_ate: Cert.isoData(r.valida_ate) }));
++}
++
++router.get('/tecnicos/:usuarioId/nr-vencidas', podeAtribuir, h(async (req, res) => {
++    res.json({ success: true, data: { vencidas: await nrVencidas(tenantOf(req), req.params.usuarioId) } });
++}));
++
++router.post('/atribuicoes-nr-vencida', podeAtribuir, h(async (req, res) => {
++    const b = req.body || {};
++    const justificativa = String(b.justificativa || '').trim().slice(0, 1000);
++    if (justificativa.length < 10) throw new RhError('RH_JUSTIFICATIVA_CURTA', 400, 'Explique em pelo menos 10 caracteres por que atribuir mesmo assim.');
++    const tecnico = String(b.tecnico_id || '').slice(0, 64);
++    const vencidas = await nrVencidas(tenantOf(req), tecnico);
++    if (!vencidas.length) throw new RhError('RH_SEM_NR_VENCIDA', 400, 'Este técnico não tem NR-10/NR-35 vencida.');
++    await auditar(req, 'RH_ATRIBUICAO_COM_NR_VENCIDA', 'chamado', String(b.chamado_id || '').slice(0, 64) || null,
++        { tecnico, tipos: vencidas.map((v) => v.tipo), justificativa });
++    res.status(201).json({ success: true, data: { registrado: true } });
++}));
++
++// ─────────────────────────── desempenho (Fase 4) ───────────────────────────
++function diasDoPeriodo(req) {
++    const p = String(req.query.periodo || 'mes');
++    if (!Desempenho.PERIODOS[p]) throw new RhError('RH_PERIODO_INVALIDO', 400, 'Período inválido (mes, trimestre ou 12m).');
++    return Desempenho.PERIODOS[p];
++}
++
++router.get('/colaboradores/:id/desempenho', h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const dias = diasDoPeriodo(req);
++    res.json({ success: true, data: await Desempenho.indicadores(db, { usuarioId: c.usuario_id, colaboradorId: c.id, dias }) });
++}));
++
++// Detalhe de um número: os chamados que o compõem (só os do técnico deste colaborador)
++router.get('/colaboradores/:id/desempenho/chamados', h(async (req, res) => {
++    const c = await carregarColaborador(req, req.params.id);
++    const ids = String(req.query.ids || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 500);
++    if (!c.usuario_id || !ids.length) return res.json({ success: true, data: [] });
++    const rows = await dbAll(`SELECT c.id, c.numero, c.titulo, c.status, c.prioridade, c.data_abertura, c.data_conclusao, cl.nome AS cliente
++        FROM chamados c LEFT JOIN clientes cl ON cl.id = c.cliente_id
++        WHERE c.tecnico_id = ? AND COALESCE(c.deleted, 0) = 0 AND COALESCE(c.tenant_id, 'tnt_default') = ?
++          AND c.id IN (${ids.map(() => '?').join(',')}) ORDER BY c.data_abertura DESC`, [c.usuario_id, tenantOf(req), ...ids]);
++    res.json({ success: true, data: rows });
++}));
++
++router.get('/desempenho/equipe', soStaff, h(async (req, res) => {
++    const dias = diasDoPeriodo(req);
++    const cols = await dbAll(`SELECT id, nome, cargo, usuario_id FROM rh_colaboradores
++        WHERE tenant_id = ? AND usuario_id IS NOT NULL AND situacao IN ('ativo', 'afastado', 'ferias') ORDER BY nome`, [tenantOf(req)]);
++    const data = [];
++    for (const c of cols) {
++        const i = await Desempenho.indicadores(db, { usuarioId: c.usuario_id, colaboradorId: c.id, dias });
++        data.push({ colaborador_id: c.id, nome: c.nome, cargo: c.cargo, concluidos: i.concluidos.n, tempoMedioHoras: i.tempoMedioHoras,
++            slaPct: i.sla.pct, csat: i.csat.media, csatN: i.csat.n, reaberturasPct: i.reaberturas.pct, certEmDia: i.certificacoes.emDia, certTotal: i.certificacoes.total });
++    }
++    res.json({ success: true, data });
++}));
++
++// O técnico vê as próprias certificações (somente leitura).
++router.get('/minhas-certificacoes', h(async (req, res) => {
++    const rows = await dbAll(`SELECT ce.id, ce.colaborador_id, ce.tipo, ce.nome_outro, ce.numero, ce.emitida_em, ce.valida_ate, ce.created_at, ce.updated_at
++        FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
++        WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' ORDER BY ce.valida_ate NULLS LAST`, [req.auditInfo.userId, tenantOf(req)]);
++    res.json({ success: true, data: rows.map(certPublica) });
++}));
++
+ // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────
+ // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
+ router.get('/equipe', soStaff, h(async (req, res) => {
+diff --git a/cora-api/server.js b/cora-api/server.js
+index 20f2a1d..4d3f942 100755
+--- a/cora-api/server.js
++++ b/cora-api/server.js
+@@ -497,6 +497,17 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
+ // Sprint 9 — Inicia cron de lembretes diários
+ dailyRemindersCron.start();
+ 
++// RH Fase 4: alertas de vencimento de certificações (30/7/0 dias), todo dia às 07:00 (Brasília)
++if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
++    cron.schedule('0 7 * * *', async () => {
++        try {
++            const { dbAll, dbGet, dbRun } = require('./database');
++            const r = await require('./services/rh/alertasCertificacoes').rodarAlertas({ dbAll, dbGet, dbRun });
++            if (r.enviados) console.log(`[rh] alertas de certificação enviados: ${r.enviados}`);
++        } catch (e) { console.error('[rh] alertas de certificação falharam:', e.message); }
++    }, { timezone: 'America/Sao_Paulo' });
++}
++
+ // ═══════════════════════════════════════════
+ // ENDPOINTS NOVOS (/api/cobrancas/*)
+ // ═══════════════════════════════════════════
+diff --git a/cora-api/services/rh/alertasCertificacoes.js b/cora-api/services/rh/alertasCertificacoes.js
+new file mode 100644
+index 0000000..3971c7c
+--- /dev/null
++++ b/cora-api/services/rh/alertasCertificacoes.js
+@@ -0,0 +1,82 @@
++/**
++ * Alertas de vencimento de certificações (Fase 4, spec 4A): marcos de 30, 7 e 0 dias.
++ * Um e-mail por marco e por certificação para RH/Admin ativos da empresa e o gestor do colaborador
++ * (cada destinatário recebe o seu, sem ver os demais).
++ * Idempotente e seguro com dois processos: o marco é "reservado" antes do envio (UPDATE ... IS NULL);
++ * se nenhum e-mail sair (SMTP fora), a reserva é desfeita e a próxima rodada tenta de novo.
++ * Marcos maiores já ultrapassados são marcados sem envio (não manda alertas atrasados).
++ */
++const { enviarEmail } = require('../Mailer');
++const { hojeBrasil, situacaoCertificacao, ROTULO_TIPO, isoData } = require('./certificacoes');
++
++const MARCOS = [30, 7, 0];
++const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
++const fmt = (d) => { const [a, m, dia] = String(d).split('-'); return `${dia}/${m}/${a}`; };
++
++function marcoDevido(dias) {
++    if (dias === null || dias > 30) return null;
++    return dias <= 0 ? 0 : (dias <= 7 ? 7 : 30);
++}
++
++/** Envio conta como feito: SMTP real; sem SMTP configurado ('log'), só fora de produção. */
++const saiu = (r) => !!r && (r.mode === 'smtp' || (r.mode === 'log' && process.env.NODE_ENV !== 'production'));
++
++async function destinatariosBase(db, tenantId) {
++    const sql = (comExcluido) => `SELECT DISTINCT LOWER(TRIM(u.email)) AS email FROM usuarios u
++        WHERE u.role IN ('rh', 'admin') AND COALESCE(u.ativo, 1) = 1 ${comExcluido ? 'AND u.excluido_em IS NULL' : ''} AND u.email IS NOT NULL
++          AND (EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
++               OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))`;
++    try { return (await db.dbAll(sql(true), [tenantId, tenantId])).map((r) => r.email); } catch (_) {
++        return (await db.dbAll(sql(false), [tenantId, tenantId])).map((r) => r.email);
++    }
++}
++
++async function rodarAlertas(db, { hoje = hojeBrasil(), enviar = enviarEmail } = {}) {
++    const limite = new Date(Date.parse(hoje + 'T00:00:00Z') + 31 * 86400000).toISOString().slice(0, 10);
++    const rows = await db.dbAll(
++        `SELECT ce.id, ce.tipo, ce.nome_outro, ce.valida_ate, ce.alerta_30_em, ce.alerta_7_em, ce.alerta_0_em, ce.tenant_id,
++                co.nome AS colaborador, g.email AS gestor_email, COALESCE(g.ativo, 1) AS gestor_ativo, g.excluido_em AS gestor_excluido
++         FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
++         LEFT JOIN usuarios g ON g.id = co.gestor_id
++         WHERE ce.valida_ate IS NOT NULL AND ce.valida_ate <= ? AND co.situacao <> 'desligado' AND ce.alerta_0_em IS NULL`, [limite]);
++    const base = new Map();
++    const porMarco = { 30: 0, 7: 0, 0: 0 };
++    let enviados = 0;
++    for (const r of rows) {
++        try {
++            const { dias } = situacaoCertificacao(r.valida_ate, hoje);
++            const marco = marcoDevido(dias);
++            if (marco === null || r[`alerta_${marco}_em`]) continue;
++            const reserva = await db.dbRun(`UPDATE rh_certificacoes SET alerta_${marco}_em = CURRENT_TIMESTAMP WHERE id = ? AND alerta_${marco}_em IS NULL`, [r.id]);
++            if (!reserva.changes) continue; // outro processo já cuidou
++            if (!base.has(r.tenant_id)) base.set(r.tenant_id, await destinatariosBase(db, r.tenant_id));
++            const gestor = r.gestor_email && Number(r.gestor_ativo) === 1 && !r.gestor_excluido ? [String(r.gestor_email).trim().toLowerCase()] : [];
++            const para = [...new Set([...base.get(r.tenant_id), ...gestor])].filter(Boolean);
++            const nomeCert = r.tipo === 'OUTRO' ? (r.nome_outro || 'Certificação') : (ROTULO_TIPO[r.tipo] || r.tipo);
++            const validade = fmt(isoData(r.valida_ate));
++            const vencida = marco === 0;
++            const subject = `${vencida ? 'Certificação vencida' : 'Certificação vencendo'}: ${nomeCert} — ${r.colaborador}`;
++            const texto = vencida
++                ? `A certificação ${nomeCert} de ${r.colaborador} venceu em ${validade}.`
++                : `A certificação ${nomeCert} de ${r.colaborador} vence em ${validade} (faltam ${dias} dia${dias === 1 ? '' : 's'}).`;
++            let algum = false;
++            for (const to of para) {
++                const res = await enviar({ to, subject, text: texto + '\n\nAtualize a certificação na ficha do colaborador no ERP.',
++                    html: `<p>${escHtml(texto)}</p><p>Atualize a certificação na ficha do colaborador no ERP (RH → Colaboradores).</p>` });
++                if (saiu(res)) algum = true;
++            }
++            if (para.length && !algum) {
++                await db.dbRun(`UPDATE rh_certificacoes SET alerta_${marco}_em = NULL WHERE id = ?`, [r.id]); // tenta de novo na próxima rodada
++                continue;
++            }
++            if (algum) { enviados += 1; porMarco[marco] += 1; }
++            const maiores = MARCOS.filter((m) => m > marco && !r[`alerta_${m}_em`]).map((m) => `alerta_${m}_em = CURRENT_TIMESTAMP`);
++            if (maiores.length) await db.dbRun(`UPDATE rh_certificacoes SET ${maiores.join(', ')} WHERE id = ?`, [r.id]);
++        } catch (e) {
++            console.error('[rh] alerta da certificação', r.id, 'falhou:', e.message);
++        }
++    }
++    return { enviados, porMarco };
++}
++
++module.exports = { MARCOS, marcoDevido, rodarAlertas };
+diff --git a/cora-api/services/rh/certificacoes.js b/cora-api/services/rh/certificacoes.js
+new file mode 100644
+index 0000000..808edea
+--- /dev/null
++++ b/cora-api/services/rh/certificacoes.js
+@@ -0,0 +1,62 @@
++/**
++ * Certificações do colaborador (Fase 4) — spec 2 (rh_certificacoes) e 4A.
++ * Situação: valida | vencendo (até 30 dias) | vencida (vence hoje ou antes). Sem validade = válida.
++ */
++const { RhError } = require('./errors');
++
++const TIPOS_CERT = ['NR10', 'NR35', 'NR12', 'NR06', 'ASO', 'CNH', 'PMOC_ART', 'OUTRO'];
++const ROTULO_TIPO = { NR10: 'NR-10', NR35: 'NR-35', NR12: 'NR-12', NR06: 'NR-06', ASO: 'ASO', CNH: 'CNH', PMOC_ART: 'PMOC/ART', OUTRO: 'Outro' };
++const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
++const DIA_MS = 86400000;
++
++/** Data de hoje no Brasil (AAAA-MM-DD). */
++function hojeBrasil(agora = new Date()) {
++    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora);
++}
++
++/** DATE do PostgreSQL chega como Date à meia-noite local (node-pg): usa os campos locais, não UTC. */
++function isoData(v) {
++    if (!v) return null;
++    if (v instanceof Date) {
++        const p = (n) => String(n).padStart(2, '0');
++        return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
++    }
++    return String(v).slice(0, 10);
++}
++const diaUtc = (d) => Date.parse(isoData(d) + 'T00:00:00Z');
++
++function situacaoCertificacao(validaAte, hoje = hojeBrasil()) {
++    if (!validaAte) return { situacao: 'valida', dias: null };
++    const dias = Math.round((diaUtc(validaAte) - diaUtc(hoje)) / DIA_MS);
++    return { situacao: dias <= 0 ? 'vencida' : (dias <= 30 ? 'vencendo' : 'valida'), dias };
++}
++
++function validarCertificacao(body, { parcial = false } = {}) {
++    const b = body || {};
++    const tem = (k) => Object.prototype.hasOwnProperty.call(b, k);
++    const erro = (m) => { throw new RhError('RH_CERTIFICACAO_INVALIDA', 400, m); };
++    const txt = (v, max) => { const s = String(v == null ? '' : v).trim(); return s ? s.slice(0, max) : null; };
++    const data = (v, nome) => {
++        const s = String(v || '').trim();
++        if (!s) return null;
++        // Date.parse aceita 2026-02-31; a data só vale se voltar igual
++        if (!DATA_RE.test(s) || isNaN(Date.parse(s)) || new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) !== s) erro(`${nome} inválida (use AAAA-MM-DD).`);
++        return s;
++    };
++    const c = {};
++    if (!parcial || tem('tipo')) { if (!TIPOS_CERT.includes(b.tipo)) erro('Tipo de certificação inválido.'); c.tipo = b.tipo; }
++    if (tem('nome_outro') || c.tipo === 'OUTRO') c.nome_outro = txt(b.nome_outro, 100);
++    if (c.tipo === 'OUTRO' && !c.nome_outro) erro('Informe o nome da certificação.');
++    if (tem('numero')) c.numero = txt(b.numero, 60);
++    if (tem('emitida_em')) c.emitida_em = data(b.emitida_em, 'Data de emissão');
++    if (tem('valida_ate')) c.valida_ate = data(b.valida_ate, 'Validade');
++    if (tem('arquivo_id')) c.arquivo_id = txt(b.arquivo_id, 64);
++    return { campos: c };
++}
++
++function certificacaoPublica(row, hoje = hojeBrasil()) {
++    const { situacao, dias } = situacaoCertificacao(row.valida_ate, hoje);
++    return { ...row, valida_ate: isoData(row.valida_ate), emitida_em: isoData(row.emitida_em), situacao, dias, rotulo: row.tipo === 'OUTRO' ? (row.nome_outro || 'Outro') : (ROTULO_TIPO[row.tipo] || row.tipo) };
++}
++
++module.exports = { TIPOS_CERT, ROTULO_TIPO, isoData, hojeBrasil, situacaoCertificacao, validarCertificacao, certificacaoPublica };
+diff --git a/cora-api/services/rh/desempenho.js b/cora-api/services/rh/desempenho.js
+new file mode 100644
+index 0000000..9bd37b4
+--- /dev/null
++++ b/cora-api/services/rh/desempenho.js
+@@ -0,0 +1,55 @@
++/**
++ * Painel de desempenho do técnico (Fase 4, spec 4C) — só com dados que o ERP registra:
++ * chamados (técnico, abertura, conclusão, reaberturas), contratos (SLA de resolução) e avaliações (CSAT).
++ */
++const { hojeBrasil, situacaoCertificacao } = require('./certificacoes');
++
++const PERIODOS = { mes: 30, trimestre: 90, '12m': 365 };
++const SLA_PADRAO_HORAS = 72;
++const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
++const ms = (v) => (v instanceof Date ? v.getTime() : Date.parse(v));
++
++async function indicadores(db, { usuarioId, colaboradorId, dias = 30, agora = new Date() }) {
++    const corte = new Date(agora.getTime() - dias * 86400000);
++    const out = {
++        periodo: { de: corte.toISOString().slice(0, 10), ate: agora.toISOString().slice(0, 10), dias },
++        atendidos: { n: 0, ids: [] }, concluidos: { n: 0, ids: [] }, tempoMedioHoras: null,
++        sla: { pct: null, dentro: 0, foraIds: [] }, csat: { media: null, n: 0 }, reaberturas: { pct: null, n: 0, ids: [] },
++        certificacoes: { emDia: 0, total: 0 },
++    };
++    if (colaboradorId) {
++        const certs = await db.dbAll(`SELECT valida_ate FROM rh_certificacoes WHERE colaborador_id = ?`, [colaboradorId]);
++        const hoje = hojeBrasil(agora);
++        out.certificacoes = { total: certs.length, emDia: certs.filter((c) => situacaoCertificacao(c.valida_ate, hoje).situacao !== 'vencida').length };
++    }
++    if (!usuarioId) return out;
++    const folga = new Date(corte.getTime() - 86400000).toISOString().slice(0, 10);
++
++    const rows = await db.dbAll(
++        `SELECT c.id, c.data_abertura, c.data_conclusao, COALESCE(c.qtd_reaberturas, 0) AS qtd_reaberturas,
++                COALESCE((SELECT k.sla_resolucao_horas FROM contratos k WHERE k.cliente_id = c.cliente_id AND k.status = 'Ativo'
++                          ORDER BY k.created_at DESC LIMIT 1), ?) AS sla_horas
++         FROM chamados c
++         WHERE c.tecnico_id = ? AND COALESCE(c.deleted, 0) = 0 AND (c.data_abertura >= ? OR c.data_conclusao >= ?)`,
++        // filtro largo (1 dia a mais) no SQL; o corte exato é feito abaixo — o banco pode guardar hora local ou UTC
++        [SLA_PADRAO_HORAS, usuarioId, folga, folga]);
++    const noPeriodo = (v) => v && ms(v) >= corte.getTime() && ms(v) <= agora.getTime();
++    const atendidos = rows.filter((r) => noPeriodo(r.data_abertura));
++    const concluidos = rows.filter((r) => noPeriodo(r.data_conclusao));
++    out.atendidos = { n: atendidos.length, ids: atendidos.map((r) => r.id) };
++    out.concluidos = { n: concluidos.length, ids: concluidos.map((r) => r.id) };
++    if (concluidos.length) {
++        const horas = concluidos.map((r) => Math.max(0, (ms(r.data_conclusao) - ms(r.data_abertura)) / 3600000));
++        out.tempoMedioHoras = Math.round((horas.reduce((a, b) => a + b, 0) / horas.length) * 10) / 10;
++        const fora = concluidos.filter((r, i) => horas[i] > Number(r.sla_horas));
++        out.sla = { pct: pct(concluidos.length - fora.length, concluidos.length), dentro: concluidos.length - fora.length, foraIds: fora.map((r) => r.id) };
++        const reab = concluidos.filter((r) => Number(r.qtd_reaberturas) > 0);
++        out.reaberturas = { pct: pct(reab.length, concluidos.length), n: reab.length, ids: reab.map((r) => r.id) };
++    }
++    const av = await db.dbAll(`SELECT nota FROM avaliacoes WHERE tecnico_id = ? AND nota IS NOT NULL AND LEFT(CAST(created_at AS TEXT), 10) >= ?`,
++        [usuarioId, out.periodo.de]);
++    if (av.length) out.csat = { media: Math.round((av.reduce((a, r) => a + Number(r.nota), 0) / av.length) * 10) / 10, n: av.length };
++    return out;
++}
++
++module.exports = { PERIODOS, SLA_PADRAO_HORAS, indicadores };
+diff --git a/cora-api/tests/rhAlertas.test.js b/cora-api/tests/rhAlertas.test.js
+new file mode 100644
+index 0000000..1979565
+--- /dev/null
++++ b/cora-api/tests/rhAlertas.test.js
+@@ -0,0 +1,77 @@
++// RH Fase 4 — alertas de vencimento de certificações (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const T = disponivel ? test : test.skip;
++const HOJE = '2026-11-01';
++const mais = (d) => new Date(Date.parse(HOJE + 'T12:00:00Z') + d * 86400000).toISOString().slice(0, 10);
++let banco, db, A;
++const enviados = [];
++const enviar = async (m) => { enviados.push(m); return { mode: 'log' }; };
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['a_rh', 'rh'], ['a_adm', 'admin'], ['a_g', 'tech'], ['a_tec', 'tech']]);
++    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, username, role, ativo) VALUES ('a_rh_off', 'Off', 'Off', 'off@teste.com', 'off@teste.com', 'rh', 0)`);
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao, gestor_id) VALUES
++        ('col_a', 'Ana Técnica', 'CLT', 'ativo', 'a_g'), ('col_d', 'Desligado', 'CLT', 'desligado', NULL), ('col_r', 'Gestor é RH', 'CLT', 'ativo', 'a_rh')`);
++    A = require('../services/rh/alertasCertificacoes');
++});
++after(async () => { if (banco) await banco.descartar(); });
++
++async function cert(id, colab, validaAte, tipo = 'NR10') {
++    await db.dbRun(`INSERT INTO rh_certificacoes (id, colaborador_id, tipo, valida_ate) VALUES (?, ?, ?, ?)`, [id, colab, tipo, validaAte]);
++}
++const marcos = async (id) => db.dbGet(`SELECT alerta_30_em IS NOT NULL AS m30, alerta_7_em IS NOT NULL AS m7, alerta_0_em IS NOT NULL AS m0 FROM rh_certificacoes WHERE id = ?`, [id]);
++
++T('marco de 30 dias uma vez só; destinatários sem duplicar', async () => {
++    await cert('cer_30', 'col_a', mais(25));
++    enviados.length = 0;
++    let r = await A.rodarAlertas(db, { hoje: HOJE, enviar });
++    assert.equal(r.enviados, 1, 'uma certificação alertada');
++    assert.equal(r.porMarco[30], 1);
++    assert.match(enviados[0].subject, /^Certificação vencendo: NR-10 — Ana Técnica/);
++    assert.deepEqual(enviados.map((e) => e.to).sort(), ['a_adm@teste.com', 'a_g@teste.com', 'a_rh@teste.com'], 'um e-mail por destinatário');
++    r = await A.rodarAlertas(db, { hoje: HOJE, enviar });
++    assert.equal(r.enviados, 0, 'segunda rodada no mesmo dia');
++    assert.deepEqual(await marcos('cer_30'), { m30: true, m7: false, m0: false });
++    r = await A.rodarAlertas(db, { hoje: mais(20), enviar }); // faltam 5 dias
++    assert.equal(r.porMarco[7], 1);
++});
++
++T('já vencida ao cadastrar: só o alerta de vencida, três marcos marcados', async () => {
++    await cert('cer_venc', 'col_a', mais(-3), 'NR35');
++    enviados.length = 0;
++    const r = await A.rodarAlertas(db, { hoje: HOJE, enviar });
++    assert.equal(r.porMarco[0], 1);
++    assert.equal(r.porMarco[30] + r.porMarco[7], 0);
++    assert.match(enviados.find((e) => /NR-35/.test(e.subject)).subject, /^Certificação vencida: NR-35/);
++    assert.deepEqual(await marcos('cer_venc'), { m30: true, m7: true, m0: true });
++});
++
++T('sem validade e colaborador desligado não geram alerta; gestor RH não duplica', async () => {
++    await cert('cer_nunca', 'col_a', null, 'CNH');
++    await cert('cer_desl', 'col_d', mais(2));
++    await cert('cer_rh', 'col_r', mais(3));
++    enviados.length = 0;
++    await A.rodarAlertas(db, { hoje: HOJE, enviar });
++    assert.ok(!enviados.some((e) => /CNH|Desligado/.test(e.subject)));
++    const doRh = enviados.filter((e) => /Gestor é RH/.test(e.subject)).map((e) => e.to);
++    assert.deepEqual(doRh.sort(), ['a_adm@teste.com', 'a_rh@teste.com'], 'a_rh (também gestor) recebe uma vez');
++});
++
++T('SMTP fora: o marco não é gravado e a próxima rodada tenta de novo', async () => {
++    await cert('cer_smtp', 'col_a', mais(6), 'NR12');
++    const falha = async () => ({ mode: 'falhou' });
++    let r = await A.rodarAlertas(db, { hoje: HOJE, enviar: falha });
++    assert.deepEqual(await marcos('cer_smtp'), { m30: false, m7: false, m0: false });
++    enviados.length = 0;
++    r = await A.rodarAlertas(db, { hoje: HOJE, enviar });
++    assert.ok(enviados.some((e) => /NR-12/.test(e.subject)));
++    assert.deepEqual(await marcos('cer_smtp'), { m30: true, m7: true, m0: false });
++});
+diff --git a/cora-api/tests/rhAtribuicaoNr.test.js b/cora-api/tests/rhAtribuicaoNr.test.js
+new file mode 100644
+index 0000000..8d9e6cd
+--- /dev/null
++++ b/cora-api/tests/rhAtribuicaoNr.test.js
+@@ -0,0 +1,48 @@
++// RH Fase 4 — aviso de NR vencida ao atribuir chamado (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++const dia = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['n_adm', 'admin'], ['n_t1', 'tech'], ['n_t2', 'tech'], ['n_fin', 'financeiro']]);
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao, usuario_id) VALUES ('col_n1', 'T1', 'CLT', 'ativo', 'n_t1'), ('col_n2', 'T2', 'CLT', 'ativo', 'n_t2')`);
++    await db.dbRun(`INSERT INTO rh_certificacoes (id, colaborador_id, tipo, valida_ate) VALUES
++        ('cer_n1', 'col_n1', 'NR35', ?), ('cer_n2', 'col_n1', 'ASO', ?), ('cer_n3', 'col_n2', 'NR10', ?)`, [dia(-10), dia(-10), dia(100)]);
++    app = await startRhApp();
++    tk = { adm: app.token('n_adm', 'admin'), fin: app.token('n_fin', 'financeiro') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++T('lista só NR-10/NR-35 vencidas', async () => {
++    let r = await app.call('GET', '/api/rh/tecnicos/n_t1/nr-vencidas', { tk: tk.adm });
++    assert.equal(r.status, 200);
++    assert.deepEqual(r.body.data.vencidas.map((v) => v.tipo), ['NR35']);
++    r = await app.call('GET', '/api/rh/tecnicos/n_t2/nr-vencidas', { tk: tk.adm });
++    assert.deepEqual(r.body.data.vencidas, []);
++    r = await app.call('GET', '/api/rh/tecnicos/sem_ficha/nr-vencidas', { tk: tk.adm });
++    assert.deepEqual(r.body.data.vencidas, []);
++    r = await app.call('GET', '/api/rh/tecnicos/n_t1/nr-vencidas', { tk: tk.fin });
++    assert.equal(r.status, 403);
++});
++
++T('justificativa obrigatória e auditada', async () => {
++    let r = await app.call('POST', '/api/rh/atribuicoes-nr-vencida', { tk: tk.adm, body: { chamado_id: 'ch_1', tecnico_id: 'n_t1', justificativa: 'curta' } });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/atribuicoes-nr-vencida', { tk: tk.adm, body: { chamado_id: 'ch_1', tecnico_id: 'n_t1', justificativa: 'Atendimento urgente no térreo, sem altura' } });
++    assert.equal(r.status, 201);
++    const log = await db.dbGet(`SELECT user_id, entidade_id, detalhes_json FROM logs_auditoria WHERE acao = 'RH_ATRIBUICAO_COM_NR_VENCIDA'`);
++    assert.equal(log.user_id, 'n_adm');
++    const det = typeof log.detalhes_json === 'string' ? JSON.parse(log.detalhes_json) : log.detalhes_json;
++    assert.deepEqual(det.tipos, ['NR35']);
++    assert.equal(det.tecnico, 'n_t1');
++    assert.equal(log.entidade_id, 'ch_1');
++});
+diff --git a/cora-api/tests/rhCertificacoes.test.js b/cora-api/tests/rhCertificacoes.test.js
+new file mode 100644
+index 0000000..fa8971e
+--- /dev/null
++++ b/cora-api/tests/rhCertificacoes.test.js
+@@ -0,0 +1,86 @@
++// RH Fase 4 — certificações: situação, validação e API (PostgreSQL real para as rotas).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const { load } = require('./_stubs');
++const { disponivel, prepararBanco } = require('./_pg');
++
++process.env.RH_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rhcert-'));
++const Cert = load('services/rh/certificacoes');
++const erroCom = (code, status) => (e) => e.code === code && (!status || e.status === status);
++const mais = (hoje, d) => new Date(Date.parse(hoje + 'T12:00:00Z') + d * 86400000).toISOString().slice(0, 10);
++
++test('situação pela data de validade', () => {
++    const hoje = '2026-11-01';
++    assert.deepEqual(Cert.situacaoCertificacao(mais(hoje, 31), hoje), { situacao: 'valida', dias: 31 });
++    assert.deepEqual(Cert.situacaoCertificacao(mais(hoje, 30), hoje), { situacao: 'vencendo', dias: 30 });
++    assert.deepEqual(Cert.situacaoCertificacao(mais(hoje, 1), hoje), { situacao: 'vencendo', dias: 1 });
++    assert.deepEqual(Cert.situacaoCertificacao(hoje, hoje), { situacao: 'vencida', dias: 0 });
++    assert.deepEqual(Cert.situacaoCertificacao(mais(hoje, -5), hoje), { situacao: 'vencida', dias: -5 });
++    assert.deepEqual(Cert.situacaoCertificacao(null, hoje), { situacao: 'valida', dias: null });
++    assert.match(Cert.hojeBrasil(), /^\d{4}-\d{2}-\d{2}$/);
++});
++
++test('validação', () => {
++    assert.throws(() => Cert.validarCertificacao({ tipo: 'XX' }), erroCom('RH_CERTIFICACAO_INVALIDA', 400));
++    assert.throws(() => Cert.validarCertificacao({ tipo: 'OUTRO' }), erroCom('RH_CERTIFICACAO_INVALIDA', 400));
++    assert.throws(() => Cert.validarCertificacao({ tipo: 'NR10', valida_ate: '31/12/2026' }), erroCom('RH_CERTIFICACAO_INVALIDA', 400));
++    assert.throws(() => Cert.validarCertificacao({ tipo: 'NR10', valida_ate: '2026-02-31' }), erroCom('RH_CERTIFICACAO_INVALIDA', 400), 'dia inexistente');
++    const { campos } = Cert.validarCertificacao({ tipo: 'NR35', numero: ' 123 ', emitida_em: '2026-01-10', valida_ate: '2028-01-10' });
++    assert.deepEqual([campos.tipo, campos.numero, campos.valida_ate], ['NR35', '123', '2028-01-10']);
++});
++
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['q_rh', 'rh'], ['q_gestor', 'tech'], ['q_tec', 'tech'], ['q_outro', 'tech']]);
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao, gestor_id, usuario_id) VALUES
++        ('col_q1', 'Técnico Q', 'CLT', 'ativo', 'q_gestor', 'q_tec'), ('col_q2', 'Outro', 'CLT', 'ativo', NULL, 'q_outro')`);
++    await db.dbRun(`INSERT INTO rh_arquivos (id, dono_tipo, dono_id, categoria, caminho, mime, tamanho, sha256) VALUES
++        ('arq_q2', 'colaborador', 'col_q2', 'certificado', '/tmp/x', 'application/pdf', 1, 'x'),
++        ('arq_q1', 'colaborador', 'col_q1', 'certificado', '/tmp/y', 'application/pdf', 1, 'y')`);
++    app = await startRhApp();
++    tk = { rh: app.token('q_rh', 'rh'), gestor: app.token('q_gestor', 'tech'), tec: app.token('q_tec', 'tech'), outro: app.token('q_outro', 'tech') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++T('API: RH cadastra; gestor lê; técnico vê só as próprias; arquivo de outro colaborador recusado', async () => {
++    const hoje = Cert.hojeBrasil();
++    let r = await app.call('POST', '/api/rh/colaboradores/col_q1/certificacoes', { tk: tk.gestor, body: { tipo: 'NR10', valida_ate: mais(hoje, 10) } });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', '/api/rh/colaboradores/col_q1/certificacoes', { tk: tk.rh, body: { tipo: 'NR10', valida_ate: mais(hoje, 10), arquivo_id: 'arq_q2' } });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/colaboradores/col_q1/certificacoes', { tk: tk.rh, body: { tipo: 'NR10', valida_ate: mais(hoje, 10), arquivo_id: 'arq_q1' } });
++    assert.equal(r.status, 201, JSON.stringify(r.body));
++    const cer = r.body.data;
++    assert.match(cer.id, /^cer_[0-9a-f]{12}$/);
++    assert.equal(cer.situacao, 'vencendo');
++    r = await app.call('GET', '/api/rh/colaboradores/col_q1/certificacoes', { tk: tk.gestor });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.length, 1);
++    r = await app.call('GET', '/api/rh/minhas-certificacoes', { tk: tk.tec });
++    assert.equal(r.body.data.length, 1);
++    r = await app.call('GET', '/api/rh/minhas-certificacoes', { tk: tk.outro });
++    assert.equal(r.body.data.length, 0);
++    r = await app.call('GET', '/api/rh/colaboradores/col_q1/certificacoes', { tk: tk.outro });
++    assert.equal(r.status, 404);
++
++    await db.dbRun(`UPDATE rh_certificacoes SET alerta_30_em = CURRENT_TIMESTAMP, alerta_7_em = CURRENT_TIMESTAMP WHERE id = ?`, [cer.id]);
++    r = await app.call('PATCH', `/api/rh/certificacoes/${cer.id}`, { tk: tk.rh, body: { valida_ate: mais(hoje, 400) } });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.situacao, 'valida');
++    const row = await db.dbGet(`SELECT alerta_30_em, alerta_7_em, alerta_0_em FROM rh_certificacoes WHERE id = ?`, [cer.id]);
++    assert.deepEqual([row.alerta_30_em, row.alerta_7_em, row.alerta_0_em], [null, null, null], 'nova validade zera os marcos');
++    r = await app.call('DELETE', `/api/rh/certificacoes/${cer.id}`, { tk: tk.gestor });
++    assert.equal(r.status, 403);
++    r = await app.call('DELETE', `/api/rh/certificacoes/${cer.id}`, { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.equal((await app.call('GET', '/api/rh/minhas-certificacoes', { tk: tk.tec })).body.data.length, 0);
++});
+diff --git a/cora-api/tests/rhDesempenho.test.js b/cora-api/tests/rhDesempenho.test.js
+new file mode 100644
+index 0000000..8b09d68
+--- /dev/null
++++ b/cora-api/tests/rhDesempenho.test.js
+@@ -0,0 +1,81 @@
++// RH Fase 4 — indicadores de desempenho do técnico (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk, D;
++const atras = (dias, horas = 0) => new Date(Date.now() - dias * 86400000 - horas * 3600000).toISOString();
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['p_rh', 'rh'], ['p_tec', 'tech'], ['p_gestor', 'tech'], ['p_outro', 'tech']]);
++    await db.dbRun(`INSERT INTO clientes (id, nome) VALUES ('cli_a', 'Cliente A'), ('cli_b', 'Cliente B')`);
++    await db.dbRun(`INSERT INTO contratos (id, cliente_id, titulo, sla_resolucao_horas, status) VALUES ('ctr_b', 'cli_b', 'Contrato B', 24, 'Ativo')`);
++    const ch = (id, cli, abertura, conclusao, extra = {}) => db.dbRun(
++        `INSERT INTO chamados (id, cliente_id, tecnico_id, titulo, data_abertura, data_conclusao, qtd_reaberturas, deleted) VALUES (?, ?, 'p_tec', 't', ?, ?, ?, ?)`,
++        [id, cli, abertura, conclusao, extra.reab || 0, extra.deleted || 0]);
++    await ch('ch_1', 'cli_a', atras(10, 50), atras(10)); // 50 h, SLA 72 h → dentro
++    await ch('ch_2', 'cli_a', atras(5, 10), atras(5), { reab: 1 }); // 10 h → dentro, reaberto
++    await ch('ch_3', 'cli_b', atras(3, 30), atras(3)); // 30 h, SLA 24 h → fora
++    await ch('ch_4', 'cli_a', atras(1), null); // aberto
++    await ch('ch_5', 'cli_a', atras(2, 5), atras(2), { deleted: 1 }); // excluído: ignora
++    await ch('ch_6', 'cli_a', atras(200, 5), atras(200)); // fora do mês
++    await db.dbRun(`INSERT INTO avaliacoes (id, chamado_id, tecnico_id, nota, created_at) VALUES ('av_1', 'ch_1', 'p_tec', 5, ?), ('av_2', 'ch_2', 'p_tec', 3, ?), ('av_3', 'ch_6', 'p_tec', 1, ?)`,
++        [atras(9), atras(4), atras(199)]);
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao, usuario_id, gestor_id) VALUES
++        ('col_p', 'Paulo Técnico', 'CLT', 'ativo', 'p_tec', 'p_gestor'), ('col_s', 'Sem Usuário', 'CLT', 'ativo', NULL, NULL)`);
++    await db.dbRun(`INSERT INTO rh_certificacoes (id, colaborador_id, tipo, valida_ate) VALUES ('cer_p1', 'col_p', 'NR10', '2099-01-01'), ('cer_p2', 'col_p', 'NR35', '2000-01-01')`);
++    D = require('../services/rh/desempenho');
++    app = await startRhApp();
++    tk = { rh: app.token('p_rh', 'rh'), gestor: app.token('p_gestor', 'tech'), outro: app.token('p_outro', 'tech') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++T('indicadores do mês', async () => {
++    const i = await D.indicadores(db, { usuarioId: 'p_tec', colaboradorId: 'col_p', dias: 30 });
++    assert.equal(i.atendidos.n, 4);
++    assert.deepEqual(i.concluidos.ids.sort(), ['ch_1', 'ch_2', 'ch_3']);
++    assert.equal(i.tempoMedioHoras, 30);
++    assert.equal(i.sla.dentro, 2);
++    assert.equal(i.sla.pct, 67);
++    assert.deepEqual(i.sla.foraIds, ['ch_3']);
++    assert.deepEqual(i.csat, { media: 4, n: 2 });
++    assert.equal(i.reaberturas.pct, 33);
++    assert.deepEqual(i.reaberturas.ids, ['ch_2']);
++    assert.deepEqual(i.certificacoes, { emDia: 1, total: 2 });
++});
++
++T('sem dados ou sem usuário: zeros e percentuais nulos', async () => {
++    const i = await D.indicadores(db, { usuarioId: null, colaboradorId: 'col_s', dias: 30 });
++    assert.equal(i.concluidos.n, 0);
++    assert.equal(i.sla.pct, null);
++    assert.equal(i.reaberturas.pct, null);
++    assert.equal(i.tempoMedioHoras, null);
++    assert.deepEqual(i.csat, { media: null, n: 0 });
++});
++
++T('rotas: RH e gestor veem; outro técnico não; equipe só RH', async () => {
++    let r = await app.call('GET', '/api/rh/colaboradores/col_p/desempenho?periodo=12m', { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.concluidos.n, 4, '12 meses inclui o de 200 dias');
++    r = await app.call('GET', '/api/rh/colaboradores/col_p/desempenho?periodo=mes', { tk: tk.gestor });
++    assert.equal(r.status, 200);
++    r = await app.call('GET', '/api/rh/colaboradores/col_p/desempenho', { tk: tk.outro });
++    assert.equal(r.status, 404);
++    r = await app.call('GET', '/api/rh/colaboradores/col_p/desempenho?periodo=xx', { tk: tk.rh });
++    assert.equal(r.status, 400);
++    r = await app.call('GET', '/api/rh/desempenho/equipe?periodo=mes', { tk: tk.rh });
++    assert.equal(r.status, 200);
++    const p = r.body.data.find((x) => x.colaborador_id === 'col_p');
++    assert.deepEqual([p.nome, p.concluidos, p.slaPct, p.csat], ['Paulo Técnico', 3, 67, 4]);
++    assert.ok(!r.body.data.some((x) => x.colaborador_id === 'col_s'), 'sem usuário não entra');
++    r = await app.call('GET', '/api/rh/desempenho/equipe', { tk: tk.gestor });
++    assert.equal(r.status, 403);
++    r = await app.call('GET', '/api/rh/colaboradores/col_p/desempenho/chamados?ids=ch_1,ch_3,ch_x', { tk: tk.rh });
++    assert.deepEqual(r.body.data.map((c) => c.id).sort(), ['ch_1', 'ch_3']);
++});
+diff --git a/cora-api/tests/rhTelas.test.js b/cora-api/tests/rhTelas.test.js
+index 6cbb9f5..02ce86b 100644
+--- a/cora-api/tests/rhTelas.test.js
++++ b/cora-api/tests/rhTelas.test.js
+@@ -49,3 +49,13 @@ test('Fase 3: menu Colaboradores e contratação pelo quadro', () => {
+     const ficha = ler('js/pages/admin__rh-colaborador.js');
+     for (const rota of ['/ativar', '/desligar', '/situacao', '/cpf', '/arquivos']) assert.ok(ficha.includes(rota), rota);
+ });
++
++test('Fase 4: certificações, desempenho, equipe, painel do técnico e aviso de NR', () => {
++    const ficha = ler('js/pages/admin__rh-colaborador.js');
++    for (const rota of ['/certificacoes', '/desempenho?periodo=', '/desempenho/chamados']) assert.ok(ficha.includes(rota), rota);
++    assert.match(ler('admin/rh-colaborador.html'), /id="modalCert"/);
++    assert.match(ler('js/pages/admin__rh-colaboradores.js'), /\/api\/rh\/desempenho\/equipe/);
++    assert.match(ler('js/pages/tech__dashboard.js'), /\/api\/rh\/minhas-certificacoes/);
++    const tickets = ler('js/pages/admin__tickets.js');
++    assert.equal((tickets.match(/await confirmarNrAntesDeAtribuir\(/g) || []).length, 3, 'os 3 pontos de atribuição pedem confirmação');
++});
+diff --git a/docs/RH-FASE-4.md b/docs/RH-FASE-4.md
+new file mode 100644
+index 0000000..ad2aa36
+--- /dev/null
++++ b/docs/RH-FASE-4.md
+@@ -0,0 +1,31 @@
++# Módulo de RH — Fase 4: certificações e desempenho
++
++**Data:** 01/11/2026 · Plano: `docs/superpowers/plans/2026-11-01-rh-fase4-certificacoes-desempenho.md` · Spec: `docs/superpowers/specs/2026-10-31-modulo-rh-design.md` (4A, 4C)
++
++## O que muda
++| Onde | O quê |
++|---|---|
++| Ficha do colaborador → **Certificações** | NR-10, NR-35, NR-12, NR-06, ASO, CNH, PMOC/ART ou outra; número, emissão, validade e o arquivo (um documento já enviado). Situação calculada: **Válida**, **Vence em breve** (até 30 dias) ou **Vencida**. Sem validade = não vence. |
++| E-mails de alerta | Todo dia às 07:00 (Brasília): aviso 30 dias antes, 7 dias antes e no dia do vencimento, para RH/Admin da empresa e o gestor do colaborador. Um e-mail por marco; se o e-mail não sair, tenta de novo no dia seguinte. Nova validade recomeça os avisos. Desligar o envio: `RH_ALERTAS_CRON_ENABLED=false`. |
++| Chamados → atribuir técnico | Técnico com **NR-10 ou NR-35 vencida**: aviso e justificativa obrigatória (fica na auditoria como `RH_ATRIBUICAO_COM_NR_VENCIDA`). Não bloqueia. Vale para reatribuir, transferir e criar chamado. |
++| Ficha → **Desempenho** | Últimos 30/90 dias ou 12 meses: atendidos, concluídos, SLA cumprido, tempo médio, CSAT, reaberturas e certificações em dia. Clique no número para ver os chamados. |
++| Colaboradores → **Desempenho da equipe** | Tabela comparativa (RH/Admin). |
++| Painel do técnico | Card "Minhas certificações" (só leitura). |
++
++## Como os números são calculados
++- **Atendidos:** chamados do técnico abertos no período. **Concluídos:** com data de conclusão (status "Resolvido") no período.
++- **SLA cumprido:** concluídos dentro do prazo de resolução do contrato **ativo** do cliente (`sla_resolucao_horas`); sem contrato, 72 h.
++- **Tempo médio:** da abertura à conclusão. **CSAT:** média das avaliações do técnico no período. **Reaberturas:** concluídos que foram reabertos.
++- Só aparece para colaborador com acesso ao ERP vinculado (os chamados são do usuário técnico). Período sem chamados mostra "—".
++
++## Quem vê
++RH/Admin/Super Admin: tudo. Gestor do colaborador: certificações (sem número nem arquivo) e desempenho. Técnico: só as próprias certificações.
++
++## Publicação
++Só o ERP (commit + push; deploy automático). Nenhuma variável obrigatória nova; o envio usa o SMTP já configurado (Brevo).
++
++## Roteiro de teste
++1. Na ficha de um técnico ativo, cadastre uma NR-35 com validade de ontem.
++2. Em Chamados, atribua um chamado a ele → aparece o aviso e pede justificativa.
++3. Cadastre outra certificação vencendo em 5 dias → no dia seguinte, às 07:00, chega o e-mail de 7 dias.
++4. Veja o Desempenho da ficha e a tabela "Desempenho da equipe".
+diff --git a/docs/superpowers/plans/2026-11-01-rh-fase4-certificacoes-desempenho.md b/docs/superpowers/plans/2026-11-01-rh-fase4-certificacoes-desempenho.md
+new file mode 100644
+index 0000000..3ab69bf
+--- /dev/null
++++ b/docs/superpowers/plans/2026-11-01-rh-fase4-certificacoes-desempenho.md
+@@ -0,0 +1,70 @@
++# Módulo de RH — Fase 4 (Certificações e Desempenho) Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
++
++**Goal:** Certificações do colaborador com vencimento e alertas (30/7/0 dias), aviso ao atribuir chamado a técnico com NR-10/NR-35 vencida (com justificativa auditada) e painel de desempenho do técnico calculado só com dados do ERP.
++
++**Architecture:** Tabela `rh_certificacoes` + `services/rh/certificacoes.js` (situação e marcos), `services/rh/alertasCertificacoes.js` (rotina diária às 07:00 BRT via `node-cron`, idempotente por `alerta_*_em`), `services/rh/desempenho.js` (indicadores por período a partir de `chamados`, `avaliacoes`, `contratos`, `rh_certificacoes`). Rotas no `routes/rh.js`; telas na ficha do colaborador, na lista (comparativo da equipe), no painel do técnico e no aviso de atribuição em `admin__tickets.js`.
++
++**Tech Stack:** Node 20/Express 5, PostgreSQL 16, node-cron, `node:test` com PG real, frontend CSP-safe.
++
++**Spec:** `docs/superpowers/specs/2026-10-31-modulo-rh-design.md` — 2 (`rh_certificacoes`), 4A, 4C, 5, 8 (Fase 4).
++
++## Global Constraints
++- `rh_certificacoes`: `id` (`cer_`), `tenant_id`, `colaborador_id`, `tipo` (NR10, NR35, NR12, NR06, ASO, CNH, PMOC_ART, OUTRO), `nome_outro`, `numero`, `emitida_em` (DATE), `valida_ate` (DATE, opcional = não vence), `arquivo_id` (→ `rh_arquivos`, dono colaborador, categoria `certificado`), `alerta_30_em`, `alerta_7_em`, `alerta_0_em`, `created_at`, `updated_at`.
++- Situação calculada (data de hoje em America/Sao_Paulo): `valida` | `vencendo` (0 < dias ≤ 30) | `vencida` (dias ≤ 0, ou seja vence hoje ou antes). Sem `valida_ate` → `valida`.
++- Alertas: um e-mail por marco (30, 7, 0) por certificação, para os usuários ativos com perfil `rh`/`admin` e para o gestor do colaborador; marca `alerta_X_em`; alterar `valida_ate` zera os três marcos. Rotina diária 07:00 `America/Sao_Paulo`, desligável com `RH_ALERTAS_CRON_ENABLED=false`. Colaborador desligado não gera alerta. (Evento para o n8n fica para a 3b.)
++- Atribuição de chamado: técnico com NR10 ou NR35 `vencida` → aviso vermelho e justificativa obrigatória; registro `RH_ATRIBUICAO_COM_NR_VENCIDA` em `logs_auditoria` (chamado, técnico, tipos, justificativa). Sem bloqueio rígido.
++- Desempenho (períodos `mes` = 30 dias, `trimestre` = 90, `12m` = 365, terminando hoje), para o usuário vinculado ao colaborador (`usuario_id`):
++  - atendidos = chamados com `tecnico_id` e `data_abertura` no período (sem `deleted = 1`);
++  - concluídos = `data_conclusao` no período;
++  - tempo médio (h) = média de `data_conclusao - data_abertura` dos concluídos;
++  - SLA % = concluídos com duração ≤ `sla_resolucao_horas` do contrato **Ativo** do cliente (o mais recente); sem contrato, 72 h;
++  - CSAT = média e quantidade de `avaliacoes.nota` do técnico no período;
++  - reaberturas % = concluídos no período com `qtd_reaberturas > 0` ÷ concluídos;
++  - certificações em dia = válidas+vencendo ÷ total.
++  - Cada número devolve os `ids` de chamados que o compõem (detalhe).
++- Acesso: RH/Admin/Super Admin tudo; gestor do colaborador vê certificações e desempenho (sem documentos); técnico vê só as próprias certificações (`GET /api/rh/minhas-certificacoes`).
++
++## Review Focus
++1. Certificação sem `valida_ate` nunca vira vencida nem gera alerta.
++2. Rodar a rotina duas vezes no mesmo dia → um e-mail por marco.
++3. Certificação já vencida quando cadastrada → só o alerta de "vencida" (não manda 30 e 7 atrasados).
++4. Técnico sem colaborador vinculado ou colaborador sem `usuario_id` → desempenho vazio (zeros), sem erro.
++5. Período sem chamados → percentuais `null` (não 0% nem divisão por zero).
++
++---
++
++### Task 1: Certificações (tabela, regras, API)
++**Files:** `cora-api/db/ensureSchema.js`; Create `cora-api/services/rh/certificacoes.js`; `cora-api/routes/rh.js`; Test `cora-api/tests/rhCertificacoes.test.js`.
++**Produces:** `TIPOS_CERT`; `situacaoCertificacao(validaAte: string|null, hoje: string 'AAAA-MM-DD') -> {situacao, dias}`; `validarCertificacao(body, {parcial}) -> {campos}`; `hojeBrasil() -> 'AAAA-MM-DD'`. Rotas: `GET/POST /colaboradores/:id/certificacoes`, `PATCH/DELETE /certificacoes/:id` (staff; gestor só GET), `GET /minhas-certificacoes` (colaborador com `usuario_id` = usuário logado). `arquivo_id` só aceito se for documento do mesmo colaborador. Auditoria `RH_CERTIFICACAO_CRIADA/EDITADA/REMOVIDA`.
++- [ ] Testes: situação para `valida_ate` = hoje+31 (valida), hoje+30 (vencendo), hoje (vencida), null (valida); tipo inválido 400; `OUTRO` exige `nome_outro`; gestor GET 200 / POST 403; técnico vinculado vê as próprias em `/minhas-certificacoes`, outro técnico não vê as dele; PATCH de `valida_ate` zera `alerta_*_em`; `arquivo_id` de outro colaborador → 400.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): certificações do colaborador`.
++
++### Task 2: Alertas de vencimento
++**Files:** Create `cora-api/services/rh/alertasCertificacoes.js`; `cora-api/server.js` (cron); Test `cora-api/tests/rhAlertas.test.js`.
++**Produces:** `rodarAlertas(db, {hoje, enviar = Mailer.enviarEmail}) -> {enviados: number, porMarco: {30, 7, 0}}`. Marco devido = o menor marco ≥ dias restantes ainda sem `alerta_X_em`; marca também os marcos maiores já ultrapassados (não envia atrasados). Assunto `Certificação vencendo: <tipo> — <nome>` / `Certificação vencida: …`.
++- [ ] Testes (com `enviar` simulado): +25 dias → 1 envio marco 30, segunda rodada 0; vencida ao cadastrar → só marco 0 e os três marcados; sem `valida_ate` ou colaborador desligado → nada; destinatários = rh/admin ativos + gestor, sem duplicar e-mail.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): alertas de vencimento de certificações`.
++
++### Task 3: Aviso de NR vencida na atribuição
++**Files:** `cora-api/routes/rh.js`; `js/pages/admin__tickets.js` (os 3 pontos que mudam `assignedTo`); Test `cora-api/tests/rhAtribuicaoNr.test.js`.
++**Produces:** `GET /api/rh/tecnicos/:usuarioId/nr-vencidas` (admin/superadmin/rh/tech) → `{ vencidas: [{tipo, valida_ate}] }`; `POST /api/rh/atribuicoes-nr-vencida {chamado_id, tecnico_id, justificativa}` (justificativa ≥ 10 caracteres) → audita. Front: helper `confirmarNrAntesDeAtribuir(uid) -> Promise<boolean>` (pede justificativa com `prompt`; cancelar não atribui).
++- [ ] Testes: técnico com NR35 vencida → lista; com NR10 válida → vazia; ASO vencido não entra; justificativa curta 400; POST grava `RH_ATRIBUICAO_COM_NR_VENCIDA` com os tipos.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): aviso de NR vencida ao atribuir chamado`.
++
++### Task 4: Indicadores de desempenho
++**Files:** Create `cora-api/services/rh/desempenho.js`; `cora-api/routes/rh.js`; Test `cora-api/tests/rhDesempenho.test.js`.
++**Produces:** `indicadores(db, {usuarioId, colaboradorId, dias, hoje}) -> {periodo:{de,ate}, atendidos:{n, ids}, concluidos:{n, ids}, tempoMedioHoras, sla:{pct, dentro, ids}, csat:{media, n}, reaberturas:{pct, n, ids}, certificacoes:{emDia, total}}`. Rotas: `GET /colaboradores/:id/desempenho?periodo=mes|trimestre|12m` (staff + gestor), `GET /desempenho/equipe?periodo=` (staff; colaboradores ativos com `usuario_id`: nome, concluídos, SLA %, CSAT).
++- [ ] Testes com chamados fixos: 3 concluídos (2 dentro do SLA de 72 h, 1 com contrato de 24 h estourado) → SLA 33%; tempo médio correto; avaliações 5 e 3 → CSAT 4; 1 com `qtd_reaberturas=1` → 33%; chamado `deleted=1` ignorado; período sem dados → `pct: null`; colaborador sem usuário → zeros; equipe ordena por nome.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): painel de desempenho do técnico`.
++
++### Task 5: Telas
++**Files:** `admin/rh-colaborador.html` + `js/pages/admin__rh-colaborador.js` (seções Certificações e Desempenho com seletor de período e lista de chamados ao clicar no número); `admin/rh-colaboradores.html` + JS (aba "Desempenho da equipe"); painel do técnico (`tech/dashboard.html` + `js/pages/tech__dashboard.js`: card "Minhas certificações"); `js/pages/admin__tickets.js` (Task 3); `cora-api/tests/rhTelas.test.js`.
++- [ ] Teste de telas (CSP + handlers) → FAIL → implementar → PASS; conferência num navegador headless com dados de teste.
++- [ ] Commit `feat(rh): telas de certificações e desempenho`.
++
++### Task 6: Revisão, documentação e publicação
++- [ ] Revisão final por subagente; corrigir críticos/importantes.
++- [ ] `docs/RH-FASE-4.md` + `claude/RH-FASE-4.md`; patch na pasta do usuário, commit e push.
++- [ ] Lembrar: repositório `Site-Renostter` no GitHub desatualizado (código da Fase 2 só na VPS).
+diff --git a/js/pages/admin__rh-colaborador.js b/js/pages/admin__rh-colaborador.js
+index 81e462c..0bd620d 100644
+--- a/js/pages/admin__rh-colaborador.js
++++ b/js/pages/admin__rh-colaborador.js
+@@ -15,6 +15,13 @@
+   def('enviarDocumento', function () { return typeof enviarDocumento !== 'undefined' ? enviarDocumento : undefined; }, function (v) { enviarDocumento = v; });
+   def('baixarDocumento', function () { return typeof baixarDocumento !== 'undefined' ? baixarDocumento : undefined; }, function (v) { baixarDocumento = v; });
+   def('removerDocumento', function () { return typeof removerDocumento !== 'undefined' ? removerDocumento : undefined; }, function (v) { removerDocumento = v; });
++  def('carregarDesempenho', function () { return typeof carregarDesempenho !== 'undefined' ? carregarDesempenho : undefined; }, function (v) { carregarDesempenho = v; });
++  def('abrirCertificacao', function () { return typeof abrirCertificacao !== 'undefined' ? abrirCertificacao : undefined; }, function (v) { abrirCertificacao = v; });
++  def('editarCertificacao', function () { return typeof editarCertificacao !== 'undefined' ? editarCertificacao : undefined; }, function (v) { editarCertificacao = v; });
++  def('salvarCertificacao', function () { return typeof salvarCertificacao !== 'undefined' ? salvarCertificacao : undefined; }, function (v) { salvarCertificacao = v; });
++  def('removerCertificacao', function () { return typeof removerCertificacao !== 'undefined' ? removerCertificacao : undefined; }, function (v) { removerCertificacao = v; });
++  def('toggleOutro', function () { return typeof toggleOutro !== 'undefined' ? toggleOutro : undefined; }, function (v) { toggleOutro = v; });
++  def('verChamados', function () { return typeof verChamados !== 'undefined' ? verChamados : undefined; }, function (v) { verChamados = v; });
+ })();
+ /* ── fim do bloco de escopo ── */
+ 
+@@ -34,6 +41,9 @@ const CATEGORIA = { aso: 'ASO', documento_identidade: 'Documento de identidade',
+ 
+ let col = null;
+ let cpfVisivel = null;
++let certs = [];
++let indic = null;
++const SITUACAO_CERT = { valida: ['Válida', 'badge-green'], vencendo: ['Vence em breve', 'badge-yellow'], vencida: ['Vencida', 'badge-red'] };
+ 
+ async function api(method, url, body, isForm) {
+     const headers = Object.assign({}, auth.authHeader());
+@@ -53,6 +63,8 @@ async function carregar() {
+     try {
+         col = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}`)).data;
+         render();
++        carregarCertificacoes();
++        carregarDesempenho();
+     } catch (e) {
+         if (e.message === '401') return;
+         document.getElementById('dados').innerHTML = `<dt>Erro</dt><dd>${esc(e.message)}</dd>`;
+@@ -78,7 +90,7 @@ function render() {
+         STAFF ? linha('CPF', cpf) : '',
+         STAFF ? linha('Salário / valor', esc(col.salario || '—')) : '',
+         linha('Acesso ao ERP', col.usuario_id
+-            ? `${esc(PERFIL[col.perfil_erp] || col.perfil_erp)} · ${Number(col.usuario_ativo) === 1 ? 'ativo' : 'desativado'}`
++            ? `${esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? PERFIL[col.perfil_erp] : 'Acesso vinculado')} · ${Number(col.usuario_ativo) === 1 ? 'ativo' : 'desativado'}`
+             : esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? `${PERFIL[col.perfil_erp]} (criado ao ativar)` : 'Sem acesso')),
+     ].join('');
+ 
+@@ -221,6 +233,100 @@ async function removerDocumento(id) {
+     catch (e) { avisarErro('Não foi possível remover')(e); }
+ }
+ 
++// ── Certificações ──
++async function carregarCertificacoes() {
++    try { certs = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/certificacoes`)).data || []; } catch (e) { certs = []; }
++    document.getElementById('btnNovaCert').style.display = STAFF && col.situacao !== 'desligado' ? '' : 'none';
++    document.getElementById('certificacoes').innerHTML = certs.length ? certs.map((c) => {
++        const [rot, cls] = SITUACAO_CERT[c.situacao] || [c.situacao, 'badge-gray'];
++        const prazo = c.valida_ate ? (c.situacao === 'vencida' ? `venceu em ${fmtData(c.valida_ate)}` : `até ${fmtData(c.valida_ate)}${c.situacao === 'vencendo' ? ` (faltam ${c.dias} dia${c.dias === 1 ? '' : 's'})` : ''}`) : 'sem vencimento';
++        return `<li><div><strong>${esc(c.rotulo)}</strong> <span class="badge ${cls}">${esc(rot)}</span><small>${esc(prazo)}${c.numero ? ' · nº ' + esc(c.numero) : ''}</small></div>
++            ${STAFF ? `<span class="acoes-linha">${c.arquivo_id ? `<button class="btn btn-ghost btn-sm" data-on-click="baixarDocumento('${c.arquivo_id}')">Arquivo</button>` : ''}
++            <button class="btn btn-ghost btn-sm" data-on-click="editarCertificacao('${c.id}')">Editar</button>
++            <button class="btn btn-ghost btn-sm" data-on-click="removerCertificacao('${c.id}')">Remover</button></span>` : ''}</li>`;
++    }).join('') : '<li class="td-muted">Nenhuma certificação cadastrada.</li>';
++}
++
++function toggleOutro() { document.getElementById('grupoOutro').style.display = document.getElementById('certTipo').value === 'OUTRO' ? '' : 'none'; }
++
++function preencherCert(c) {
++    const v = (id, x) => { document.getElementById(id).value = x == null ? '' : x; };
++    v('certId', c.id); v('certTipo', c.tipo || 'NR10'); v('certNumero', c.numero); v('certNomeOutro', c.nome_outro);
++    v('certEmitida', c.emitida_em); v('certValidade', c.valida_ate);
++    const docs = (col.arquivos || []).filter((a) => ['certificado', 'aso', 'outro'].includes(a.categoria));
++    document.getElementById('certArquivo').innerHTML = '<option value="">— Nenhum —</option>' +
++        docs.map((a) => `<option value="${esc(a.id)}">${esc(a.nome_original || a.categoria)}</option>`).join('');
++    v('certArquivo', c.arquivo_id);
++    document.getElementById('certTipo').disabled = !!c.id;
++    toggleOutro();
++}
++function abrirCertificacao() { document.getElementById('modalCertTitulo').textContent = 'Nova certificação'; preencherCert({}); openModal('modalCert'); }
++function editarCertificacao(id) {
++    const c = certs.find((x) => x.id === id); if (!c) return;
++    document.getElementById('modalCertTitulo').textContent = 'Editar ' + c.rotulo; preencherCert(c); openModal('modalCert');
++}
++
++async function salvarCertificacao() {
++    const g = (id) => document.getElementById(id).value.trim();
++    const id = g('certId');
++    const corpo = { numero: g('certNumero'), emitida_em: g('certEmitida'), valida_ate: g('certValidade'), arquivo_id: g('certArquivo') };
++    if (!id) { corpo.tipo = g('certTipo'); corpo.nome_outro = g('certNomeOutro'); }
++    const btn = document.getElementById('btnSalvarCert');
++    btn.disabled = true;
++    try {
++        await api(id ? 'PATCH' : 'POST', id ? `/certificacoes/${encodeURIComponent(id)}` : `/colaboradores/${encodeURIComponent(COL_ID)}/certificacoes`, corpo);
++        closeModal('modalCert'); toast('Certificação salva', '', 'success');
++        await carregarCertificacoes(); carregarDesempenho();
++    } catch (e) { avisarErro('Não foi possível salvar')(e); } finally { btn.disabled = false; }
++}
++
++async function removerCertificacao(id) {
++    if (!window.confirm('Remover esta certificação?')) return;
++    try { await api('DELETE', `/certificacoes/${encodeURIComponent(id)}`); toast('Certificação removida', '', 'success'); await carregarCertificacoes(); carregarDesempenho(); }
++    catch (e) { avisarErro('Não foi possível remover')(e); }
++}
++
++// ── Desempenho ──
++async function carregarDesempenho() {
++    const el = document.getElementById('kpis');
++    try {
++        indic = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/desempenho?periodo=${document.getElementById('periodo').value}`)).data;
++    } catch (e) { el.innerHTML = `<span class="td-muted">${esc(e.message)}</span>`; return; }
++    if (!col.usuario_id) {
++        el.innerHTML = '<span class="td-muted">Sem acesso ao ERP vinculado: os chamados aparecem depois da ativação com perfil Técnico.</span>';
++        return;
++    }
++    const v = (x, suf = '') => (x === null || x === undefined ? '—' : x + suf);
++    const tile = (rot, val, sub, chave) => chave
++        ? `<button type="button" class="kpi" data-on-click="verChamados('${chave}')"><span>${rot}</span><strong>${val}</strong>${sub ? `<small>${sub}</small>` : ''}</button>`
++        : `<div class="kpi"><span>${rot}</span><strong>${val}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
++    el.innerHTML = [
++        tile('Atendidos', indic.atendidos.n, 'abertos no período', 'atendidos'),
++        tile('Concluídos', indic.concluidos.n, '', 'concluidos'),
++        tile('SLA cumprido', v(indic.sla.pct, '%'), indic.sla.foraIds.length ? `${indic.sla.foraIds.length} fora do prazo` : '', indic.sla.foraIds.length ? 'foraSla' : null),
++        tile('Tempo médio', v(indic.tempoMedioHoras, ' h'), 'abertura → conclusão'),
++        tile('CSAT', v(indic.csat.media), `${indic.csat.n} avaliação(ões)`),
++        tile('Reaberturas', v(indic.reaberturas.pct, '%'), `${indic.reaberturas.n} chamado(s)`, indic.reaberturas.n ? 'reaberturas' : null),
++        tile('Certificações em dia', `${indic.certificacoes.emDia}/${indic.certificacoes.total}`, ''),
++    ].join('');
++}
++
++async function verChamados(chave) {
++    const mapa = { atendidos: ['Chamados atendidos', indic.atendidos.ids], concluidos: ['Chamados concluídos', indic.concluidos.ids],
++        foraSla: ['Concluídos fora do SLA', indic.sla.foraIds], reaberturas: ['Chamados reabertos', indic.reaberturas.ids] };
++    const [titulo, ids] = mapa[chave] || ['Chamados', []];
++    document.getElementById('modalChamadosTitulo').textContent = titulo;
++    const ul = document.getElementById('listaChamados');
++    ul.innerHTML = '<li class="td-muted">Carregando…</li>';
++    openModal('modalChamados');
++    try {
++        const rows = ids.length ? (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/desempenho/chamados?ids=${encodeURIComponent(ids.join(','))}`)).data : [];
++        ul.innerHTML = rows.length ? rows.map((c) => `<li><div><strong>${esc(c.numero || c.id)} — ${esc(c.titulo)}</strong><small>${esc(c.cliente || '')} · ${esc(c.status || '')}</small></div>
++            <small>${esc(dataHora(c.data_abertura))}${c.data_conclusao ? ' → ' + esc(dataHora(c.data_conclusao)) : ''}</small></li>`).join('')
++            : '<li class="td-muted">Nenhum chamado.</li>';
++    } catch (e) { ul.innerHTML = `<li class="td-muted">${esc(e.message)}</li>`; }
++}
++
+ /* Init */
+ if (!['superadmin', 'admin'].includes(session.role)) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
+ initSidebar();
+diff --git a/js/pages/admin__rh-colaboradores.js b/js/pages/admin__rh-colaboradores.js
+index d31690f..e27a46d 100644
+--- a/js/pages/admin__rh-colaboradores.js
++++ b/js/pages/admin__rh-colaboradores.js
+@@ -5,6 +5,7 @@
+   def('auth', function () { return typeof auth !== 'undefined' ? auth : undefined; }, function (v) { auth = v; });
+   def('carregar', function () { return typeof carregar !== 'undefined' ? carregar : undefined; }, function (v) { carregar = v; });
+   def('filtrar', function () { return typeof filtrar !== 'undefined' ? filtrar : undefined; }, function (v) { filtrar = v; });
++  def('carregarEquipe', function () { return typeof carregarEquipe !== 'undefined' ? carregarEquipe : undefined; }, function (v) { carregarEquipe = v; });
+   def('abrirFicha', function () { return typeof abrirFicha !== 'undefined' ? abrirFicha : undefined; }, function (v) { abrirFicha = v; });
+ })();
+ /* ── fim do bloco de escopo ── */
+@@ -65,9 +66,26 @@ function filtrar() {
+     }).join('');
+ }
+ 
++async function carregarEquipe() {
++    const tb = document.getElementById('equipe');
++    try {
++        const res = await fetch('/api/rh/desempenho/equipe?periodo=' + document.getElementById('periodoEquipe').value, { headers: auth.authHeader() });
++        const d = await res.json().catch(() => ({}));
++        if (!res.ok) throw new Error(d.error || ('Erro ' + res.status));
++        const v = (x, suf = '') => (x === null || x === undefined ? '—' : x + suf);
++        tb.innerHTML = (d.data || []).length ? d.data.map((c) => `<tr style="cursor:pointer" data-on-click="abrirFicha('${c.colaborador_id}')">
++            <td><strong>${esc(c.nome)}</strong>${c.cargo ? ` <span class="td-muted">· ${esc(c.cargo)}</span>` : ''}</td>
++            <td class="num">${c.concluidos}</td><td class="num">${v(c.slaPct, '%')}</td><td class="num">${v(c.tempoMedioHoras, ' h')}</td>
++            <td class="num">${v(c.csat)}${c.csatN ? ` <span class="td-muted">(${c.csatN})</span>` : ''}</td><td class="num">${v(c.reaberturasPct, '%')}</td>
++            <td class="num">${c.certEmDia}/${c.certTotal}</td></tr>`).join('')
++            : '<tr><td colspan="7" class="td-muted">Nenhum colaborador ativo com acesso ao ERP.</td></tr>';
++    } catch (e) { tb.innerHTML = `<tr><td colspan="7" class="td-muted">${esc(e.message)}</td></tr>`; }
++}
++
+ function abrirFicha(id) { window.location.href = 'rh-colaborador.html?id=' + encodeURIComponent(id); }
+ 
+ /* Init */
+ if (!['superadmin', 'admin'].includes(session.role)) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
+ initSidebar();
+ carregar();
++if (['superadmin', 'admin', 'rh'].includes(session.role)) { document.getElementById('cardEquipe').style.display = ''; carregarEquipe(); }
+diff --git a/js/pages/admin__tickets.js b/js/pages/admin__tickets.js
+index d8b022a..9173626 100755
+--- a/js/pages/admin__tickets.js
++++ b/js/pages/admin__tickets.js
+@@ -574,10 +574,39 @@
+             toast('Categoria e SLA atualizados!', '', 'success'); viewTicket(currentDetailId); renderTable();
+         }
+ 
+-        function reassign() {
++        // RH Fase 4: técnico com NR-10/NR-35 vencida → aviso e justificativa (registrada na auditoria). Sem bloqueio rígido.
++        let atribuindo = false; // evita clique duplo enquanto a consulta de NR está em andamento
++        async function confirmarNrAntesDeAtribuir(uid) {
++            if (!uid) return { ok: true, justificativa: null };
++            try {
++                const res = await fetch('/api/rh/tecnicos/' + encodeURIComponent(uid) + '/nr-vencidas', { headers: auth.authHeader() });
++                if (!res.ok) return { ok: true, justificativa: null };
++                const vencidas = ((await res.json()).data || {}).vencidas || [];
++                if (!vencidas.length) return { ok: true, justificativa: null };
++                const lista = vencidas.map((v) => `${v.tipo === 'NR10' ? 'NR-10' : 'NR-35'} (venceu em ${String(v.valida_ate).split('-').reverse().join('/')})`).join(', ');
++                const just = window.prompt(`⚠ Este técnico está com ${lista}.\n\nPara atribuir mesmo assim, explique o motivo (fica registrado):`);
++                if (just === null) return { ok: false };
++                if (just.trim().length < 10) { toast('Justificativa obrigatória', 'Explique em pelo menos 10 caracteres.', 'warning'); return { ok: false }; }
++                return { ok: true, justificativa: just.trim() };
++            } catch (e) { return { ok: true, justificativa: null }; }
++        }
++        function registrarAtribuicaoNr(chamadoId, uid, justificativa) {
++            if (!justificativa) return;
++            fetch('/api/rh/atribuicoes-nr-vencida', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
++                body: JSON.stringify({ chamado_id: chamadoId, tecnico_id: uid, justificativa }) }).catch(() => {});
++        }
++
++        async function reassign() {
++            if (atribuindo) return;
++            const ticketId = currentDetailId;
+             const val = document.getElementById('assignSelect').value;
+             const [uid, uname] = val.split('|');
+-            db.update('tickets', currentDetailId, { assignedTo: uid || null, assignedName: uname || null });
++            atribuindo = true;
++            let nr;
++            try { nr = await confirmarNrAntesDeAtribuir(uid); } finally { atribuindo = false; }
++            if (!nr.ok) { viewTicket(ticketId); return; }
++            db.update('tickets', ticketId, { assignedTo: uid || null, assignedName: uname || null });
++            registrarAtribuicaoNr(ticketId, uid, nr.justificativa);
+             toast('Técnico atualizado', '', 'success'); renderTable();
+         }
+ 
+@@ -749,7 +778,7 @@
+             openModal('modalTransfer');
+         }
+ 
+-        function confirmTransfer() {
++        async function confirmTransfer() {
+             const val = document.getElementById('transferToSelect').value;
+             const reason = document.getElementById('transferReason').value.trim();
+             if (!val) return toast('Selecione o destinatário', '', 'warning');
+@@ -757,6 +786,12 @@
+ 
+             const [toId, toName] = val.split('|');
+             const t = db.find('tickets', currentDetailId); if (!t) return;
++            if (atribuindo) return;
++            atribuindo = true;
++            let nr;
++            try { nr = await confirmarNrAntesDeAtribuir(toId); } finally { atribuindo = false; }
++            if (!nr.ok) return;
++            registrarAtribuicaoNr(t.id, toId, nr.justificativa);
+ 
+             // Save transfer record
+             db.insert('transfers', {
+@@ -864,10 +899,16 @@
+             document.getElementById('ntContractId').innerHTML = '<option value="">Sem contrato</option>' + contracts.map(c => `<option value="${c.id}">${c.type}</option>`).join('');
+         }
+ 
+-        function createTicket() {
++        async function createTicket() {
+             const clientId = document.getElementById('ntClientId').value;
+             const title = document.getElementById('ntTitle').value.trim();
+             if (!clientId || !title) { toast('Obrigatório', 'Selecione o cliente e informe o título.', 'error'); return; }
++            if (atribuindo) return;
++            const [preAssignId] = document.getElementById('ntAssignTo').value.split('|');
++            atribuindo = true;
++            let nr;
++            try { nr = await confirmarNrAntesDeAtribuir(preAssignId); } finally { atribuindo = false; }
++            if (!nr.ok) return;
+             const client = db.find('clients', clientId);
+             const contractId = document.getElementById('ntContractId').value;
+             const contract = contractId ? db.find('contracts', contractId) : null;
+@@ -883,6 +924,7 @@
+                 assignedTo: assignId || null, assignedName: assignName || null,
+                 description: document.getElementById('ntDesc').value.trim()
+             });
++            registrarAtribuicaoNr(ticket.id, assignId, nr.justificativa);
+             logAudit('create_ticket', `Criou chamado ${ticket.num} para ${client?.fantasia || clientId}.`);
+             toast('Chamado criado', ticket.num, 'success');
+             closeModal('modalNewTicket'); loadKpis(); renderTable();
+diff --git a/js/pages/tech__dashboard.js b/js/pages/tech__dashboard.js
+index 1a6c482..0e9c195 100755
+--- a/js/pages/tech__dashboard.js
++++ b/js/pages/tech__dashboard.js
+@@ -72,3 +72,21 @@
+             }).join('')
+             : '<p style="color:var(--text-secondary);font-size:0.85rem;padding:20px;text-align:center">Nenhum chamado transferido para você ainda.</p>';
+     
++
++
++// RH Fase 4: certificações do próprio técnico (somente leitura)
++(async function minhasCertificacoes() {
++    try {
++        const res = await fetch('/api/rh/minhas-certificacoes', { headers: auth.authHeader() });
++        if (!res.ok) return;
++        const lista = (await res.json()).data || [];
++        if (!lista.length) return;
++        const cor = { valida: 'var(--green)', vencendo: 'var(--orange)', vencida: 'var(--red)' };
++        const rot = { valida: 'Válida', vencendo: 'Vence em breve', vencida: 'Vencida' };
++        const data = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : 'sem vencimento');
++        document.getElementById('minhasCertificacoes').innerHTML = lista.map((c) => `<div class="activity-item" style="display:flex;justify-content:space-between;gap:8px;padding:8px 4px">
++            <span><strong>${esc(c.rotulo)}</strong> <span class="td-muted">· ${esc(data(c.valida_ate))}</span></span>
++            <span style="color:${cor[c.situacao] || 'inherit'};font-size:.8rem">${esc(rot[c.situacao] || c.situacao)}</span></div>`).join('');
++        document.getElementById('cardMinhasCert').style.display = '';
++    } catch (e) { /* sem RH para este usuário */ }
++})();
+diff --git a/tech/dashboard.html b/tech/dashboard.html
+index 47ef670..69a5488 100755
+--- a/tech/dashboard.html
++++ b/tech/dashboard.html
+@@ -116,6 +116,10 @@
+                         </div>
+                         <div class="activity-list" id="transferredToMe"></div>
+                     </div>
++                    <div class="card" id="cardMinhasCert" style="display:none">
++                        <div class="card-header"><span class="card-title">🪪 Minhas certificações</span></div>
++                        <div class="activity-list" id="minhasCertificacoes"></div>
++                    </div>
+                 </div>
+             </div>
+         </div>
