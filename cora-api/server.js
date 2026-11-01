@@ -511,6 +511,12 @@ if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
 }
 
 // RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
+// RH Fase 3b: entrega dos eventos para o n8n (só com N8N_WEBHOOK_URL e RH_EVENTS_SECRET)
+cron.schedule('* * * * *', async () => {
+    try { await require('./services/rh/eventos').entregar(require('./database')); }
+    catch (e) { console.error('[rh] entrega de eventos falhou:', e.message); }
+});
+
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
 if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
     cron.schedule('0 6 * * *', async () => {

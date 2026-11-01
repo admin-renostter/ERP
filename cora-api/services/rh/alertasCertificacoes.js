@@ -79,4 +79,4 @@ async function rodarAlertas(db, { hoje = hojeBrasil(), enviar = enviarEmail } = 
     return { enviados, porMarco };
 }
 
-module.exports = { MARCOS, marcoDevido, rodarAlertas };
+module.exports = { MARCOS, marcoDevido, rodarAlertas, destinatariosBase };

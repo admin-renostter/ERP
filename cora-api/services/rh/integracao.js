@@ -29,8 +29,8 @@ function marcarUsada(sig, agoraSeg) {
 }
 
 /** Só confere formato e prazo (barato; roda antes de ler o upload). */
-function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000)) {
-    if (!process.env.RH_INTEGRATION_SECRET) throw new RhError('RH_INTEGRACAO_DESATIVADA', 503, 'Integração com o site não configurada.');
+function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000), segredo = process.env.RH_INTEGRATION_SECRET) {
+    if (!segredo) throw new RhError('RH_INTEGRACAO_DESATIVADA', 503, 'Integração não configurada.');
     const ts = Number(req.headers['x-rh-timestamp']);
     const sig = String(req.headers['x-rh-signature'] || '');
     if (!Number.isInteger(ts) || !/^[0-9a-f]{64}$/.test(sig)) throw new RhError('RH_ASSINATURA_INVALIDA', 401, 'Assinatura inválida.');
@@ -38,10 +38,11 @@ function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000)) {
     return { ts, sig };
 }
 
-function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000)) {
-    const { ts, sig } = conferirCabecalhos(req, agoraSeg);
+/** segredo: RH_INTEGRATION_SECRET (site) por padrão; o n8n usa RH_EVENTS_SECRET. */
+function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000), segredo = process.env.RH_INTEGRATION_SECRET) {
+    const { ts, sig } = conferirCabecalhos(req, agoraSeg, segredo);
     const esperado = assinar({
-        segredo: process.env.RH_INTEGRATION_SECRET, ts, metodo: req.method, caminho: req.originalUrl, hashCorpo,
+        segredo, ts, metodo: req.method, caminho: req.originalUrl, hashCorpo,
         ator: req.headers['x-rh-ator'], chave: req.headers['x-idempotency-key'],
     });
     const a = Buffer.from(esperado, 'hex');

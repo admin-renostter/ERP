@@ -46,6 +46,47 @@ router.get('/vagas/publicas', assinaturaJson, h(async (req, res) => {
     res.json({ success: true, data: rows.map(Integ.vagaPublica) });
 }));
 
+// ─────────────── n8n (Fase 3b): consulta e ações sobre contratos, assinadas com RH_EVENTS_SECRET ───────────────
+const Contratos = require('../services/rh/contratos');
+const assinaturaN8n = (req, res, next) => {
+    try { Integ.verificarAssinatura(req, Integ.sha256hex(req.rawBody || ''), undefined, process.env.RH_EVENTS_SECRET); next(); }
+    catch (e) { if (e instanceof RhError) console.warn(`[rh-n8n] ${e.code} ${req.method} ${req.originalUrl}`); falha(res, e); }
+};
+async function contratoN8n(id) {
+    const c = await dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [String(id)]);
+    if (!c) throw new RhError('RH_CONTRATO_NAO_ENCONTRADO', 404, 'Contrato não encontrado.');
+    return c;
+}
+router.get('/n8n/contratos/:id', assinaturaN8n, h(async (req, res) => {
+    const c = await contratoN8n(req.params.id);
+    const col = await dbGet(`SELECT id, nome, email, cargo, area, admissao, gestor_id, situacao FROM rh_colaboradores WHERE id = ?`, [c.colaborador_id]);
+    const gestor = col && col.gestor_id ? await dbGet(`SELECT COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [col.gestor_id]) : null;
+    const rh = await require('../services/rh/alertasCertificacoes').destinatariosBase(db, c.tenant_id);
+    const iso = (d) => (d instanceof Date ? d.toISOString() : d || null);
+    res.json({ success: true, data: {
+        id: c.id, situacao: c.situacao, tipo: c.tipo, autentique_link: c.autentique_link, enviado_em: iso(c.enviado_em), assinado_em: iso(c.assinado_em),
+        ultimo_lembrete_em: iso(c.ultimo_lembrete_em), prazo_dias: Contratos.PRAZO_ASSINATURA_DIAS,
+        colaborador: col ? { id: col.id, nome: col.nome, email: col.email, cargo: col.cargo, area: col.area,
+            admissao: require('../services/rh/certificacoes').isoData(col.admissao), situacao: col.situacao } : null,
+        gestor: gestor ? { nome: gestor.nome, email: gestor.email } : null,
+        rh_emails: rh,
+        painel_url: `${process.env.ERP_PUBLIC_URL || 'https://erp.renostter.com'}/admin/rh-colaborador.html?id=${encodeURIComponent(c.colaborador_id)}`,
+    } });
+}));
+// fluxo "contratação confirmada": gera o PDF para o RH revisar (só a partir do rascunho)
+router.post('/n8n/contratos/:id/gerar', assinaturaN8n, h(async (req, res) => {
+    const c = await contratoN8n(req.params.id);
+    if (c.situacao !== 'rascunho') return res.json({ success: true, data: { id: c.id, situacao: c.situacao }, ignorado: true });
+    const g = await Contratos.gerarPdf(db, { contrato: c, autorId: 'n8n' });
+    res.json({ success: true, data: { id: g.id, situacao: g.situacao } });
+}));
+router.post('/n8n/contratos/:id/lembrete', assinaturaN8n, h(async (req, res) => {
+    const c = await contratoN8n(req.params.id);
+    if (c.situacao !== 'enviado') return res.json({ success: true, data: { id: c.id, situacao: c.situacao }, ignorado: true });
+    await dbRun(`UPDATE rh_contratos SET ultimo_lembrete_em = CURRENT_TIMESTAMP WHERE id = ?`, [c.id]);
+    res.json({ success: true, data: { id: c.id, situacao: c.situacao } });
+}));
+
 // Candidatura feita no site. Multipart: `dados` (JSON) + `curriculo` (opcional).
 // Assinatura sobre sha256(dados + "\n" + sha256(arquivo ou "")): o corpo bruto não fica disponível depois do multer.
 // Idempotente por X-Idempotency-Key: o site reenvia até confirmar, e cada reenvio devolve o mesmo id.
