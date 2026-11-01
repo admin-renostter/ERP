@@ -1,0 +1,270 @@
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index 4324614..cbe4214 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -9,7 +9,7 @@ const express = require('express');
+ const crypto = require('crypto');
+ const { dbAll, dbGet, dbRun } = require('../database');
+ const { RhError } = require('../services/rh/errors');
+-const { isRhStaff, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
++const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
+ const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
+ const Cand = require('../services/rh/candidaturas');
+ const Storage = require('../services/rh/storage');
+@@ -47,10 +47,15 @@ async function auditar(req, acao, entidade, entidadeId, detalhes) {
+ 
+ function permissoesVaga(auditInfo, vaga) {
+     const staff = isRhStaff(auditInfo);
++    const sup = isSuperAdmin(auditInfo);
+     return {
+-        editar: EDITAVEIS.includes(vaga.situacao) && (staff || ehGestor(auditInfo, vaga)),
++        // superadmin edita em qualquer situação (inclusive vaga aberta, já publicada no site)
++        editar: sup || (EDITAVEIS.includes(vaga.situacao) && (staff || ehGestor(auditInfo, vaga))),
++        enviar: EDITAVEIS.includes(vaga.situacao) && (staff || ehGestor(auditInfo, vaga)),
+         aprovar: vaga.situacao === 'em_aprovacao' && podeAprovarVaga(auditInfo, vaga),
+         gerir: staff,
++        reativar: sup && ['encerrada', 'preenchida', 'rejeitada'].includes(vaga.situacao),
++        excluir: sup,
+     };
+ }
+ 
+@@ -159,6 +164,25 @@ router.post('/vagas/:id/duplicar', soStaff, h(async (req, res) => {
+     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
+ }));
+ 
++// Exclusão definitiva (só superadmin): apaga a vaga, as candidaturas, o histórico e os currículos dela.
++router.delete('/vagas/:id', h(async (req, res) => {
++    if (!isSuperAdmin(req.auditInfo)) throw new RhError('RH_SEM_PERMISSAO', 403, 'Só o Super Admin pode excluir vagas.');
++    const v = await carregarVaga(req, req.params.id);
++    const cdts = await dbAll(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND tenant_id = ?`, [v.id, tenantOf(req)]);
++    const ids = cdts.map((c) => c.id);
++    let arquivos = [];
++    if (ids.length) {
++        const marcas = ids.map(() => '?').join(',');
++        arquivos = await dbAll(`SELECT id, caminho FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, ids);
++        await dbRun(`DELETE FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, ids);
++    }
++    await dbRun(`DELETE FROM rh_vagas WHERE id = ? AND tenant_id = ?`, [v.id, tenantOf(req)]); // candidaturas e eventos vão junto (CASCADE)
++    for (const a of arquivos) { try { require('fs').unlinkSync(a.caminho); } catch (_) { /* já não existe */ } }
++    await auditar(req, 'RH_VAGA_EXCLUIDA', 'rh_vagas', v.id, { titulo: v.titulo, situacao: v.situacao, candidaturas: ids.length, arquivos: arquivos.length });
++    avisarVagasMudaram(); // sem await: o site tira a vaga da lista
++    res.json({ success: true, data: { id: v.id, candidaturas: ids.length } });
++}));
++
+ // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────
+ // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
+ router.get('/equipe', soStaff, h(async (req, res) => {
+diff --git a/cora-api/services/rh/permissoes.js b/cora-api/services/rh/permissoes.js
+index 4d3fde6..786e48a 100644
+--- a/cora-api/services/rh/permissoes.js
++++ b/cora-api/services/rh/permissoes.js
+@@ -3,6 +3,7 @@
+  *  - staff (superadmin, admin, rh): tudo do módulo.
+  *  - gestor de área: qualquer usuário que é gestor_id da vaga — só aquela vaga.
+  *  - aprovar vaga: superadmin/admin sempre; rh só se não foi ele quem criou.
++ *  - superadmin: acesso total (edita a vaga em qualquer situação, reativa e exclui).
+  */
+ const STAFF = new Set(['superadmin', 'admin', 'rh']);
+ 
+@@ -10,6 +11,10 @@ function isRhStaff(auditInfo) {
+     return !!auditInfo && STAFF.has(auditInfo.role);
+ }
+ 
++function isSuperAdmin(auditInfo) {
++    return !!auditInfo && auditInfo.role === 'superadmin';
++}
++
+ function ehGestor(auditInfo, vaga) {
+     return !!(auditInfo && vaga && vaga.gestor_id && vaga.gestor_id === auditInfo.userId);
+ }
+@@ -24,4 +29,4 @@ function podeAprovarVaga(auditInfo, vaga) {
+     return auditInfo.role === 'rh' && !!vaga && vaga.criada_por !== auditInfo.userId;
+ }
+ 
+-module.exports = { isRhStaff, ehGestor, podeVerVaga, podeAprovarVaga };
++module.exports = { isRhStaff, isSuperAdmin, ehGestor, podeVerVaga, podeAprovarVaga };
+diff --git a/cora-api/services/rh/vagas.js b/cora-api/services/rh/vagas.js
+index 7c932d1..b5add5d 100644
+--- a/cora-api/services/rh/vagas.js
++++ b/cora-api/services/rh/vagas.js
+@@ -2,7 +2,7 @@
+  * Vagas do RH: validação dos campos e máquina de estados (spec 3A).
+  */
+ const { RhError } = require('./errors');
+-const { isRhStaff, ehGestor, podeAprovarVaga } = require('./permissoes');
++const { isRhStaff, isSuperAdmin, ehGestor, podeAprovarVaga } = require('./permissoes');
+ 
+ const SITUACOES = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada', 'preenchida', 'encerrada', 'rejeitada'];
+ const TIPOS_CONTRATO = ['CLT', 'PJ', 'Estagio', 'Freelancer'];
+@@ -27,6 +27,9 @@ const ACOES_VAGA = {
+     reabrir: { de: ['pausada'], para: 'aberta', quem: staff },
+     encerrar: { de: ['aberta', 'pausada'], para: 'encerrada', quem: staff, campos: (agora) => ({ encerrada_em: agora }) },
+     marcar_preenchida: { de: ['aberta', 'pausada'], para: 'preenchida', quem: staff, campos: (agora) => ({ encerrada_em: agora }) },
++    // acesso total do superadmin: volta a publicar uma vaga encerrada, preenchida ou rejeitada
++    reativar: { de: ['encerrada', 'preenchida', 'rejeitada'], para: 'aberta', quem: (a) => isSuperAdmin(a),
++        campos: (agora, a) => ({ encerrada_em: null, motivo_ajuste: null, aprovada_por: a.userId, aprovada_em: agora, publicada_em: agora }) },
+ };
+ 
+ /**
+diff --git a/cora-api/tests/rhSuperAdmin.test.js b/cora-api/tests/rhSuperAdmin.test.js
+new file mode 100644
+index 0000000..99a4bac
+--- /dev/null
++++ b/cora-api/tests/rhSuperAdmin.test.js
+@@ -0,0 +1,81 @@
++// RH — acesso total do Super Admin às vagas (PostgreSQL real; pula sem TEST_DATABASE_URL).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const { disponivel, prepararBanco } = require('./_pg');
++
++process.env.RH_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rhsuper-'));
++delete process.env.SMTP_HOST; delete process.env.SMTP_USER;
++const T = disponivel ? test : test.skip;
++const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(100, 0x20), Buffer.from('\n%%EOF')]);
++let banco, app, db, tk;
++const VAGA = { titulo: 'Vaga do super', descricao: 'd', tipo_contrato: 'CLT' };
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['s_sup', 'superadmin'], ['s_adm', 'admin'], ['s_rh', 'rh']]);
++    app = await startRhApp();
++    tk = { sup: app.token('s_sup', 'superadmin'), adm: app.token('s_adm', 'admin'), rh: app.token('s_rh', 'rh') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++async function vagaAberta(titulo) {
++    const c = await app.call('POST', '/api/rh/vagas', { tk: tk.rh, body: { ...VAGA, titulo } });
++    await app.call('POST', `/api/rh/vagas/${c.body.data.id}/acao`, { tk: tk.rh, body: { acao: 'enviar' } });
++    const r = await app.call('POST', `/api/rh/vagas/${c.body.data.id}/acao`, { tk: tk.adm, body: { acao: 'aprovar' } });
++    assert.equal(r.body.data.situacao, 'aberta');
++    return r.body.data;
++}
++
++T('super edita vaga aberta; admin e rh não', async () => {
++    const v = await vagaAberta('Aberta editável');
++    assert.equal(v.permissoes.editar, false, 'para quem aprovou (admin) não é editável');
++    let r = await app.call('GET', `/api/rh/vagas/${v.id}`, { tk: tk.sup });
++    assert.deepEqual([r.body.data.permissoes.editar, r.body.data.permissoes.excluir, r.body.data.permissoes.enviar], [true, true, false]);
++    r = await app.call('PATCH', `/api/rh/vagas/${v.id}`, { tk: tk.adm, body: { titulo: 'X' } });
++    assert.equal(r.status, 409);
++    r = await app.call('PATCH', `/api/rh/vagas/${v.id}`, { tk: tk.sup, body: { titulo: 'Título corrigido', expira_em: '2099-12-31' } });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.titulo, 'Título corrigido');
++    assert.equal(r.body.data.situacao, 'aberta', 'continua publicada');
++});
++
++T('super reativa vaga encerrada; admin não', async () => {
++    const v = await vagaAberta('Para reativar');
++    await app.call('POST', `/api/rh/vagas/${v.id}/acao`, { tk: tk.adm, body: { acao: 'encerrar' } });
++    let r = await app.call('POST', `/api/rh/vagas/${v.id}/acao`, { tk: tk.adm, body: { acao: 'reativar' } });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', `/api/rh/vagas/${v.id}/acao`, { tk: tk.sup, body: { acao: 'reativar' } });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.situacao, 'aberta');
++    assert.equal(r.body.data.encerrada_em, null);
++});
++
++T('só super exclui; exclusão leva candidaturas e currículos', async () => {
++    const v = await vagaAberta('Para excluir');
++    const f = new FormData();
++    f.append('nome', 'Ana'); f.append('email', 'ana@x.com'); f.append('curriculo', new Blob([PDF]), 'cv.pdf');
++    const c = await app.call('POST', `/api/rh/vagas/${v.id}/candidaturas`, { tk: tk.rh, form: f });
++    assert.equal(c.status, 201);
++    const arq = await db.dbGet(`SELECT caminho FROM rh_arquivos WHERE dono_id = ?`, [c.body.data.id]);
++    assert.ok(fs.existsSync(arq.caminho));
++
++    let r = await app.call('DELETE', `/api/rh/vagas/${v.id}`, { tk: tk.adm });
++    assert.equal(r.status, 403);
++    r = await app.call('DELETE', `/api/rh/vagas/${v.id}`, { tk: tk.sup });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.candidaturas, 1);
++    assert.equal(await db.dbGet(`SELECT id FROM rh_vagas WHERE id = ?`, [v.id]), undefined);
++    assert.equal(await db.dbGet(`SELECT id FROM rh_candidaturas WHERE id = ?`, [c.body.data.id]), undefined);
++    assert.ok(!fs.existsSync(arq.caminho), 'currículo apagado do disco');
++    const log = await db.dbGet(`SELECT user_id FROM logs_auditoria WHERE acao = 'RH_VAGA_EXCLUIDA' AND entidade_id = ?`, [v.id]);
++    assert.equal(log.user_id, 's_sup');
++    r = await app.call('DELETE', `/api/rh/vagas/${v.id}`, { tk: tk.sup });
++    assert.equal(r.status, 404);
++});
+diff --git a/js/pages/admin__rh-vagas.js b/js/pages/admin__rh-vagas.js
+index af42b0d..5e78348 100644
+--- a/js/pages/admin__rh-vagas.js
++++ b/js/pages/admin__rh-vagas.js
+@@ -10,6 +10,7 @@
+   def('abrirEdicao', function () { return typeof abrirEdicao !== 'undefined' ? abrirEdicao : undefined; }, function (v) { abrirEdicao = v; });
+   def('salvarVaga', function () { return typeof salvarVaga !== 'undefined' ? salvarVaga : undefined; }, function (v) { salvarVaga = v; });
+   def('acaoVaga', function () { return typeof acaoVaga !== 'undefined' ? acaoVaga : undefined; }, function (v) { acaoVaga = v; });
++  def('excluirVaga', function () { return typeof excluirVaga !== 'undefined' ? excluirVaga : undefined; }, function (v) { excluirVaga = v; });
+   def('pedirMotivo', function () { return typeof pedirMotivo !== 'undefined' ? pedirMotivo : undefined; }, function (v) { pedirMotivo = v; });
+   def('confirmarMotivo', function () { return typeof confirmarMotivo !== 'undefined' ? confirmarMotivo : undefined; }, function (v) { confirmarMotivo = v; });
+   def('duplicarVaga', function () { return typeof duplicarVaga !== 'undefined' ? duplicarVaga : undefined; }, function (v) { duplicarVaga = v; });
+@@ -68,10 +69,8 @@ function botoes(v) {
+     const b = [];
+     const p = v.permissoes || {};
+     b.push(`<button class="btn btn-primary btn-sm" data-on-click="abrirQuadro('${v.id}')">Candidatos</button>`);
+-    if (p.editar) {
+-        b.push(`<button class="btn btn-ghost btn-sm" data-on-click="abrirEdicao('${v.id}')">Editar</button>`);
+-        b.push(`<button class="btn btn-ghost btn-sm" data-on-click="acaoVaga('${v.id}','enviar')">Enviar para aprovação</button>`);
+-    }
++    if (p.editar) b.push(`<button class="btn btn-ghost btn-sm" data-on-click="abrirEdicao('${v.id}')">Editar</button>`);
++    if (p.enviar) b.push(`<button class="btn btn-ghost btn-sm" data-on-click="acaoVaga('${v.id}','enviar')">Enviar para aprovação</button>`);
+     if (p.aprovar) {
+         b.push(`<button class="btn btn-success btn-sm" data-on-click="acaoVaga('${v.id}','aprovar')">Aprovar e publicar</button>`);
+         b.push(`<button class="btn btn-ghost btn-sm" data-on-click="pedirMotivo('${v.id}','pedir_ajustes')">Pedir ajustes</button>`);
+@@ -86,6 +85,8 @@ function botoes(v) {
+         }
+         b.push(`<button class="btn btn-ghost btn-sm" data-on-click="duplicarVaga('${v.id}')">Duplicar</button>`);
+     }
++    if (p.reativar) b.push(`<button class="btn btn-success btn-sm" data-on-click="acaoVaga('${v.id}','reativar')">Reativar</button>`);
++    if (p.excluir) b.push(`<button class="btn btn-danger btn-sm" data-on-click="excluirVaga('${v.id}')">Excluir</button>`);
+     return b.join('');
+ }
+ 
+@@ -157,6 +158,7 @@ function preencher(v) {
+ async function abrirNovaVaga() {
+     preencher({});
+     document.getElementById('modalVagaTitulo').textContent = 'Nova vaga';
++    document.getElementById('btnSalvarVaga').textContent = 'Salvar rascunho';
+     document.getElementById('vGestor').disabled = false;
+     await carregarGestores('');
+     openModal('modalVaga');
+@@ -168,6 +170,7 @@ async function abrirEdicao(id) {
+     if (!v) return;
+     preencher(v);
+     document.getElementById('modalVagaTitulo').textContent = 'Editar vaga';
++    document.getElementById('btnSalvarVaga').textContent = 'Salvar';
+     await carregarGestores(v.gestor_id);
+     document.getElementById('vGestor').disabled = !STAFF;
+     openModal('modalVaga');
+@@ -199,8 +202,24 @@ async function salvarVaga() {
+ const MSG_ACAO = {
+     enviar: 'Vaga enviada para aprovação', aprovar: 'Vaga aprovada e publicada', pedir_ajustes: 'Ajustes solicitados',
+     rejeitar: 'Vaga rejeitada', pausar: 'Vaga pausada', reabrir: 'Vaga reaberta', encerrar: 'Vaga encerrada', marcar_preenchida: 'Vaga marcada como preenchida',
++    reativar: 'Vaga reativada e publicada',
+ };
+ 
++async function excluirVaga(id) {
++    const v = vagas.find((x) => x.id === id);
++    if (!v) return;
++    const n = Object.values(v.contagens || {}).reduce((a, b) => a + Number(b), 0);
++    const aviso = `Excluir definitivamente a vaga "${v.titulo}"?` +
++        (n ? `\n\nIsso também apaga ${n} candidatura(s), o histórico e os currículos dela.` : '') +
++        '\n\nEsta ação não pode ser desfeita.';
++    if (!window.confirm(aviso)) return;
++    try {
++        await api('DELETE', `/vagas/${id}`);
++        toast('Vaga excluída', '', 'success');
++        await carregar();
++    } catch (e) { if (e.message !== '401') toast('Não foi possível excluir', e.message, 'error'); }
++}
++
+ async function acaoVaga(id, acao, motivo) {
+     if (['encerrar', 'marcar_preenchida'].includes(acao) && !window.confirm('Confirmar? A vaga deixa de receber candidaturas.')) return;
+     try {
