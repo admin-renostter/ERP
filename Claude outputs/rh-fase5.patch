@@ -1,0 +1,1048 @@
+diff --git a/admin/rh-candidatos.html b/admin/rh-candidatos.html
+new file mode 100644
+index 0000000..0b10073
+--- /dev/null
++++ b/admin/rh-candidatos.html
+@@ -0,0 +1,122 @@
++<!DOCTYPE html>
++<html lang="pt-BR">
++
++<head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <title>Renostter CRM — Candidatos</title>
++    <link rel="preconnect" href="https://fonts.googleapis.com" />
++    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
++    <link rel="stylesheet" href="../css/global.css" />
++    <style>
++        .abas { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
++        .aba { background: none; border: none; color: var(--text-secondary); font: inherit; padding: 10px 14px; border-bottom: 2px solid transparent; cursor: pointer; }
++        .aba[aria-selected="true"] { color: var(--text-primary, #fff); border-bottom-color: var(--accent, #0ea5e9); }
++        .aba:focus-visible { outline: 2px solid var(--accent, #0ea5e9); outline-offset: 2px; }
++        .painel-aba[hidden] { display: none; }
++        .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.86rem; }
++        .lista-simples li { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--border); padding: 10px 0; flex-wrap: wrap; }
++        .lista-simples small { color: var(--text-muted); display: block; }
++        .acoes-linha { display: flex; gap: 8px; flex-wrap: wrap; }
++        .nota { font-size: 0.78rem; color: var(--text-muted); margin: 0 0 12px; max-width: 70ch; }
++        .resumo { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
++        .resumo div { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
++        .resumo strong { display: block; font-size: 1.3rem; }
++        .resumo span { font-size: .75rem; color: var(--text-muted); }
++    </style>
++    <script src="../js/api-auth.js"></script>
++    <script src="../js/csp-events.js"></script>
++</head>
++
++<body>
++    <div class="app-layout">
++        <aside class="sidebar" id="sidebar">
++            <div class="sidebar-logo">
++                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
++            </div>
++            <nav class="sidebar-nav">
++                <div class="nav-section-label" data-so-admin="1">Principal</div>
++                <a class="nav-item" href="dashboard.html" data-so-admin="1">
++                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
++                    <span>Dashboard</span>
++                </a>
++            </nav>
++            <div class="sidebar-footer">
++                <div class="user-card" data-on-click="auth.logout()">
++                    <div class="user-avatar" id="sidebarAvatar">A</div>
++                    <div class="user-info">
++                        <strong id="sidebarUserName">–</strong>
++                        <span id="sidebarUserRole">–</span>
++                    </div>
++                </div>
++            </div>
++        </aside>
++
++        <div class="main-content">
++            <header class="topbar">
++                <div class="topbar-left">
++                    <button class="hamburger" id="hamburger" aria-label="Abrir menu">☰</button>
++                    <span class="page-title">RH — Candidatos</span>
++                </div>
++            </header>
++
++            <div class="page-body">
++                <div class="abas" role="tablist">
++                    <button class="aba" role="tab" id="abaBanco" aria-selected="true" data-on-click="mostrarAba('banco')">Banco de talentos</button>
++                    <button class="aba" role="tab" id="abaBuscar" aria-selected="false" data-on-click="mostrarAba('buscar')">Pedidos do titular</button>
++                    <button class="aba" role="tab" id="abaRetencao" aria-selected="false" data-on-click="mostrarAba('retencao')" data-so-admin="1">Retenção (LGPD)</button>
++                </div>
++
++                <section class="painel-aba card" id="painelBanco" style="padding:18px">
++                    <p class="nota">Só aparecem candidatos que aceitaram ficar no banco de talentos e ainda estão dentro do prazo (6 meses depois do fim do processo).</p>
++                    <div class="filters-bar" style="margin-bottom:12px">
++                        <div class="search-box"><input type="text" id="bancoBusca" placeholder="Buscar por nome ou palavra do currículo (ex.: VRF, NR-10)…" data-on-input="buscarBanco()" /></div>
++                        <input class="filter-select" type="text" id="bancoArea" placeholder="Área" data-on-change="buscarBanco()" aria-label="Área" />
++                    </div>
++                    <ul class="lista-simples" id="banco"><li class="td-muted">Carregando…</li></ul>
++                </section>
++
++                <section class="painel-aba card" id="painelBuscar" style="padding:18px" hidden>
++                    <p class="nota">Quando um candidato pede uma cópia dos dados ou a exclusão (LGPD), localize-o pelo nome ou e-mail. A exclusão apaga nome, contatos, currículo e anotações; ficam só etapa e datas, para estatística. Contratados seguem o prazo do colaborador.</p>
++                    <div class="filters-bar" style="margin-bottom:12px">
++                        <div class="search-box"><input type="text" id="titularBusca" placeholder="Nome ou e-mail do candidato…" data-on-input="buscarTitular()" /></div>
++                    </div>
++                    <ul class="lista-simples" id="titulares"><li class="td-muted">Digite pelo menos 2 letras.</li></ul>
++                </section>
++
++                <section class="painel-aba card" id="painelRetencao" style="padding:18px" hidden>
++                    <p class="nota">Todo dia às 03:30 o ERP anonimiza quem passou do prazo: 30 dias depois do fim do processo (reprovação, desistência ou vaga encerrada) ou 6 meses para quem está no banco de talentos. Quem tem processo em andamento ou foi contratado não entra.</p>
++                    <div class="resumo" id="resumoRetencao"></div>
++                    <h4 style="margin:12px 0 6px;font-size:.8rem;text-transform:uppercase;color:var(--text-secondary)">Vencem nos próximos 30 dias</h4>
++                    <ul class="lista-simples" id="proximos"></ul>
++                    <div class="acoes-linha" style="margin-top:12px"><button class="btn btn-danger btn-sm" id="btnRodar" style="display:none" data-on-click="rodarRetencao()">Anonimizar os vencidos agora</button></div>
++                </section>
++            </div>
++        </div>
++    </div>
++
++    <!-- Modal: convidar para vaga -->
++    <div class="modal-overlay" id="modalConvite">
++        <div class="modal modal-sm">
++            <div class="modal-header">
++                <h3 class="modal-title">Convidar <span id="conviteNome"></span></h3>
++                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalConvite')">✕</button>
++            </div>
++            <div class="modal-body">
++                <div class="form-group"><label class="form-label" for="conviteVaga">Vaga aberta</label><select class="form-input" id="conviteVaga"></select></div>
++                <p class="nota" style="margin:0">Cria uma candidatura em "Recebido" com o currículo que a pessoa já enviou.</p>
++            </div>
++            <div class="modal-footer">
++                <button class="btn btn-ghost" data-on-click="closeModal('modalConvite')">Cancelar</button>
++                <button class="btn btn-primary" id="btnConvidar" data-on-click="confirmarConvite()">Convidar</button>
++            </div>
++        </div>
++    </div>
++
++    <script src="../js/storage.js"></script>
++    <script src="../js/auth.js"></script>
++    <script src="../js/utils.js"></script>
++    <script src="../js/pages/admin__rh-candidatos.js"></script>
++</body>
++
++</html>
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index 78e4e14..6941d82 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -15,6 +15,7 @@ const Cand = require('../services/rh/candidaturas');
+ const Colab = require('../services/rh/colaboradores');
+ const Cert = require('../services/rh/certificacoes');
+ const Desempenho = require('../services/rh/desempenho');
++const Retencao = require('../services/rh/retencao');
+ const Storage = require('../services/rh/storage');
+ const Emails = require('../services/rh/emails');
+ const { mascararEmail } = require('../services/Mailer');
+@@ -98,8 +99,18 @@ router.get('/vagas', h(async (req, res) => {
+     res.json({ success: true, data: rows.map((v) => vagaPublica(req.auditInfo, v, cont[v.id])) });
+ }));
+ 
++const SQL_DA_EMPRESA = `(EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
++    OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))`;
++async function conferirUsuario(id, rotulo, req) {
++    if (!id) return;
++    const t = req ? tenantOf(req) : 'tnt_default';
++    const u = await dbGet(`SELECT u.id FROM usuarios u WHERE u.id = ? AND ${SQL_DA_EMPRESA}`, [id, t, t]);
++    if (!u) throw new RhError('RH_USUARIO_INEXISTENTE', 400, `${rotulo} não encontrado nesta empresa.`);
++}
++
+ router.post('/vagas', soStaff, h(async (req, res) => {
+     const { campos } = validarDadosVaga(req.body);
++    await conferirUsuario(campos.gestor_id, 'Gestor', req);
+     const id = newId('vag');
+     // origem_ref só vem da integração com o site (routes/rh-integracao.js), nunca do corpo
+     if (req.rhOrigemRef) campos.origem_ref = req.rhOrigemRef;
+@@ -127,6 +138,7 @@ router.patch('/vagas/:id', h(async (req, res) => {
+     }
+     const { campos } = validarDadosVaga(req.body, { parcial: true });
+     if (!isRhStaff(req.auditInfo)) delete campos.gestor_id; // gestor não troca o gestor
++    await conferirUsuario(campos.gestor_id, 'Gestor', req);
+     const cols = Object.keys(campos);
+     if (cols.length) {
+         await dbRun(`UPDATE rh_vagas SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`,
+@@ -497,6 +509,110 @@ router.get('/desempenho/equipe', soStaff, h(async (req, res) => {
+     res.json({ success: true, data });
+ }));
+ 
++// ─────────────────────────── candidatos e LGPD (Fase 5) ───────────────────────────
++const soAdmin = (req, res, next) => (ehAdmin(req) ? next() : res.status(403).json({ success: false, error: 'Só Admin ou Super Admin.', code: 'RH_SEM_PERMISSAO' }));
++const soSuper = (req, res, next) => (req.auditInfo && req.auditInfo.role === 'superadmin'
++    ? next() : res.status(403).json({ success: false, error: 'Só o Super Admin.', code: 'RH_SEM_PERMISSAO' }));
++/** Termo de busca para LIKE ... ESCAPE '\\' (o usuário não consegue usar % e _ como coringa). */
++const termoLike = (t) => '%' + String(t).replace(/[\\%_]/g, (c) => '\\' + c) + '%';
++const auditarDe = (req) => (acao, entidade, id, det) => auditar(req, acao, entidade, id, det);
++
++router.get('/candidatos', soStaff, h(async (req, res) => {
++    const busca = String(req.query.busca || '').trim().toLowerCase();
++    if (busca.length < 2) return res.json({ success: true, data: [] });
++    const rows = await dbAll(`SELECT p.id, p.nome, p.email, p.banco_talentos, p.reter_ate, p.anonimizado_em, p.created_at,
++            (SELECT COUNT(*) FROM rh_candidaturas c WHERE c.candidato_id = p.id) AS candidaturas
++        FROM rh_candidatos p WHERE p.tenant_id = ? AND p.anonimizado_em IS NULL AND (LOWER(p.nome) LIKE ? ESCAPE '\\' OR LOWER(p.email) LIKE ? ESCAPE '\\')
++        ORDER BY p.nome LIMIT 50`, [tenantOf(req), termoLike(busca), termoLike(busca)]);
++    res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate), candidaturas: Number(r.candidaturas) })) });
++}));
++
++// Pedido do titular: cópia dos dados (JSON)
++router.get('/candidatos/:id/exportar', soStaff, h(async (req, res) => {
++    const p = await dbGet(`SELECT id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao, reter_ate, created_at
++        FROM rh_candidatos WHERE id = ? AND tenant_id = ? AND anonimizado_em IS NULL`, [req.params.id, tenantOf(req)]);
++    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
++    const cdts = await dbAll(`SELECT c.id, v.titulo AS vaga, c.etapa, c.origem, c.origem_ref, c.mensagem, c.curriculo_texto, c.motivo_reprovacao,
++            c.nota_aderencia, c.created_at, c.etapa_desde
++        FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = ? ORDER BY c.created_at`, [p.id]);
++    for (const c of cdts) {
++        c.eventos = await dbAll(`SELECT tipo, etapa_de, etapa_para, texto, nota, entrevista_em, entrevista_local, created_at FROM rh_eventos WHERE candidatura_id = ? ORDER BY created_at`, [c.id]);
++        c.arquivos = await dbAll(`SELECT categoria, nome_original, mime, tamanho, created_at FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id = ? AND removido_em IS NULL`, [c.id]);
++    }
++    await auditar(req, 'RH_CANDIDATO_EXPORTADO', 'rh_candidatos', p.id, { candidaturas: cdts.length });
++    res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="dados-candidato-${p.id}.json"`, 'Cache-Control': 'no-store' });
++    res.send(JSON.stringify({ geradoEm: new Date().toISOString(), candidato: { ...p, reter_ate: Cert.isoData(p.reter_ate) }, candidaturas: cdts }, null, 2));
++}));
++
++// Pedido do titular: exclusão (anonimização imediata)
++router.post('/candidatos/:id/anonimizar', soAdmin, h(async (req, res) => {
++    const p = await dbGet(`SELECT id FROM rh_candidatos WHERE id = ? AND tenant_id = ?`, [req.params.id, tenantOf(req)]);
++    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
++    const r = await Retencao.anonimizarCandidato(db, { candidatoId: p.id, motivo: 'pedido_titular', autorId: req.auditInfo.userId, auditar: auditarDe(req) });
++    res.json({ success: true, data: r });
++}));
++
++router.get('/lgpd/retencao', soAdmin, h(async (req, res) => {
++    const d = await Retencao.rodarRetencao(db, { simular: true, tenantId: tenantOf(req) });
++    const ids = [...d.vencidos, ...(d.proximos || [])].map((x) => x.candidato_id);
++    const nomes = ids.length ? Object.fromEntries((await dbAll(`SELECT id, nome FROM rh_candidatos WHERE tenant_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
++        [tenantOf(req), ...ids])).map((r) => [r.id, r.nome])) : {};
++    const comNome = (x) => ({ candidato_id: x.candidato_id, reter_ate: x.reter_ate, nome: nomes[x.candidato_id] || '' });
++    res.json({ success: true, data: { avaliados: d.avaliados, vencidos: d.vencidos.map(comNome), proximos: (d.proximos || []).map(comNome) } });
++}));
++
++router.post('/lgpd/retencao/rodar', soSuper, h(async (req, res) => {
++    const r = await Retencao.rodarRetencao(db, { autorId: req.auditInfo.userId, auditar: auditarDe(req), tenantId: tenantOf(req) });
++    res.json({ success: true, data: { avaliados: r.avaliados, anonimizados: r.anonimizados } });
++}));
++
++// Banco de talentos (spec 3C): só quem consentiu, dentro do prazo e não anonimizado.
++// parâmetros: tenant, hoje (Brasília)
++const SQL_BANCO = `FROM rh_candidatos p WHERE p.tenant_id = ? AND p.banco_talentos = 1 AND p.consentimento_em IS NOT NULL
++    AND p.anonimizado_em IS NULL AND (p.reter_ate IS NULL OR p.reter_ate >= ?)`;
++
++router.get('/banco-talentos', soStaff, h(async (req, res) => {
++    const busca = String(req.query.busca || '').trim().toLowerCase();
++    const area = String(req.query.area || '').trim().toLowerCase();
++    const params = [tenantOf(req), Cert.hojeBrasil()];
++    let filtro = '';
++    if (busca) {
++        filtro += ` AND (LOWER(p.nome) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM rh_candidaturas c WHERE c.candidato_id = p.id AND LOWER(COALESCE(c.curriculo_texto, '')) LIKE ? ESCAPE '\\'))`;
++        params.push(termoLike(busca), termoLike(busca));
++    }
++    if (area) {
++        filtro += ` AND EXISTS (SELECT 1 FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = p.id AND LOWER(COALESCE(v.area, '')) = ?)`;
++        params.push(area);
++    }
++    const rows = await dbAll(`SELECT p.id, p.nome, p.email, p.cidade, p.consentimento_em, p.reter_ate,
++            (SELECT STRING_AGG(DISTINCT v.titulo, ', ') FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = p.id) AS vagas
++        ${SQL_BANCO}${filtro} ORDER BY p.consentimento_em DESC LIMIT 100`, params);
++    res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate) })) });
++}));
++
++router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res) => {
++    const p = await dbGet(`SELECT p.* ${SQL_BANCO} AND p.id = ?`, [tenantOf(req), Cert.hojeBrasil(), req.params.candidatoId]);
++    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não está no banco de talentos.');
++    const vaga = await carregarVaga(req, String((req.body && req.body.vaga_id) || ''));
++    const anterior = await dbGet(`SELECT curriculo_arquivo_id, curriculo_texto FROM rh_candidaturas WHERE candidato_id = ?
++        ORDER BY (curriculo_arquivo_id IS NULL), created_at DESC LIMIT 1`, [p.id]);
++    const cdt = await Cand.criarCandidatura(db, {
++        tenantId: tenantOf(req), vaga, candidato: p, origem: 'banco_talentos', autorId: req.auditInfo.userId,
++        curriculoTexto: anterior && anterior.curriculo_texto,
++    });
++    // cópia do currículo para a nova candidatura (cada candidatura é dona do seu arquivo)
++    if (anterior && anterior.curriculo_arquivo_id) {
++        try {
++            const { buffer, arquivo } = await Storage.lerArquivo(db, { id: anterior.curriculo_arquivo_id, tenantId: tenantOf(req) });
++            const novo = await Storage.salvarArquivo(db, { buffer, nomeOriginal: arquivo.nome_original, categoria: 'curriculo',
++                donoTipo: 'candidatura', donoId: cdt.id, tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId });
++            await Cand.vincularCurriculo(db, cdt.id, novo.id);
++        } catch (e) { console.warn('[rh] convite: currículo anterior indisponível:', e.message); }
++    }
++    await auditar(req, 'RH_BANCO_TALENTOS_CONVITE', 'rh_candidaturas', cdt.id, { candidato: p.id, vaga: vaga.id });
++    res.status(201).json({ success: true, data: { id: cdt.id } });
++}));
++
+ // O técnico vê as próprias certificações (somente leitura).
+ router.get('/minhas-certificacoes', h(async (req, res) => {
+     const rows = await dbAll(`SELECT ce.id, ce.colaborador_id, ce.tipo, ce.nome_outro, ce.numero, ce.emitida_em, ce.valida_ate, ce.created_at, ce.updated_at
+@@ -508,9 +624,14 @@ router.get('/minhas-certificacoes', h(async (req, res) => {
+ // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────
+ // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
+ router.get('/equipe', soStaff, h(async (req, res) => {
++    // só a equipe desta empresa (sem vínculo em tenant_users = usuário legado da empresa padrão)
++    const t = tenantOf(req);
+     const rows = await dbAll(
+-        `SELECT id, COALESCE(name, nome, email) AS name, role FROM usuarios
+-         WHERE COALESCE(ativo, 1) = 1 AND role <> 'cliente' ORDER BY 2`);
++        `SELECT u.id, COALESCE(u.name, u.nome, u.email) AS name, u.role FROM usuarios u
++         WHERE COALESCE(u.ativo, 1) = 1 AND u.role <> 'cliente' AND u.excluido_em IS NULL
++           AND (EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
++                OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))
++         ORDER BY 2`, [t, t]);
+     res.json({ success: true, data: rows });
+ }));
+ 
+@@ -536,7 +657,7 @@ router.get('/vagas/:id/candidaturas', h(async (req, res) => {
+         `SELECT c.id, c.etapa, c.etapa_desde, c.nota_aderencia, c.origem, c.created_at,
+                 p.id AS candidato_id, p.nome, p.email, p.telefone, p.cidade
+          FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id
+-         WHERE c.vaga_id = ? AND c.tenant_id = ? ORDER BY c.created_at DESC`,
++         WHERE c.vaga_id = ? AND c.tenant_id = ? AND p.anonimizado_em IS NULL ORDER BY c.created_at DESC`,
+         [v.id, tenantOf(req)]
+     );
+     res.json({ success: true, data: rows.map((r) => ({
+@@ -607,6 +728,7 @@ router.post('/candidaturas/:id/contratar', soStaff, h(async (req, res) => {
+ router.post('/candidaturas/:id/eventos', h(async (req, res) => {
+     const c = await carregarCandidatura(req, req.params.id);
+     const b = req.body || {};
++    await conferirUsuario(b.entrevistadorId, 'Entrevistador', req);
+     const ev = await Cand.registrarEvento(db, {
+         candidaturaId: c.id, tenantId: c.tenant_id, tipo: b.tipo, texto: b.texto, nota: b.nota,
+         entrevistaEm: b.entrevistaEm, entrevistaLocal: b.entrevistaLocal, entrevistadorId: b.entrevistadorId, autorId: req.auditInfo.userId,
+diff --git a/cora-api/server.js b/cora-api/server.js
+index 4d3f942..435963f 100755
+--- a/cora-api/server.js
++++ b/cora-api/server.js
+@@ -508,6 +508,20 @@ if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
+     }, { timezone: 'America/Sao_Paulo' });
+ }
+ 
++// RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
++if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
++    cron.schedule('30 3 * * *', async () => {
++        try {
++            const { dbAll, dbGet, dbRun } = require('./database');
++            const auditar = (acao, entidade, id, det) => dbRun(
++                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES ('sistema', 'Rotina de retenção', ?, ?, ?, ?)`,
++                [acao, entidade, id, JSON.stringify(det || {})]).catch(() => {});
++            const r = await require('./services/rh/retencao').rodarRetencao({ dbAll, dbGet, dbRun }, { auditar });
++            if (r.anonimizados) console.log(`[rh] retenção: ${r.anonimizados} candidato(s) anonimizado(s)`);
++        } catch (e) { console.error('[rh] retenção falhou:', e.message); }
++    }, { timezone: 'America/Sao_Paulo' });
++}
++
+ // ═══════════════════════════════════════════
+ // ENDPOINTS NOVOS (/api/cobrancas/*)
+ // ═══════════════════════════════════════════
+diff --git a/cora-api/services/rh/retencao.js b/cora-api/services/rh/retencao.js
+new file mode 100644
+index 0000000..6af2364
+--- /dev/null
++++ b/cora-api/services/rh/retencao.js
+@@ -0,0 +1,93 @@
++/**
++ * Retenção LGPD dos candidatos (Fase 5, spec 5).
++ *  - contratado: fora da rotina (prazo do colaborador);
++ *  - candidatura em andamento numa vaga ativa: guarda sem prazo;
++ *  - senão: data-base (reprovação/desistência ou encerramento da vaga) + 30 dias,
++ *    ou + 6 meses com banco de talentos consentido.
++ */
++const fs = require('fs');
++const { RhError } = require('./errors');
++const { hojeBrasil, isoData } = require('./certificacoes');
++
++const VAGAS_ATIVAS = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada'];
++const FINAIS = ['contratado', 'reprovado', 'desistiu'];
++
++function somarDias(iso, dias) { return new Date(Date.parse(iso + 'T00:00:00Z') + dias * 86400000).toISOString().slice(0, 10); }
++function somarMeses(iso, meses) {
++    const [a, m, d] = iso.split('-').map(Number);
++    const alvo = new Date(Date.UTC(a, m - 1 + meses, 1));
++    const ultimo = new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth() + 1, 0)).getUTCDate();
++    alvo.setUTCDate(Math.min(d, ultimo));
++    return alvo.toISOString().slice(0, 10);
++}
++
++async function calcularRetencao(db, { hoje = hojeBrasil(), tenantId = null } = {}) {
++    // LEFT JOIN: candidato sem candidatura (vaga excluída, cadastro desfeito) também tem prazo
++    const rows = await db.dbAll(
++        `SELECT p.id AS candidato_id, p.banco_talentos, p.consentimento_em, p.created_at AS p_criado, p.updated_at AS p_atualizado,
++                c.id AS cdt_id, c.etapa, c.etapa_desde, c.updated_at AS c_atualizado, v.situacao AS vaga_situacao, v.encerrada_em, v.updated_at AS v_atualizado
++         FROM rh_candidatos p LEFT JOIN rh_candidaturas c ON c.candidato_id = p.id LEFT JOIN rh_vagas v ON v.id = c.vaga_id
++         WHERE p.anonimizado_em IS NULL ${tenantId ? 'AND p.tenant_id = ?' : ''}`, tenantId ? [tenantId] : []);
++    const por = new Map();
++    for (const r of rows) { if (!por.has(r.candidato_id)) por.set(r.candidato_id, []); por.get(r.candidato_id).push(r); }
++    const out = [];
++    for (const [candidatoId, todas] of por) {
++        const cs = todas.filter((c) => c.cdt_id);
++        if (cs.some((c) => c.etapa === 'contratado')) { out.push({ candidato_id: candidatoId, reter_ate: null, motivo: 'contratado' }); continue; }
++        if (cs.some((c) => !FINAIS.includes(c.etapa) && VAGAS_ATIVAS.includes(c.vaga_situacao))) {
++            out.push({ candidato_id: candidatoId, reter_ate: null, motivo: 'em_andamento' }); continue;
++        }
++        // data em que cada processo terminou para esta pessoa (nunca "hoje": senão o prazo nunca chegaria)
++        const datas = cs.map((c) => (['reprovado', 'desistiu'].includes(c.etapa)
++            ? isoData(c.etapa_desde || c.c_atualizado)
++            : isoData(c.encerrada_em || c.v_atualizado || c.c_atualizado))).filter(Boolean);
++        if (!cs.length) datas.push(isoData(todas[0].p_atualizado || todas[0].p_criado));
++        const base = datas.length ? datas.sort().pop() : null;
++        if (!base) { out.push({ candidato_id: candidatoId, reter_ate: null, motivo: 'sem_data' }); continue; }
++        const consentiu = todas.some((c) => Number(c.banco_talentos) === 1 && !!c.consentimento_em);
++        out.push({ candidato_id: candidatoId, reter_ate: consentiu ? somarMeses(base, 6) : somarDias(base, 30), motivo: 'prazo' });
++    }
++    return out;
++}
++
++async function anonimizarCandidato(db, { candidatoId, motivo = 'retencao', autorId = null, auditar = null }) {
++    const p = await db.dbGet(`SELECT id, anonimizado_em FROM rh_candidatos WHERE id = ?`, [candidatoId]);
++    if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
++    if (p.anonimizado_em) return { arquivos: 0, jaAnonimizado: true };
++    if (await db.dbGet(`SELECT 1 AS x FROM rh_candidaturas WHERE candidato_id = ? AND etapa = 'contratado'`, [candidatoId])) {
++        throw new RhError('RH_CANDIDATO_CONTRATADO', 409, 'Candidato contratado: os dados seguem o prazo do colaborador.');
++    }
++    const cdts = (await db.dbAll(`SELECT id FROM rh_candidaturas WHERE candidato_id = ?`, [candidatoId])).map((c) => c.id);
++    let arquivos = [];
++    if (cdts.length) {
++        const marcas = cdts.map(() => '?').join(',');
++        // sem filtrar removido_em: numa nova tentativa, apaga do disco o que ficou para trás
++        arquivos = await db.dbAll(`SELECT id, caminho FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, cdts);
++        await db.dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, cdts);
++        await db.dbRun(`UPDATE rh_candidaturas SET mensagem = NULL, curriculo_texto = NULL, motivo_reprovacao = NULL, origem_ref = NULL,
++            updated_at = CURRENT_TIMESTAMP WHERE id IN (${marcas})`, cdts);
++        await db.dbRun(`UPDATE rh_eventos SET texto = NULL, entrevista_local = NULL WHERE candidatura_id IN (${marcas})`, cdts);
++    }
++    await db.dbRun(`UPDATE rh_candidatos SET nome = 'Candidato removido', email = ?, telefone = NULL, cidade = NULL, linkedin = NULL,
++        banco_talentos = 0, anonimizado_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [`anon+${candidatoId}@lgpd.invalid`, candidatoId]);
++    for (const a of arquivos) { try { fs.unlinkSync(a.caminho); } catch (_) { /* já não existe */ } }
++    if (auditar) await auditar('RH_CANDIDATO_ANONIMIZADO', 'rh_candidatos', candidatoId, { motivo, candidaturas: cdts.length, arquivos: arquivos.length, autor: autorId });
++    return { arquivos: arquivos.length };
++}
++
++async function rodarRetencao(db, { hoje = hojeBrasil(), simular = false, limite = 500, autorId = null, auditar = null, tenantId = null } = {}) {
++    const lista = await calcularRetencao(db, { hoje, tenantId });
++    const vencidos = lista.filter((x) => x.reter_ate && x.reter_ate < hoje).slice(0, limite)
++        .map(({ candidato_id, reter_ate }) => ({ candidato_id, reter_ate }));
++    if (simular) return { avaliados: lista.length, vencidos, proximos: lista.filter((x) => x.reter_ate && x.reter_ate >= hoje && x.reter_ate <= somarDias(hoje, 30)), anonimizados: 0 };
++    for (const x of lista) await db.dbRun(`UPDATE rh_candidatos SET reter_ate = ? WHERE id = ?`, [x.reter_ate, x.candidato_id]);
++    let anonimizados = 0;
++    for (const v of vencidos) {
++        try { await anonimizarCandidato(db, { candidatoId: v.candidato_id, motivo: 'retencao', autorId, auditar }); anonimizados += 1; } catch (e) {
++            console.error('[rh] retenção: falha ao anonimizar', v.candidato_id, e.message);
++        }
++    }
++    return { avaliados: lista.length, vencidos, anonimizados };
++}
++
++module.exports = { somarDias, somarMeses, calcularRetencao, anonimizarCandidato, rodarRetencao };
+diff --git a/cora-api/tests/rhBancoTalentos.test.js b/cora-api/tests/rhBancoTalentos.test.js
+new file mode 100644
+index 0000000..d9f38a7
+--- /dev/null
++++ b/cora-api/tests/rhBancoTalentos.test.js
+@@ -0,0 +1,68 @@
++// RH Fase 5 — banco de talentos e convite para vaga (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++process.env.RH_UPLOAD_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'rhbt-'));
++const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(100, 0x20)]);
++
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['b_rh', 'rh'], ['b_tec', 'tech']]);
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao, area, requisitos) VALUES
++        ('vag_velha', 'Técnico antigo', 'd', 'CLT', 'encerrada', 'Operação', NULL), ('vag_nova', 'Técnico novo', 'd', 'CLT', 'aberta', 'Operação', 'VRF'),
++        ('vag_fin', 'Analista', 'd', 'CLT', 'encerrada', 'Financeiro', NULL), ('vag_fechada', 'Fechada', 'd', 'CLT', 'pausada', 'Operação', NULL)`);
++    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email, banco_talentos, consentimento_em, anonimizado_em) VALUES
++        ('c_sim', 'Rita Alves', 'rita@x.com', 1, CURRENT_TIMESTAMP, NULL), ('c_nao', 'Sem Consentimento', 'nao@x.com', 0, NULL, NULL),
++        ('c_anon', 'Candidato removido', 'anon+c@lgpd.invalid', 0, NULL, CURRENT_TIMESTAMP), ('c_fin', 'Fábio Contas', 'fabio@x.com', 1, CURRENT_TIMESTAMP, NULL)`);
++    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa, curriculo_texto, curriculo_arquivo_id) VALUES
++        ('d_sim', 'vag_velha', 'c_sim', 'reprovado', 'experiência com VRF e chiller', NULL), ('d_nao', 'vag_velha', 'c_nao', 'reprovado', 'VRF', NULL),
++        ('d_fin', 'vag_fin', 'c_fin', 'reprovado', 'contas a pagar', NULL)`);
++    const arq = await require('../services/rh/storage').salvarArquivo(db, { buffer: PDF, nomeOriginal: 'cv rita.pdf', categoria: 'curriculo',
++        donoTipo: 'candidatura', donoId: 'd_sim', tenantId: 'tnt_default', enviadoPor: 'b_rh' });
++    await db.dbRun(`UPDATE rh_candidaturas SET curriculo_arquivo_id = ? WHERE id = 'd_sim'`, [arq.id]);
++    app = await startRhApp();
++    tk = { rh: app.token('b_rh', 'rh'), tec: app.token('b_tec', 'tech') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++T('busca só consentidos e não anonimizados; texto do currículo e área', async () => {
++    let r = await app.call('GET', '/api/rh/banco-talentos', { tk: tk.rh });
++    assert.deepEqual(r.body.data.map((c) => c.id).sort(), ['c_fin', 'c_sim']);
++    r = await app.call('GET', '/api/rh/banco-talentos?busca=vrf', { tk: tk.rh });
++    assert.deepEqual(r.body.data.map((c) => c.id), ['c_sim']);
++    assert.match(r.body.data[0].email, /^r\*\*\*@x\.com$/);
++    r = await app.call('GET', '/api/rh/banco-talentos?area=Financeiro', { tk: tk.rh });
++    assert.deepEqual(r.body.data.map((c) => c.id), ['c_fin']);
++    r = await app.call('GET', '/api/rh/banco-talentos', { tk: tk.tec });
++    assert.equal(r.status, 403);
++});
++
++T('convite cria candidatura com o currículo anterior; vaga fechada e duplicata → 409', async () => {
++    let r = await app.call('POST', '/api/rh/banco-talentos/c_sim/convidar', { tk: tk.rh, body: { vaga_id: 'vag_fechada' } });
++    assert.equal(r.status, 409);
++    r = await app.call('POST', '/api/rh/banco-talentos/c_nao/convidar', { tk: tk.rh, body: { vaga_id: 'vag_nova' } });
++    assert.equal(r.status, 404, 'sem consentimento não está no banco');
++    r = await app.call('POST', '/api/rh/banco-talentos/c_sim/convidar', { tk: tk.rh, body: { vaga_id: 'vag_nova' } });
++    assert.equal(r.status, 201, JSON.stringify(r.body));
++    const cdt = await db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [r.body.data.id]);
++    assert.deepEqual([cdt.origem, cdt.etapa], ['banco_talentos', 'recebido']);
++    const copia = await db.dbGet(`SELECT dono_id, nome_original FROM rh_arquivos WHERE id = ?`, [cdt.curriculo_arquivo_id]);
++    assert.deepEqual([copia.dono_id, copia.nome_original], [cdt.id, 'cv rita.pdf'], 'currículo copiado para a nova candidatura');
++    assert.equal(Number(cdt.nota_aderencia), 20, 'aderência recalculada para a nova vaga');
++    r = await app.call('POST', '/api/rh/banco-talentos/c_sim/convidar', { tk: tk.rh, body: { vaga_id: 'vag_nova' } });
++    assert.equal(r.status, 409);
++    const log = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'RH_BANCO_TALENTOS_CONVITE'`);
++    assert.equal(Number(log.n), 1);
++});
++
++T('busca com % não vira coringa', async () => {
++    const r = await app.call('GET', '/api/rh/banco-talentos?busca=%25%25', { tk: tk.rh });
++    assert.deepEqual(r.body.data, []);
++});
+diff --git a/cora-api/tests/rhLgpdRotas.test.js b/cora-api/tests/rhLgpdRotas.test.js
+new file mode 100644
+index 0000000..3455190
+--- /dev/null
++++ b/cora-api/tests/rhLgpdRotas.test.js
+@@ -0,0 +1,70 @@
++// RH Fase 5 — pedidos do titular, busca de candidatos e retenção (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++const dia = (d) => new Date(Date.now() + d * 86400000).toISOString();
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['l_rh', 'rh'], ['l_adm', 'admin'], ['l_sup', 'superadmin'], ['l_tec', 'tech']]);
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao) VALUES ('vag_l', 'Vaga L', 'd', 'CLT', 'aberta')`);
++    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email, telefone) VALUES ('c_l1', 'Laura Souza', 'laura@x.com', '11999990000'), ('c_l2', 'Marcos Lima', 'marcos@x.com', NULL), ('c_l3', 'Contratado', 'ctr@x.com', NULL)`);
++    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa, etapa_desde) VALUES
++        ('d_l1', 'vag_l', 'c_l1', 'triagem', CURRENT_TIMESTAMP), ('d_l2', 'vag_l', 'c_l2', 'reprovado', ?), ('d_l3', 'vag_l', 'c_l3', 'contratado', CURRENT_TIMESTAMP)`, [dia(-40)]);
++    await db.dbRun(`INSERT INTO rh_eventos (id, candidatura_id, tipo, texto) VALUES ('evt_l', 'd_l1', 'anotacao', 'Boa comunicação')`);
++    app = await startRhApp();
++    tk = { rh: app.token('l_rh', 'rh'), adm: app.token('l_adm', 'admin'), sup: app.token('l_sup', 'superadmin'), tec: app.token('l_tec', 'tech') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++T('busca e exportação para o titular', async () => {
++    let r = await app.call('GET', '/api/rh/candidatos?busca=laura', { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.length, 1);
++    assert.match(r.body.data[0].email, /^l\*\*\*@x\.com$/);
++    r = await app.call('GET', '/api/rh/candidatos?busca=laura', { tk: tk.tec });
++    assert.equal(r.status, 403);
++    r = await app.call('GET', '/api/rh/candidatos/c_l1/exportar', { tk: tk.rh });
++    assert.equal(r.status, 200);
++    assert.match(r.headers.get('content-disposition'), /^attachment/);
++    const dados = r.body; // o helper já lê application/json
++    assert.equal(dados.candidato.email, 'laura@x.com');
++    assert.equal(dados.candidaturas[0].vaga, 'Vaga L');
++    assert.equal(dados.candidaturas[0].eventos[0].texto, 'Boa comunicação');
++    const log = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'RH_CANDIDATO_EXPORTADO' AND entidade_id = 'c_l1'`);
++    assert.equal(Number(log.n), 1);
++});
++
++T('anonimizar a pedido: só Admin; contratado recusado', async () => {
++    let r = await app.call('POST', '/api/rh/candidatos/c_l1/anonimizar', { tk: tk.rh });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', '/api/rh/candidatos/c_l3/anonimizar', { tk: tk.adm });
++    assert.equal(r.status, 409);
++    r = await app.call('POST', '/api/rh/candidatos/c_l1/anonimizar', { tk: tk.adm });
++    assert.equal(r.status, 200);
++    assert.equal((await db.dbGet(`SELECT nome FROM rh_candidatos WHERE id = 'c_l1'`)).nome, 'Candidato removido');
++    const log = await db.dbGet(`SELECT user_id, detalhes_json FROM logs_auditoria WHERE acao = 'RH_CANDIDATO_ANONIMIZADO' AND entidade_id = 'c_l1'`);
++    assert.equal(log.user_id, 'l_adm');
++});
++
++T('retenção: prévia (admin) e execução (só superadmin)', async () => {
++    let r = await app.call('GET', '/api/rh/lgpd/retencao', { tk: tk.rh });
++    assert.equal(r.status, 403);
++    r = await app.call('GET', '/api/rh/lgpd/retencao', { tk: tk.adm });
++    assert.equal(r.status, 200);
++    assert.deepEqual(r.body.data.vencidos.map((v) => v.candidato_id), ['c_l2']);
++    assert.equal((await db.dbGet(`SELECT anonimizado_em FROM rh_candidatos WHERE id = 'c_l2'`)).anonimizado_em, null, 'prévia não altera');
++    r = await app.call('POST', '/api/rh/lgpd/retencao/rodar', { tk: tk.adm });
++    assert.equal(r.status, 403);
++    r = await app.call('POST', '/api/rh/lgpd/retencao/rodar', { tk: tk.sup });
++    assert.equal(r.status, 200);
++    assert.equal(r.body.data.anonimizados, 1);
++    assert.ok((await db.dbGet(`SELECT anonimizado_em FROM rh_candidatos WHERE id = 'c_l2'`)).anonimizado_em);
++});
+diff --git a/cora-api/tests/rhPendencias.test.js b/cora-api/tests/rhPendencias.test.js
+new file mode 100644
+index 0000000..c7fc593
+--- /dev/null
++++ b/cora-api/tests/rhPendencias.test.js
+@@ -0,0 +1,46 @@
++// RH — pendências: gestor/entrevistador precisam existir; equipe filtrada pela empresa (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const T = disponivel ? test : test.skip;
++let banco, app, db, tk;
++const VAGA = { titulo: 'V', descricao: 'd', tipo_contrato: 'CLT' };
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    const { startRhApp, criarUsuarios } = require('./_rhApp');
++    await criarUsuarios(db.dbRun, [['z_rh', 'rh'], ['z_g', 'tech'], ['z_outra', 'tech']]);
++    await db.dbRun(`INSERT INTO tenants (id, nome, slug) VALUES ('tnt_outra', 'Outra', 'outra') ON CONFLICT DO NOTHING`).catch(() => {});
++    await db.dbRun(`INSERT INTO tenant_users (id, tenant_id, usuario_id, role, ativo) VALUES ('tu_z_outra', 'tnt_outra', 'z_outra', 'user', 1)`).catch(() => {});
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao) VALUES ('vag_z', 'Z', 'd', 'CLT', 'aberta')`);
++    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email) VALUES ('c_z', 'Z', 'z@x.com')`);
++    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa) VALUES ('d_z', 'vag_z', 'c_z', 'triagem')`);
++    app = await startRhApp();
++    tk = { rh: app.token('z_rh', 'rh') };
++});
++after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
++
++T('gestor da vaga e entrevistador precisam existir', async () => {
++    let r = await app.call('POST', '/api/rh/vagas', { tk: tk.rh, body: { ...VAGA, gestor_id: 'nao_existe' } });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/vagas', { tk: tk.rh, body: { ...VAGA, gestor_id: 'z_g' } });
++    assert.equal(r.status, 201);
++    r = await app.call('PATCH', `/api/rh/vagas/${r.body.data.id}`, { tk: tk.rh, body: { gestor_id: 'fantasma' } });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/candidaturas/d_z/eventos', { tk: tk.rh, body: { tipo: 'entrevista_agendada', entrevistaEm: '2026-12-01T10:00:00-03:00', entrevistadorId: 'fantasma' } });
++    assert.equal(r.status, 400);
++    r = await app.call('POST', '/api/rh/candidaturas/d_z/eventos', { tk: tk.rh, body: { tipo: 'entrevista_agendada', entrevistaEm: '2026-12-01T10:00:00-03:00', entrevistadorId: 'z_g' } });
++    assert.equal(r.status, 201);
++});
++
++T('equipe não mostra quem é só de outra empresa', async () => {
++    const vinculado = await db.dbGet(`SELECT 1 AS x FROM tenant_users WHERE usuario_id = 'z_outra'`);
++    const r = await app.call('GET', '/api/rh/equipe', { tk: tk.rh });
++    const ids = r.body.data.map((u) => u.id);
++    assert.ok(ids.includes('z_g'));
++    if (vinculado) assert.ok(!ids.includes('z_outra'));
++});
+diff --git a/cora-api/tests/rhRetencao.test.js b/cora-api/tests/rhRetencao.test.js
+new file mode 100644
+index 0000000..8c61ad1
+--- /dev/null
++++ b/cora-api/tests/rhRetencao.test.js
+@@ -0,0 +1,89 @@
++// RH Fase 5 — retenção e anonimização de candidatos (PostgreSQL real).
++const { test, before, after } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const { disponivel, prepararBanco } = require('./_pg');
++
++const T = disponivel ? test : test.skip;
++const HOJE = '2026-11-01';
++const dia = (d) => new Date(Date.parse(HOJE + 'T12:00:00Z') + d * 86400000).toISOString();
++let banco, db, R, arquivoCv;
++
++before(async () => {
++    if (!disponivel) return;
++    banco = await prepararBanco();
++    db = require('../db/postgres');
++    await require('../db/ensureSchema').ensureSchema(db.dbRun);
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao, encerrada_em) VALUES
++        ('vag_ab', 'Aberta', 'd', 'CLT', 'aberta', NULL), ('vag_enc', 'Encerrada', 'd', 'CLT', 'encerrada', ?)`, [dia(-31)]);
++    const cand = (id, banco_t = 0) => db.dbRun(`INSERT INTO rh_candidatos (id, nome, email, telefone, linkedin, banco_talentos, consentimento_em)
++        VALUES (?, ?, ?, '11999990000', 'linkedin.com/in/x', ?, ${banco_t ? 'CURRENT_TIMESTAMP' : 'NULL'})`, [id, 'Nome ' + id, id + '@x.com', banco_t]);
++    const cdt = (id, vaga, candidato, etapa, desde) => db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa, etapa_desde, mensagem, curriculo_texto)
++        VALUES (?, ?, ?, ?, ?, 'msg', 'texto do cv')`, [id, vaga, candidato, etapa, desde]);
++    await cand('c_31'); await cdt('d_31', 'vag_ab', 'c_31', 'reprovado', dia(-31));
++    await cand('c_29'); await cdt('d_29', 'vag_ab', 'c_29', 'reprovado', dia(-29));
++    await cand('c_bt', 1); await cdt('d_bt', 'vag_ab', 'c_bt', 'reprovado', dia(-40));
++    await cand('c_enc'); await cdt('d_enc', 'vag_enc', 'c_enc', 'triagem', dia(-60));
++    await cand('c_mix'); await cdt('d_mix1', 'vag_enc', 'c_mix', 'reprovado', dia(-90)); await cdt('d_mix2', 'vag_ab', 'c_mix', 'entrevista', dia(-90));
++    await cand('c_ctr'); await cdt('d_ctr', 'vag_enc', 'c_ctr', 'contratado', dia(-200));
++    await cand('c_sem'); // sem candidatura (vaga excluída): conta do cadastro
++    await db.dbRun(`UPDATE rh_candidatos SET created_at = ?, updated_at = ? WHERE id = 'c_sem'`, [dia(-45), dia(-45)]);
++    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao, encerrada_em, updated_at) VALUES ('vag_rej', 'Rejeitada', 'd', 'CLT', 'rejeitada', NULL, ?)`, [dia(-40)]);
++    await cand('c_rej'); await cdt('d_rej', 'vag_rej', 'c_rej', 'recebido', dia(-41));
++    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rhret-'));
++    arquivoCv = path.join(dir, 'cv.pdf'); fs.writeFileSync(arquivoCv, '%PDF-1.4');
++    await db.dbRun(`INSERT INTO rh_arquivos (id, dono_tipo, dono_id, categoria, caminho, mime, tamanho, sha256) VALUES ('arq_cv', 'candidatura', 'd_31', 'curriculo', ?, 'application/pdf', 8, 'x')`, [arquivoCv]);
++    await db.dbRun(`INSERT INTO rh_eventos (id, candidatura_id, tipo, texto) VALUES ('evt_r', 'd_31', 'anotacao', 'comentário pessoal')`);
++    R = require('../services/rh/retencao');
++});
++after(async () => { if (banco) await banco.descartar(); });
++
++T('cálculo do prazo por candidato', async () => {
++    const lista = await R.calcularRetencao(db, { hoje: HOJE });
++    const de = Object.fromEntries(lista.map((x) => [x.candidato_id, x]));
++    assert.equal(de.c_31.reter_ate, '2026-10-31', 'reprovado em 01/10 + 30 dias');
++    assert.ok(de.c_31.reter_ate < HOJE);
++    assert.ok(de.c_29.reter_ate > HOJE);
++    assert.equal(de.c_bt.reter_ate, '2027-03-22', 'reprovado em 22/09 + 6 meses');
++    assert.ok(de.c_enc.reter_ate < HOJE, 'vaga encerrada há 31 dias');
++    assert.equal(de.c_mix.motivo, 'em_andamento');
++    assert.equal(de.c_mix.reter_ate, null);
++    assert.equal(de.c_ctr.motivo, 'contratado');
++    assert.ok(de.c_sem.reter_ate < HOJE, 'sem candidatura: prazo pelo cadastro');
++    assert.ok(de.c_rej.reter_ate < HOJE, 'vaga rejeitada sem encerrada_em: usa a última atualização');
++});
++
++T('simulação não altera; execução anonimiza só vencidos; segunda execução não faz nada', async () => {
++    let r = await R.rodarRetencao(db, { hoje: HOJE, simular: true });
++    assert.deepEqual(r.vencidos.map((v) => v.candidato_id).sort(), ['c_31', 'c_enc', 'c_rej', 'c_sem']);
++    assert.equal(r.anonimizados, 0);
++    assert.equal((await db.dbGet(`SELECT nome FROM rh_candidatos WHERE id = 'c_31'`)).nome, 'Nome c_31');
++
++    const auditorias = [];
++    r = await R.rodarRetencao(db, { hoje: HOJE, auditar: async (...a) => auditorias.push(a) });
++    assert.equal(r.anonimizados, 4);
++    const c = await db.dbGet(`SELECT * FROM rh_candidatos WHERE id = 'c_31'`);
++    assert.equal(c.nome, 'Candidato removido');
++    assert.equal(c.email, 'anon+c_31@lgpd.invalid');
++    assert.equal(c.telefone, null); assert.equal(c.linkedin, null);
++    assert.ok(c.anonimizado_em);
++    const cdt = await db.dbGet(`SELECT etapa, mensagem, curriculo_texto FROM rh_candidaturas WHERE id = 'd_31'`);
++    assert.deepEqual([cdt.etapa, cdt.mensagem, cdt.curriculo_texto], ['reprovado', null, null], 'etapa fica para estatística');
++    assert.equal((await db.dbGet(`SELECT texto FROM rh_eventos WHERE id = 'evt_r'`)).texto, null);
++    assert.ok((await db.dbGet(`SELECT removido_em FROM rh_arquivos WHERE id = 'arq_cv'`)).removido_em);
++    assert.ok(!fs.existsSync(arquivoCv), 'currículo apagado');
++    assert.ok(!JSON.stringify(auditorias).includes('c_31@x.com'), 'auditoria sem e-mail');
++    assert.ok(!JSON.stringify(auditorias).includes('Nome c_31'), 'auditoria sem nome');
++
++    r = await R.rodarRetencao(db, { hoje: HOJE });
++    assert.equal(r.anonimizados, 0);
++    for (const id of ['c_29', 'c_bt', 'c_mix', 'c_ctr']) {
++        assert.equal((await db.dbGet(`SELECT anonimizado_em FROM rh_candidatos WHERE id = ?`, [id])).anonimizado_em, null, id);
++    }
++});
++
++T('contratado não é anonimizado nem a pedido', async () => {
++    await assert.rejects(R.anonimizarCandidato(db, { candidatoId: 'c_ctr', motivo: 'pedido_titular' }), (e) => e.code === 'RH_CANDIDATO_CONTRATADO' && e.status === 409);
++});
+diff --git a/cora-api/tests/rhTelas.test.js b/cora-api/tests/rhTelas.test.js
+index 02ce86b..ea5255a 100644
+--- a/cora-api/tests/rhTelas.test.js
++++ b/cora-api/tests/rhTelas.test.js
+@@ -11,6 +11,7 @@ const TELAS = [
+     ['admin/rh-vaga.html', 'js/pages/admin__rh-vaga.js'],
+     ['admin/rh-colaboradores.html', 'js/pages/admin__rh-colaboradores.js'],
+     ['admin/rh-colaborador.html', 'js/pages/admin__rh-colaborador.js'],
++    ['admin/rh-candidatos.html', 'js/pages/admin__rh-candidatos.js'],
+ ];
+ 
+ for (const [html, js] of TELAS) {
+@@ -59,3 +60,10 @@ test('Fase 4: certificações, desempenho, equipe, painel do técnico e aviso de
+     const tickets = ler('js/pages/admin__tickets.js');
+     assert.equal((tickets.match(/await confirmarNrAntesDeAtribuir\(/g) || []).length, 3, 'os 3 pontos de atribuição pedem confirmação');
+ });
++
++test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () => {
++    assert.match(ler('js/utils.js'), /navRhCand/);
++    const js = ler('js/pages/admin__rh-candidatos.js');
++    for (const rota of ['/banco-talentos', '/convidar', '/exportar', '/anonimizar', '/lgpd/retencao']) assert.ok(js.includes(rota), rota);
++    assert.match(ler('privacidade.html'), /Candidatos a vagas[\s\S]*30 dias[\s\S]*6 meses/);
++});
+diff --git a/docs/RH-FASE-5.md b/docs/RH-FASE-5.md
+new file mode 100644
+index 0000000..90459a4
+--- /dev/null
++++ b/docs/RH-FASE-5.md
+@@ -0,0 +1,32 @@
++# Módulo de RH — Fase 5: LGPD dos candidatos e banco de talentos
++
++**Data:** 01/11/2026 · Plano: `docs/superpowers/plans/2026-11-01-rh-fase5-lgpd-banco-talentos.md` · Spec: `docs/superpowers/specs/2026-10-31-modulo-rh-design.md` (3C, 5)
++
++## O que muda
++| Onde | O quê |
++|---|---|
++| Menu RH → **Candidatos** → Banco de talentos | Busca entre quem aceitou o banco de talentos (por nome, palavra do currículo e área) e **Convidar para vaga**: cria a candidatura em "Recebido" com uma cópia do currículo. |
++| Candidatos → **Pedidos do titular** | Localiza o candidato (nome/e-mail) para **Exportar dados** (JSON para enviar à pessoa) ou **Excluir dados** (Admin/Super Admin). |
++| Candidatos → **Retenção (LGPD)** | Prévia: quantos já passaram do prazo e quem vence em 30 dias. O Super Admin pode rodar na hora. |
++| Rotina diária 03:30 | Anonimiza quem passou do prazo. Desligar: `RH_RETENCAO_CRON_ENABLED=false`. |
++| `privacidade.html` | Nova seção "Candidatos a vagas" (finalidade, 30 dias / 6 meses, direitos). |
++
++## Prazos (por pessoa)
++- Processo em andamento numa vaga ativa → guarda.
++- Contratado → segue o prazo do colaborador (nunca entra na rotina nem no pedido de exclusão).
++- Fim do processo (reprovação, desistência ou vaga encerrada) + **30 dias**; com banco de talentos aceito, + **6 meses**.
++- Sem candidatura (ex.: vaga excluída) → conta da data do cadastro.
++
++**Anonimizar** apaga nome, e-mail, telefone, cidade, LinkedIn, mensagem, texto e arquivo do currículo, motivo de reprovação, anotações e local de entrevista. Ficam etapa, datas, origem e vaga (estatística). A pessoa some do quadro da vaga. Tudo fica na auditoria sem dados pessoais.
++
++## Junto (pendências)
++- Gestor da vaga e entrevistador precisam ser usuários da empresa.
++- Lista da equipe (escolha de gestor/entrevistador) mostra só quem é da empresa e não está na lixeira.
++
++## Pendente para depois
++- Candidatura enviada pelo site para vaga que fechou no meio do caminho: hoje é recusada com aviso; guardá-la direto no banco de talentos exige mudança no site (junto com a atualização do repositório `Site-Renostter`).
++
++## Roteiro de teste
++1. Candidatos → Banco de talentos: busque uma palavra do currículo e convide alguém para uma vaga aberta → aparece no quadro em "Recebido".
++2. Pedidos do titular: busque um candidato e exporte → baixa o JSON.
++3. Retenção (Admin): confira a prévia.
+diff --git a/docs/superpowers/plans/2026-11-01-rh-fase5-lgpd-banco-talentos.md b/docs/superpowers/plans/2026-11-01-rh-fase5-lgpd-banco-talentos.md
+new file mode 100644
+index 0000000..6d716b1
+--- /dev/null
++++ b/docs/superpowers/plans/2026-11-01-rh-fase5-lgpd-banco-talentos.md
+@@ -0,0 +1,65 @@
++# Módulo de RH — Fase 5 (LGPD dos candidatos e banco de talentos) Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
++
++**Goal:** Dados de candidatos não contratados são anonimizados automaticamente nos prazos da spec; o RH busca no banco de talentos (só quem consentiu) e convida para vagas; o titular pode pedir exportação ou exclusão; a política de privacidade passa a falar de recrutamento. Junto: pendências menores das Fases 1–2.
++
++**Architecture:** `services/rh/retencao.js` calcula `reter_ate` por candidato e anonimiza (rotina diária 03:30 BRT + simulação manual); rotas novas em `routes/rh.js` (candidatos, banco de talentos, exportar, anonimizar, retenção); tela nova `admin/rh-candidatos.html` (busca, banco de talentos, pedidos do titular, prévia da retenção).
++
++**Tech Stack:** Node 20/Express 5, PostgreSQL 16, node-cron, `node:test` com PG real, frontend CSP-safe.
++
++**Spec:** `docs/superpowers/specs/2026-10-31-modulo-rh-design.md` — 3C (banco de talentos), 5 (Retenção, exportar/excluir, política), 8 (Fase 5).
++
++## Global Constraints
++- Regras de guarda por **candidato** (titular), avaliadas na data de hoje (Brasília):
++  - tem candidatura **contratado** → fora da rotina (vale o prazo do colaborador);
++  - tem candidatura **em andamento** (etapa não final) numa vaga `rascunho/em_aprovacao/ajustes_solicitados/aberta/pausada` → guarda (sem prazo);
++  - senão, data-base = a mais recente entre: `etapa_desde` das candidaturas `reprovado/desistiu` e `encerrada_em` das vagas `encerrada/preenchida/rejeitada` (e, para candidatura não final em vaga fechada, o `encerrada_em` da vaga);
++  - `reter_ate` = data-base + **30 dias** sem banco de talentos; + **6 meses** com `banco_talentos = 1` e consentimento.
++- Anonimização: `rh_candidatos` → `nome = 'Candidato removido'`, `email = 'anon+<id>@lgpd.invalid'`, `telefone/cidade/linkedin = NULL`, `banco_talentos = 0`, `anonimizado_em`; `rh_candidaturas` → `mensagem/curriculo_texto = NULL`; currículos (`rh_arquivos` dono candidatura) → `removido_em` + arquivo apagado do disco; `rh_eventos.texto` das candidaturas dele → `NULL`. Ficam etapa, datas, origem, vaga (estatística). Auditoria `RH_CANDIDATO_ANONIMIZADO` (sem dados pessoais; `motivo`: `retencao` | `pedido_titular`).
++- Rotina diária 03:30 `America/Sao_Paulo`, desligável com `RH_RETENCAO_CRON_ENABLED=false`; limite 500 por execução.
++- Banco de talentos: candidatos com `banco_talentos = 1`, `anonimizado_em IS NULL`, `reter_ate` nulo ou futuro; busca por texto (nome + `curriculo_texto` das candidaturas) e área (das vagas). "Convidar para a vaga X" cria candidatura `origem = 'banco_talentos'` em vaga **aberta** (duplicata → 409), reaproveitando o currículo da candidatura mais recente.
++- Pedido do titular (RH/Admin): exportar JSON (candidato + candidaturas + eventos + metadados de arquivos; auditoria `RH_CANDIDATO_EXPORTADO`); anonimizar já (Admin/Super Admin; recusa se contratado).
++- Pendências: `gestor_id` (vaga) e `entrevistador_id` (evento) precisam existir em `usuarios` (400); `/api/rh/equipe` filtrado pela empresa (mesma regra de `tenant_users` dos alertas).
++
++## Review Focus
++1. Candidato com uma candidatura reprovada e outra em andamento → não é anonimizado.
++2. Rodar a rotina duas vezes → a segunda não faz nada (anonimizado não volta à lista).
++3. Contratado nunca é anonimizado pela rotina nem pelo pedido.
++4. Busca do banco de talentos nunca devolve quem não consentiu ou já foi anonimizado.
++5. Convidar candidato que já está na vaga → 409, sem duplicar.
++
++---
++
++### Task 1: Regras de retenção e anonimização
++**Files:** Create `cora-api/services/rh/retencao.js`; Test `cora-api/tests/rhRetencao.test.js`.
++**Produces:** `calcularRetencao(db, {hoje}) -> [{candidato_id, reter_ate: 'AAAA-MM-DD'|null, motivo: 'contratado'|'em_andamento'|'prazo'}]`; `anonimizarCandidato(db, {candidatoId, motivo, autorId, auditar}) -> {arquivos: n}`; `rodarRetencao(db, {hoje, simular, limite = 500, autorId}) -> {avaliados, vencidos: [{candidato_id, reter_ate}], anonimizados}` (grava `reter_ate` calculado em todos).
++- [ ] Testes: reprovado há 31 dias sem consentimento → anonimiza; há 29 → não; com banco de talentos reprovado há 40 dias → não (vence em +6 meses); vaga encerrada há 31 dias com candidatura em triagem → anonimiza; reprovado + outra em andamento → não; contratado → nunca; segunda execução → 0; `simular` não altera nada; arquivo do currículo apagado do disco e `removido_em`; auditoria sem nome/e-mail.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): retenção e anonimização de candidatos`.
++
++### Task 2: Rotas — retenção, pedido do titular, busca de candidatos
++**Files:** `cora-api/routes/rh.js`, `cora-api/server.js` (cron); Test `cora-api/tests/rhLgpdRotas.test.js`.
++**Produces:** `GET /candidatos?busca=` (staff; nome/e-mail; máx. 50; e-mail mascarado), `GET /candidatos/:id/exportar` (staff; JSON com `Content-Disposition: attachment`), `POST /candidatos/:id/anonimizar` (admin/superadmin; motivo `pedido_titular`), `GET /lgpd/retencao` (admin/superadmin; simulação: quem vence hoje e próximos 30 dias), `POST /lgpd/retencao/rodar` (superadmin).
++- [ ] Testes: exportar contém candidaturas e eventos e grava auditoria; RH não anonimiza (403), admin sim; contratado → 409; simulação não altera; rodar anonimiza só vencidos; técnico → 403 em tudo.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): pedidos do titular e rotina de retenção`.
++
++### Task 3: Banco de talentos
++**Files:** `cora-api/routes/rh.js`; Test `cora-api/tests/rhBancoTalentos.test.js`.
++**Produces:** `GET /banco-talentos?busca=&area=` (staff), `POST /banco-talentos/:candidatoId/convidar {vaga_id}` (staff; auditoria `RH_BANCO_TALENTOS_CONVITE`).
++- [ ] Testes: só consentidos e não anonimizados; busca acha termo do currículo; área filtra; convite cria candidatura `banco_talentos` em `recebido` com o currículo anterior; vaga fechada → 409; duplicata → 409.
++- [ ] FAIL → implementar → PASS + suíte → commit `feat(rh): banco de talentos com convite para vaga`.
++
++### Task 4: Pendências das fases anteriores
++**Files:** `cora-api/routes/rh.js`, `cora-api/services/rh/candidaturas.js`; Test `cora-api/tests/rhPendencias.test.js`.
++- [ ] Testes: criar/editar vaga com `gestor_id` inexistente → 400; evento com `entrevistadorId` inexistente → 400; `/equipe` não lista usuário vinculado só a outra empresa.
++- [ ] FAIL → implementar → PASS + suíte → commit `fix(rh): valida gestor/entrevistador e filtra equipe pela empresa`.
++
++### Task 5: Telas e textos
++**Files:** Create `admin/rh-candidatos.html`, `js/pages/admin__rh-candidatos.js` (abas: Buscar candidato [exportar / anonimizar], Banco de talentos [busca + convidar], Retenção [prévia, só Admin]); `js/utils.js` (link "Candidatos" no menu RH, CRLF preservado); `privacidade.html` (seção "Candidatos a vagas": finalidade, prazos 30 dias / 6 meses, direitos); `cora-api/tests/rhTelas.test.js`.
++- [ ] Teste de telas → FAIL → implementar → PASS; conferência headless.
++- [ ] Commit `feat(rh): tela de candidatos, banco de talentos e LGPD`.
++
++### Task 6: Revisão, documentação e publicação
++- [ ] Revisão final por subagente; corrigir críticos/importantes.
++- [ ] `docs/RH-FASE-5.md` + `claude/RH-FASE-5.md`; patch na pasta do usuário; commit; push pelo usuário; conferir em produção.
++- [ ] Lembrar: atualizar `Site-Renostter` no GitHub ao fim das etapas do RH.
+diff --git a/js/pages/admin__rh-candidatos.js b/js/pages/admin__rh-candidatos.js
+new file mode 100644
+index 0000000..36844e9
+--- /dev/null
++++ b/js/pages/admin__rh-candidatos.js
+@@ -0,0 +1,138 @@
++/* ── bloco de escopo (CSP: handlers data-on-* resolvidos por window.__cspScope) ── */
++;(function () {
++  var s = window.__cspScope || (window.__cspScope = {});
++  function def(n, g, st) { Object.defineProperty(s, n, { configurable: true, enumerable: true, get: g, set: st }); }
++  def('auth', function () { return typeof auth !== 'undefined' ? auth : undefined; }, function (v) { auth = v; });
++  def('openModal', function () { return typeof openModal !== 'undefined' ? openModal : undefined; }, function (v) { openModal = v; });
++  def('closeModal', function () { return typeof closeModal !== 'undefined' ? closeModal : undefined; }, function (v) { closeModal = v; });
++  def('mostrarAba', function () { return typeof mostrarAba !== 'undefined' ? mostrarAba : undefined; }, function (v) { mostrarAba = v; });
++  def('buscarBanco', function () { return typeof buscarBanco !== 'undefined' ? buscarBanco : undefined; }, function (v) { buscarBanco = v; });
++  def('buscarTitular', function () { return typeof buscarTitular !== 'undefined' ? buscarTitular : undefined; }, function (v) { buscarTitular = v; });
++  def('abrirConvite', function () { return typeof abrirConvite !== 'undefined' ? abrirConvite : undefined; }, function (v) { abrirConvite = v; });
++  def('confirmarConvite', function () { return typeof confirmarConvite !== 'undefined' ? confirmarConvite : undefined; }, function (v) { confirmarConvite = v; });
++  def('exportar', function () { return typeof exportar !== 'undefined' ? exportar : undefined; }, function (v) { exportar = v; });
++  def('anonimizar', function () { return typeof anonimizar !== 'undefined' ? anonimizar : undefined; }, function (v) { anonimizar = v; });
++  def('rodarRetencao', function () { return typeof rodarRetencao !== 'undefined' ? rodarRetencao : undefined; }, function (v) { rodarRetencao = v; });
++})();
++/* ── fim do bloco de escopo ── */
++
++const session = auth.protect(['superadmin', 'admin', 'rh']);
++if (!session) throw new Error('Acesso negado');
++const ADMIN = ['superadmin', 'admin'].includes(session.role);
++let bancoLista = [];
++let convidando = null;
++let temporizador = null;
++
++async function api(method, url, body) {
++    const headers = Object.assign({}, auth.authHeader());
++    if (body !== undefined) headers['Content-Type'] = 'application/json';
++    const res = await fetch('/api/rh' + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
++    const data = await res.json().catch(() => ({}));
++    if (res.status === 401) { toast('Sessão expirada', 'Entre de novo.', 'error'); throw new Error('401'); }
++    if (!res.ok || data.success === false) throw new Error(data.error || ('Erro ' + res.status));
++    return data.data;
++}
++const avisarErro = (titulo) => (e) => { if (e.message !== '401') toast(titulo, e.message, 'error'); };
++const fmtData = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
++const adiar = (fn) => { clearTimeout(temporizador); temporizador = setTimeout(fn, 300); };
++
++function mostrarAba(qual) {
++    for (const [k, aba, painel] of [['banco', 'abaBanco', 'painelBanco'], ['buscar', 'abaBuscar', 'painelBuscar'], ['retencao', 'abaRetencao', 'painelRetencao']]) {
++        const a = document.getElementById(aba); if (!a) continue;
++        a.setAttribute('aria-selected', String(k === qual));
++        document.getElementById(painel).hidden = k !== qual;
++    }
++    if (qual === 'retencao') carregarRetencao();
++}
++
++function buscarBanco() { adiar(carregarBanco); }
++async function carregarBanco() {
++    const q = new URLSearchParams({ busca: document.getElementById('bancoBusca').value.trim(), area: document.getElementById('bancoArea').value.trim() });
++    const ul = document.getElementById('banco');
++    try {
++        bancoLista = await api('GET', '/banco-talentos?' + q.toString());
++        ul.innerHTML = bancoLista.length ? bancoLista.map((c) => `<li><div><strong>${esc(c.nome)}</strong><small>${esc(c.email || '')}${c.cidade ? ' · ' + esc(c.cidade) : ''} · candidatou-se a: ${esc(c.vagas || '—')} · no banco até ${fmtData(c.reter_ate)}</small></div>
++            <span class="acoes-linha"><button class="btn btn-primary btn-sm" data-on-click="abrirConvite('${c.id}')">Convidar para vaga</button></span></li>`).join('')
++            : '<li class="td-muted">Ninguém no banco de talentos com esses filtros.</li>';
++    } catch (e) { ul.innerHTML = `<li class="td-muted">${esc(e.message)}</li>`; }
++}
++
++async function abrirConvite(id) {
++    convidando = bancoLista.find((c) => c.id === id); if (!convidando) return;
++    document.getElementById('conviteNome').textContent = convidando.nome;
++    const sel = document.getElementById('conviteVaga');
++    sel.innerHTML = '<option value="">Carregando…</option>';
++    openModal('modalConvite');
++    try {
++        const vagas = (await api('GET', '/vagas?situacao=aberta')) || [];
++        sel.innerHTML = vagas.length ? vagas.map((v) => `<option value="${esc(v.id)}">${esc(v.titulo)}</option>`).join('') : '<option value="">Nenhuma vaga aberta</option>';
++    } catch (e) { sel.innerHTML = '<option value="">Não foi possível carregar</option>'; }
++}
++
++async function confirmarConvite() {
++    const vaga = document.getElementById('conviteVaga').value;
++    if (!vaga || !convidando) return toast('Escolha a vaga', '', 'warning');
++    const btn = document.getElementById('btnConvidar'); btn.disabled = true;
++    try {
++        await api('POST', `/banco-talentos/${encodeURIComponent(convidando.id)}/convidar`, { vaga_id: vaga });
++        closeModal('modalConvite');
++        toast('Candidatura criada', `${convidando.nome} está em "Recebido" no quadro da vaga.`, 'success');
++    } catch (e) { avisarErro('Não foi possível convidar')(e); } finally { btn.disabled = false; }
++}
++
++function buscarTitular() { adiar(carregarTitulares); }
++async function carregarTitulares() {
++    const termo = document.getElementById('titularBusca').value.trim();
++    const ul = document.getElementById('titulares');
++    if (termo.length < 2) { ul.innerHTML = '<li class="td-muted">Digite pelo menos 2 letras.</li>'; return; }
++    try {
++        const rows = await api('GET', '/candidatos?busca=' + encodeURIComponent(termo));
++        ul.innerHTML = rows.length ? rows.map((c) => `<li><div><strong>${esc(c.nome)}</strong><small>${esc(c.email || '')} · ${c.candidaturas} candidatura(s)${c.banco_talentos ? ' · banco de talentos' : ''}${c.reter_ate ? ' · dados até ' + fmtData(c.reter_ate) : ''}</small></div>
++            <span class="acoes-linha"><button class="btn btn-ghost btn-sm" data-on-click="exportar('${c.id}')">Exportar dados</button>
++            ${ADMIN ? `<button class="btn btn-danger btn-sm" data-on-click="anonimizar('${c.id}')">Excluir dados</button>` : ''}</span></li>`).join('')
++            : '<li class="td-muted">Nenhum candidato encontrado.</li>';
++    } catch (e) { ul.innerHTML = `<li class="td-muted">${esc(e.message)}</li>`; }
++}
++
++async function exportar(id) {
++    try {
++        const res = await fetch('/api/rh/candidatos/' + encodeURIComponent(id) + '/exportar', { headers: auth.authHeader() });
++        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || ('Erro ' + res.status)); }
++        const url = URL.createObjectURL(await res.blob());
++        const a = document.createElement('a'); a.href = url; a.download = `dados-candidato-${id}.json`;
++        document.body.appendChild(a); a.click(); a.remove();
++        setTimeout(() => URL.revokeObjectURL(url), 10000);
++        toast('Arquivo gerado', 'Envie ao candidato pelo canal em que ele fez o pedido.', 'success');
++    } catch (e) { toast('Não foi possível exportar', e.message, 'error'); }
++}
++
++async function anonimizar(id) {
++    if (!window.confirm('Excluir os dados pessoais deste candidato? Nome, contatos, currículo e anotações são apagados de vez. Esta ação não pode ser desfeita.')) return;
++    try { await api('POST', `/candidatos/${encodeURIComponent(id)}/anonimizar`); toast('Dados excluídos', '', 'success'); carregarTitulares(); }
++    catch (e) { avisarErro('Não foi possível excluir')(e); }
++}
++
++async function carregarRetencao() {
++    const r = document.getElementById('resumoRetencao');
++    try {
++        const d = await api('GET', '/lgpd/retencao');
++        r.innerHTML = `<div><strong>${d.avaliados}</strong><span>candidatos avaliados</span></div>
++            <div><strong>${d.vencidos.length}</strong><span>já passaram do prazo</span></div>
++            <div><strong>${(d.proximos || []).length}</strong><span>vencem em 30 dias</span></div>`;
++        document.getElementById('proximos').innerHTML = (d.proximos || []).length
++            ? d.proximos.map((x) => `<li><span>${esc(x.nome || x.candidato_id)}</span><small>até ${fmtData(x.reter_ate)}</small></li>`).join('')
++            : '<li class="td-muted">Ninguém vence nos próximos 30 dias.</li>';
++        document.getElementById('btnRodar').style.display = session.role === 'superadmin' && d.vencidos.length ? '' : 'none';
++    } catch (e) { r.innerHTML = `<span class="td-muted">${esc(e.message)}</span>`; }
++}
++
++async function rodarRetencao() {
++    if (!window.confirm('Anonimizar agora todos os candidatos que já passaram do prazo? (A rotina faz isso sozinha todo dia às 03:30.)')) return;
++    try { const d = await api('POST', '/lgpd/retencao/rodar'); toast('Retenção executada', `${d.anonimizados} candidato(s) anonimizado(s).`, 'success'); carregarRetencao(); }
++    catch (e) { avisarErro('Não foi possível executar')(e); }
++}
++
++/* Init */
++if (!ADMIN) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
++initSidebar();
++carregarBanco();
+diff --git a/js/utils.js b/js/utils.js
+index 9044218..80dd0b2 100755
+--- a/js/utils.js
++++ b/js/utils.js
+@@ -309,6 +309,13 @@ function injetarLinkRh(session) {
+             colab.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0"/><path d="M15 10h4M15 14h3"/></svg><span>Colaboradores</span>';
+             if (/\/rh-colaborador(es)?\.html$/.test(window.location.pathname)) colab.classList.add('active');
+             nav.appendChild(colab);
++            const cand = document.createElement('a');
++            cand.id = 'navRhCand';
++            cand.className = 'nav-item';
++            cand.href = isInAdmin ? 'rh-candidatos.html' : '../admin/rh-candidatos.html';
++            cand.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><circle cx="11" cy="9.5" r="2"/><path d="M7.5 14.5a3.5 3.5 0 0 1 7 0"/></svg><span>Candidatos</span>';
++            if (/\/rh-candidatos\.html$/.test(window.location.pathname)) cand.classList.add('active');
++            nav.appendChild(cand);
+         }
+     };
+     if (['superadmin', 'admin', 'rh'].includes(session.role)) return adicionar();
+diff --git a/privacidade.html b/privacidade.html
+index 0abfed4..0c5d3bf 100755
+--- a/privacidade.html
++++ b/privacidade.html
+@@ -55,6 +55,16 @@
+         <p>Mantemos os dados enquanto houver relação comercial ou obrigação legal. Cópias de segurança são apagadas
+             automaticamente em até 400 dias; registros de segurança, conforme a necessidade de proteção do sistema.</p>
+ 
++        <h2>Candidatos a vagas</h2>
++        <p>Quando você se candidata a uma vaga da Renostter (pelo site de Carreiras ou por indicação), usamos nome, contatos,
++            currículo e as anotações do processo seletivo somente para avaliar sua candidatura e falar com você sobre ela.</p>
++        <p>Guardamos esses dados enquanto o processo estiver em andamento e por até 30 dias depois do fim (reprovação,
++            desistência ou encerramento da vaga). Se você marcou a opção de banco de talentos, guardamos por até 6 meses
++            depois do fim do processo para avisar sobre outras vagas. Depois desse prazo, os dados pessoais são apagados
++            automaticamente; ficam apenas informações sem identificação (etapa e datas), para estatística. Se você for
++            contratado, os dados passam a seguir as regras de guarda de colaboradores.</p>
++        <p>Você pode pedir uma cópia dos seus dados ou a exclusão a qualquer momento pelo e-mail abaixo.</p>
++
+         <h2>6. Seus direitos (LGPD)</h2>
+         <p>Você pode pedir acesso, correção, exclusão ou informações sobre o uso dos seus dados pelo e-mail
+             <a href="mailto:adminrenostter@gmail.com">adminrenostter@gmail.com</a>.</p>
