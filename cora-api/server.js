@@ -431,6 +431,8 @@ app.use('/mcp', mcpRouter);
 
 // ── Automação de Contratos (Sprint 8 — Email + Assinatura) ──
 app.use('/api/contracts', contractsAutomationRouter);
+// RH Fase 3b: contratos do RH primeiro; documento que não é do RH segue para os webhooks antigos
+app.use('/api/webhooks/autentique', require('./routes/rh-autentique-webhook'));
 // Webhook de assinatura fica em /api/webhooks (separado do /api/contracts/*)
 app.use('/api/webhooks', signatureWebhookRouter);
 
@@ -509,6 +511,16 @@ if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
 }
 
 // RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
+// RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
+if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
+    cron.schedule('0 6 * * *', async () => {
+        try {
+            const r = await require('./services/rh/contratos').expirarVencidos(require('./database'));
+            if (r.expirados) console.log(`[rh] contratos expirados: ${r.expirados}`);
+        } catch (e) { console.error('[rh] expiração de contratos falhou:', e.message); }
+    }, { timezone: 'America/Sao_Paulo' });
+}
+
 if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
     cron.schedule('30 3 * * *', async () => {
         try {

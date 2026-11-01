@@ -179,8 +179,51 @@ async function contratar(db, { candidatura, vaga, candidato, dados, autorId, ten
     return { colaborador, vagaPreenchida };
 }
 
+/**
+ * Conclui a admissão: ativa e cria/vincula o usuário do ERP (botão "Ativar" e contrato assinado).
+ * permitirPrivilegiado: quem age pode liberar acesso Admin/RH (Admin/Super Admin, ou contrato aprovado por um deles).
+ */
+async function ativarColaborador(db, { colaborador: c, autorId, tenantId, permitirPrivilegiado = false }) {
+    if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador já está "${c.situacao}".`);
+    let usuarioId = c.usuario_id || null;
+    let conviteEmail = null;
+    if (['admin', 'rh'].includes(c.perfil_erp) && !permitirPrivilegiado) {
+        throw new RhError('RH_SEM_PERMISSAO', 403, 'Acesso Admin ou RH só pode ser liberado por Admin ou Super Admin.');
+    }
+    if (!usuarioId && c.perfil_erp && c.perfil_erp !== 'nenhum') {
+        if (!c.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador para criar o acesso ao ERP.');
+        const UsuarioService = require('../UsuarioService');
+        const role = c.perfil_erp === 'tecnico' ? 'tech' : c.perfil_erp;
+        const existente = await UsuarioService.buscarPorEmail(c.email);
+        if (existente && existente.excluido_em) {
+            throw new RhError('RH_USUARIO_EXCLUIDO', 409, 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".');
+        }
+        if (existente) {
+            // só vincula um acesso do mesmo perfil, nunca Admin/Super Admin, e que não seja de outro colaborador
+            const outro = await db.dbGet(`SELECT id, situacao FROM rh_colaboradores WHERE usuario_id = ? AND id <> ?`, [existente.id, c.id]);
+            const recontratacao = outro && outro.situacao === 'desligado';
+            if (existente.role !== role || ['admin', 'superadmin'].includes(existente.role) || (outro && !recontratacao)) {
+                throw new RhError('RH_USUARIO_CONFLITO', 409, 'Já existe um acesso ao ERP com este e-mail e outro perfil (ou de outra pessoa). Ajuste em Usuários ou use outro e-mail.');
+            }
+            usuarioId = existente.id;
+            // a ficha antiga (desligada) fica no histórico, sem o vínculo de acesso
+            if (recontratacao) await db.dbRun(`UPDATE rh_colaboradores SET usuario_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [outro.id]);
+            // recontratação: o acesso antigo volta a valer (a revogação só derruba tokens antigos)
+            if (Number(existente.ativo) === 0) await db.dbRun(`UPDATE usuarios SET ativo = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [existente.id]);
+        } else {
+            const r = await UsuarioService.criarComConvite({ name: c.nome, email: c.email, role, tenantId, criadoPor: autorId });
+            usuarioId = r.usuario.id;
+            conviteEmail = r.conviteEmail;
+        }
+    }
+    const u = await db.dbRun(`UPDATE rh_colaboradores SET situacao = 'ativo', usuario_id = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND situacao = 'em_admissao'`, [usuarioId, c.id]);
+    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O colaborador mudou enquanto você agia. Recarregue a página.');
+    return { usuarioId, conviteEmail };
+}
+
 module.exports = {
-    COLUNAS, ETAPAS_CONTRATAVEIS, cpfEmUso, contratar,
+    COLUNAS, ETAPAS_CONTRATAVEIS, cpfEmUso, contratar, ativarColaborador,
     SITUACOES_COLAB, PERFIS_ERP, CATEGORIAS_DOC,
     validarCpf, validarDadosColaborador, colaboradorPublico, colaboradorLista, fichaPara, podeVerSensivel, podeVerColaborador,
 };

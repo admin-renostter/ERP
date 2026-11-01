@@ -2,7 +2,7 @@
 // Chamar SÓ depois de prepararBanco() (database.js lê DB_DRIVER/DATABASE_URL ao carregar).
 const { load } = require('./_stubs');
 
-async function startRhApp({ integracao = false, revogacao = false } = {}) {
+async function startRhApp({ integracao = false, revogacao = false, webhook = false } = {}) {
     const express = require('express');
     process.env.AUTH_MODE = 'jwt';
     const app = express();
@@ -12,12 +12,16 @@ async function startRhApp({ integracao = false, revogacao = false } = {}) {
     app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
     if (integracao) app.use('/api/rh/integracao', load('routes/rh-integracao'));
     app.use('/api/rh', load('routes/rh'));
+    if (webhook) {
+        app.use('/api/webhooks/autentique', load('routes/rh-autentique-webhook'));
+        app.post('/api/webhooks/autentique', (req, res) => res.json({ legado: true })); // fluxo antigo simulado
+    }
     const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
     const base = 'http://127.0.0.1:' + srv.address().port;
     const { signAccessToken } = load('middleware/authJWT');
     const token = (userId, role) => signAccessToken({ userId, role, name: 'Teste ' + role, tenantId: 'tnt_default' });
-    const call = async (method, url, { tk, body, form } = {}) => {
-        const headers = tk ? { Authorization: 'Bearer ' + tk } : {};
+    const call = async (method, url, { tk, body, form, headers: extra } = {}) => {
+        const headers = { ...(tk ? { Authorization: 'Bearer ' + tk } : {}), ...(extra || {}) };
         let payload;
         if (form) payload = form;
         else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }

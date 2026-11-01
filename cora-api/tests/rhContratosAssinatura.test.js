@@ -1,0 +1,179 @@
+// RH Fase 3b — envio para a Autentique, webhook e contratação desfeita (Autentique simulada, PG real).
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { load } = require('./_stubs');
+const { disponivel, prepararBanco } = require('./_pg');
+
+process.env.RH_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rhass-'));
+process.env.AUTENTIQUE_WEBHOOK_SECRET = 'segredo-webhook-teste';
+process.env.RH_REPRESENTANTE_NOME = 'Diretor Renostter';
+process.env.RH_REPRESENTANTE_EMAIL = 'diretor@renostter.com';
+
+const T = disponivel ? test : test.skip;
+let banco, app, db, tk, Contratos;
+const PDF_ASSINADO = Buffer.from('%PDF-1.4\n% assinado\n%%EOF');
+const fake = { isMock: false, enviados: [], falhar: false, n: 0,
+    async createDocumentFromPdf(a) {
+        if (this.falhar) throw new Error('HTTP 503 fora do ar');
+        this.enviados.push(a); this.n++;
+        return { id: 'doc-' + this.n, signatures: a.signers.map((s, i) => ({ email: s.email, link: `https://assina.test/${this.n}/${i}` })) };
+    },
+    async getDocumentFiles() { return { signed: 'https://arquivos.test/assinado.pdf', signatures: [{ email: 'a', assinou: true, acao: 'SIGN' }] }; },
+    async baixarArquivo() { return PDF_ASSINADO; },
+};
+const CONTRATO = { cargo: 'Técnico', area: 'Operação', tipo_contrato: 'CLT', admissao: '2026-11-20', cpf: '', perfil_erp: 'tecnico' };
+const assinar = (raw) => crypto.createHmac('sha256', 'segredo-webhook-teste').update(raw).digest('hex');
+async function webhook(corpo, { assinatura } = {}) {
+    const raw = JSON.stringify(corpo);
+    const r = await fetch(app.base + '/api/webhooks/autentique', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-autentique-signature': assinatura || assinar(raw) }, body: raw });
+    return { status: r.status, body: await r.json() };
+}
+
+let seq = 0;
+async function novaContratacao({ email = 'pessoa@x.com', perfil = 'tecnico' } = {}) {
+    seq++;
+    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email) VALUES (?, ?, ?)`, [`c_${seq}`, `Pessoa ${seq}`, email || `p${seq}@x.com`]);
+    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa) VALUES (?, 'vag_a', ?, 'proposta')`, [`d_${seq}`, `c_${seq}`]);
+    const r = await app.call('POST', `/api/rh/candidaturas/d_${seq}/contratar`, { tk: tk.rh, body: { ...CONTRATO, email: email || '', perfil_erp: perfil } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const ctr = r.body.data.contrato_id;
+    const g = await app.call('POST', `/api/rh/contratos/${ctr}/gerar`, { tk: tk.rh });
+    assert.equal(g.status, 200, JSON.stringify(g.body));
+    return { ctr, col: r.body.data.colaborador.id, cand: `d_${seq}` };
+}
+
+before(async () => {
+    if (!disponivel) return;
+    banco = await prepararBanco();
+    db = require('../db/postgres');
+    await require('../db/ensureSchema').ensureSchema(db.dbRun);
+    const { startRhApp, criarUsuarios } = require('./_rhApp');
+    await criarUsuarios(db.dbRun, [['y_rh', 'rh'], ['y_adm', 'admin']]);
+    await db.dbRun(`INSERT INTO rh_vagas (id, titulo, descricao, tipo_contrato, situacao, quantidade) VALUES ('vag_a', 'Técnico', 'd', 'CLT', 'aberta', 50)`);
+    Contratos = load('services/rh/contratos');
+    Contratos._usarAutentique(fake);
+    app = await startRhApp({ webhook: true });
+    tk = { rh: app.token('y_rh', 'rh'), adm: app.token('y_adm', 'admin') };
+});
+after(async () => { if (Contratos) Contratos._usarAutentique(null); if (app) await app.close(); if (banco) await banco.descartar(); });
+
+T('enviar: sem e-mail 400; Autentique fora do ar mantém aguardando com erro; envio com colaborador + representante', async () => {
+    const semEmail = await novaContratacao({ email: null, perfil: 'nenhum' });
+    await db.dbRun(`UPDATE rh_colaboradores SET email = NULL WHERE id = ?`, [semEmail.col]);
+    let r = await app.call('POST', `/api/rh/contratos/${semEmail.ctr}/enviar`, { tk: tk.rh });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error.message || r.body.error, /e-mail/i);
+
+    const k = await novaContratacao({ email: 'ana@x.com' });
+    fake.falhar = true;
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    assert.equal(r.status, 502);
+    let row = await db.dbGet(`SELECT situacao, erro FROM rh_contratos WHERE id = ?`, [k.ctr]);
+    assert.equal(row.situacao, 'aguardando_aprovacao');
+    assert.match(row.erro, /503/);
+    fake.falhar = false;
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.situacao, 'enviado');
+    assert.equal(r.body.data.erro, null);
+    assert.match(r.body.data.autentique_link, /^https:\/\/assina\.test\//);
+    assert.deepEqual(fake.enviados.at(-1).signers.map((s) => s.email), ['ana@x.com', 'diretor@renostter.com']);
+    assert.equal(fake.enviados.at(-1).pdf.subarray(0, 4).toString(), '%PDF');
+    assert.ok(await db.dbGet(`SELECT id FROM rh_eventos_saida WHERE tipo = 'rh.contrato.enviado' AND payload_json LIKE ?`, [`%${k.ctr}%`]));
+});
+
+T('acesso RH/Admin: RH não aprova o envio, Admin sim', async () => {
+    const k = await novaContratacao({ email: 'gerente@x.com', perfil: 'rh' });
+    let r = await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    assert.equal(r.status, 403);
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.adm });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+});
+
+T('webhook: assinatura errada 401; finished salva PDF, ativa e cria usuário; repetido não duplica', async () => {
+    const k = await novaContratacao({ email: 'bia@x.com' });
+    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    const docId = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k.ctr])).autentique_id;
+    const corpo = { event: { type: 'document.finished', data: { object: { id: docId, files: { signed: 'https://arquivos.test/x.pdf' } } } } };
+    let r = await webhook(corpo, { assinatura: 'ab'.repeat(32) });
+    assert.equal(r.status, 401);
+    r = await webhook(corpo);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.resultado, 'assinado');
+    const ctr = await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [k.ctr]);
+    assert.equal(ctr.situacao, 'assinado');
+    assert.equal(ctr.erro, null);
+    const arq = await db.dbGet(`SELECT categoria, caminho FROM rh_arquivos WHERE id = ?`, [ctr.assinado_arquivo_id]);
+    assert.equal(arq.categoria, 'contrato_assinado');
+    assert.equal(fs.readFileSync(arq.caminho).toString(), PDF_ASSINADO.toString());
+    const col = await db.dbGet(`SELECT situacao, usuario_id FROM rh_colaboradores WHERE id = ?`, [k.col]);
+    assert.equal(col.situacao, 'ativo');
+    const u = await db.dbGet(`SELECT email, role FROM usuarios WHERE id = ?`, [col.usuario_id]);
+    assert.deepEqual([u.email, u.role], ['bia@x.com', 'tech']);
+    r = await webhook(corpo);
+    assert.equal(r.body.resultado, 'duplicado');
+    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_arquivos WHERE dono_id = ? AND categoria = 'contrato_assinado'`, [k.col])).n), 1);
+    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos_saida WHERE tipo = 'rh.contrato.assinado' AND payload_json LIKE ?`, [`%${k.ctr}%`])).n), 1);
+});
+
+T('webhook formato antigo (signed) e signature.accepted também concluem', async () => {
+    const k = await novaContratacao({ email: 'caio@x.com', perfil: 'nenhum' });
+    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    const docId = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k.ctr])).autentique_id;
+    const r = await webhook({ event: { type: 'signature.accepted', data: { object: { id: 'sig-1', document: { id: docId } } } } });
+    assert.equal(r.body.resultado, 'assinado', JSON.stringify(r.body));
+    const k2 = await novaContratacao({ email: 'davi@x.com', perfil: 'nenhum' });
+    await app.call('POST', `/api/rh/contratos/${k2.ctr}/enviar`, { tk: tk.rh });
+    const doc2 = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k2.ctr])).autentique_id;
+    const r2 = await webhook({ event: 'signed', document: { id: doc2 } });
+    assert.equal(r2.body.resultado, 'assinado');
+});
+
+T('recusado: candidatura volta para proposta; sem documentos o colaborador some, com documentos fica desligado', async () => {
+    const k = await novaContratacao({ email: 'eva@x.com' });
+    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    let doc = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k.ctr])).autentique_id;
+    let r = await webhook({ event: { type: 'signature.rejected', data: { object: { id: 'sig-x', document: doc } } } });
+    assert.equal(r.body.resultado, 'recusado', JSON.stringify(r.body));
+    assert.equal(r.body.colaborador, 'apagado');
+    assert.equal(await db.dbGet(`SELECT id FROM rh_colaboradores WHERE id = ?`, [k.col]), undefined);
+    assert.equal((await db.dbGet(`SELECT etapa FROM rh_candidaturas WHERE id = ?`, [k.cand])).etapa, 'proposta');
+    assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [k.ctr])).situacao, 'recusado');
+    assert.ok(await db.dbGet(`SELECT id FROM rh_eventos_saida WHERE tipo = 'rh.contrato.recusado' AND payload_json LIKE ?`, [`%${k.ctr}%`]));
+
+    const k2 = await novaContratacao({ email: 'fabi@x.com' });
+    await db.dbRun(`INSERT INTO rh_arquivos (id, tenant_id, dono_tipo, dono_id, categoria, nome_original, mime, tamanho, sha256, caminho)
+        VALUES ('arq_aso', 'tnt_default', 'colaborador', ?, 'aso', 'aso.pdf', 'application/pdf', 10, 'x', '/nao/existe')`, [k2.col]);
+    await app.call('POST', `/api/rh/contratos/${k2.ctr}/enviar`, { tk: tk.rh });
+    doc = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k2.ctr])).autentique_id;
+    r = await webhook({ event: { type: 'signature.rejected', data: { object: { document: { id: doc } } } } });
+    assert.equal(r.body.colaborador, 'desligado');
+    const col = await db.dbGet(`SELECT situacao, candidatura_id FROM rh_colaboradores WHERE id = ?`, [k2.col]);
+    assert.deepEqual([col.situacao, col.candidatura_id], ['desligado', null]);
+    // pode contratar de novo a mesma candidatura
+    r = await app.call('POST', `/api/rh/candidaturas/${k2.cand}/contratar`, { tk: tk.rh, body: { ...CONTRATO, email: 'fabi@x.com' } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+});
+
+T('expiração: enviado há 11 dias → expirado; há 9 dias continua', async () => {
+    const a = await novaContratacao({ email: 'gil@x.com' });
+    const b = await novaContratacao({ email: 'hel@x.com' });
+    for (const k of [a, b]) await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    await db.dbRun(`UPDATE rh_contratos SET enviado_em = CURRENT_TIMESTAMP - INTERVAL '11 days' WHERE id = ?`, [a.ctr]);
+    await db.dbRun(`UPDATE rh_contratos SET enviado_em = CURRENT_TIMESTAMP - INTERVAL '9 days' WHERE id = ?`, [b.ctr]);
+    const r = await Contratos.expirarVencidos(db);
+    assert.equal(r.expirados, 1);
+    assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [a.ctr])).situacao, 'expirado');
+    assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [b.ctr])).situacao, 'enviado');
+    assert.equal((await Contratos.expirarVencidos(db)).expirados, 0);
+});
+
+T('webhook de documento que não é do RH segue para o fluxo antigo', async () => {
+    const r = await webhook({ event: 'document.signed', document: { id: 'doc-de-cliente' } });
+    assert.deepEqual(r.body, { legado: true });
+});

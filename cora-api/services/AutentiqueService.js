@@ -183,6 +183,65 @@ class AutentiqueService {
         return data.document;
     }
 
+
+    /**
+     * RH Fase 3b — envia um PDF pronto (upload multipart do GraphQL, campo "file").
+     * signers: [{ name, email }] → todos com ação SIGN. Devolve { id, signatures: [{ email, link }] }.
+     */
+    async createDocumentFromPdf({ name, pdf, signers, message = null, refusable = true }) {
+        const query = `mutation CreateDocument($document: DocumentInput!, $signers: [SignerInput!]!, $file: Upload!) {
+            createDocument(document: $document, signers: $signers, file: $file) {
+                id name
+                signatures { public_id name email link { short_link } }
+            }
+        }`;
+        const variables = {
+            document: { name, refusable, ...(message ? { message } : {}) },
+            signers: signers.map((s) => ({ name: s.name, email: s.email, action: 'SIGN' })),
+            file: null,
+        };
+        if (this.mock) {
+            const m = this._mockResponse('createDocumentFromPdf', { signers });
+            return { id: m.id, signatures: m.signers.map((x) => ({ email: x.email, link: x.link })) };
+        }
+        const form = new FormData();
+        form.append('operations', JSON.stringify({ query, variables }));
+        form.append('map', JSON.stringify({ file: ['variables.file'] }));
+        form.append('file', new Blob([pdf], { type: 'application/pdf' }), `${String(name).replace(/[^\w.-]+/g, '_').slice(0, 80)}.pdf`);
+        const response = await fetch(this.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${this.token}` }, body: form });
+        if (!response.ok) throw new Error(`Autentique HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+        const json = await response.json();
+        if (json.errors) throw new Error(`Autentique GraphQL: ${json.errors[0]?.message || 'erro desconhecido'}`);
+        const d = json.data.createDocument;
+        return { id: d.id, signatures: (d.signatures || []).map((x) => ({ email: x.email, link: x.link && x.link.short_link })) };
+    }
+
+    /** RH Fase 3b — arquivos e situação das assinaturas de um documento. */
+    async getDocumentFiles(documentId) {
+        if (this.mock) return { original: null, signed: null, signatures: [] };
+        const query = `query Doc($id: UUID!) {
+            document(id: $id) {
+                id files { original signed }
+                signatures { email action { name } signed { created_at } rejected { created_at } }
+            }
+        }`;
+        const data = await this._graphql(query, { id: documentId });
+        const d = data.document || {};
+        return {
+            original: d.files && d.files.original, signed: d.files && d.files.signed,
+            signatures: (d.signatures || []).filter((x) => !x.action || x.action.name !== 'CREATOR' || x.email)
+                .map((x) => ({ email: x.email, assinou: !!x.signed, recusou: !!x.rejected, acao: x.action && x.action.name })),
+        };
+    }
+
+    /** RH Fase 3b — baixa um arquivo da Autentique (PDF assinado). */
+    async baixarArquivo(url) {
+        if (!/^https:\/\//.test(String(url || ''))) throw new Error('URL de arquivo inválida');
+        const response = await fetch(url, { headers: this.token ? { Authorization: `Bearer ${this.token}` } : {} });
+        if (!response.ok) throw new Error(`Download HTTP ${response.status}`);
+        return Buffer.from(await response.arrayBuffer());
+    }
+
     /**
      * Verifica credenciais / conexão com Autentique
      */
@@ -201,3 +260,4 @@ class AutentiqueService {
 }
 
 module.exports = new AutentiqueService();
+module.exports.AutentiqueService = AutentiqueService;

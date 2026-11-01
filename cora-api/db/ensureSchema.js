@@ -218,7 +218,7 @@ const STATEMENTS = [
     `CREATE TABLE IF NOT EXISTS rh_contratos (
         id TEXT PRIMARY KEY,
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
-        colaborador_id TEXT NOT NULL REFERENCES rh_colaboradores(id) ON DELETE CASCADE,
+        colaborador_id TEXT NOT NULL,
         candidatura_id TEXT,
         template_slug TEXT NOT NULL,
         tipo TEXT NOT NULL,

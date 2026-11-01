@@ -276,41 +276,7 @@ router.post('/colaboradores/:id/cpf', soStaff, h(async (req, res) => {
 // Conclui a admissão (nesta fase, manual; na 3b vem do contrato assinado): ativa e cria/vincula o usuário do ERP.
 router.post('/colaboradores/:id/ativar', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
-    if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador já está "${c.situacao}".`);
-    let usuarioId = c.usuario_id || null;
-    let conviteEmail = null;
-    if (['admin', 'rh'].includes(c.perfil_erp) && !ehAdmin(req)) {
-        throw new RhError('RH_SEM_PERMISSAO', 403, 'Acesso Admin ou RH só pode ser liberado por Admin ou Super Admin.');
-    }
-    if (!usuarioId && c.perfil_erp && c.perfil_erp !== 'nenhum') {
-        if (!c.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador para criar o acesso ao ERP.');
-        const UsuarioService = require('../services/UsuarioService');
-        const role = c.perfil_erp === 'tecnico' ? 'tech' : c.perfil_erp;
-        const existente = await UsuarioService.buscarPorEmail(c.email);
-        if (existente && existente.excluido_em) {
-            throw new RhError('RH_USUARIO_EXCLUIDO', 409, 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".');
-        }
-        if (existente) {
-            // só vincula um acesso do mesmo perfil, nunca Admin/Super Admin, e que não seja de outro colaborador
-            const outro = await dbGet(`SELECT id, situacao FROM rh_colaboradores WHERE usuario_id = ? AND id <> ?`, [existente.id, c.id]);
-            const recontratacao = outro && outro.situacao === 'desligado';
-            if (existente.role !== role || ['admin', 'superadmin'].includes(existente.role) || (outro && !recontratacao)) {
-                throw new RhError('RH_USUARIO_CONFLITO', 409, 'Já existe um acesso ao ERP com este e-mail e outro perfil (ou de outra pessoa). Ajuste em Usuários ou use outro e-mail.');
-            }
-            usuarioId = existente.id;
-            // a ficha antiga (desligada) fica no histórico, sem o vínculo de acesso
-            if (recontratacao) await dbRun(`UPDATE rh_colaboradores SET usuario_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [outro.id]);
-            // recontratação: o acesso antigo volta a valer (a revogação só derruba tokens antigos)
-            if (Number(existente.ativo) === 0) await dbRun(`UPDATE usuarios SET ativo = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [existente.id]);
-        } else {
-            const r = await UsuarioService.criarComConvite({ name: c.nome, email: c.email, role, tenantId: tenantOf(req), criadoPor: req.auditInfo.userId });
-            usuarioId = r.usuario.id;
-            conviteEmail = r.conviteEmail;
-        }
-    }
-    const u = await dbRun(`UPDATE rh_colaboradores SET situacao = 'ativo', usuario_id = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND situacao = 'em_admissao'`, [usuarioId, c.id]);
-    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O colaborador mudou enquanto você agia. Recarregue a página.');
+    const { usuarioId, conviteEmail } = await Colab.ativarColaborador(db, { colaborador: c, autorId: req.auditInfo.userId, tenantId: tenantOf(req), permitirPrivilegiado: ehAdmin(req) });
     await auditar(req, 'RH_COLABORADOR_ATIVADO', 'rh_colaboradores', c.id, { usuario: usuarioId, conviteEmail });
     res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)), conviteEmail });
 }));
@@ -646,6 +612,22 @@ router.post('/contratos/:id/gerar', soStaff, h(async (req, res) => {
     const ctr = await Contratos.gerarPdf(db, { contrato: await carregarContrato(req, req.params.id), autorId: req.auditInfo.userId });
     await auditar(req, 'RH_CONTRATO_GERADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, modelo: ctr.template_slug });
     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+}));
+
+router.post('/contratos/:id/enviar', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    const eu = await dbGet(`SELECT id, COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [req.auditInfo.userId]);
+    const r = await Contratos.enviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName }, aprovadorEhAdmin: ehAdmin(req) });
+    await auditar(req, 'RH_CONTRATO_ENVIADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, signatarios: r.signatarios.length });
+    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+}));
+
+// Cancelar (antes de assinar): desfaz a contratação como na recusa, sem evento para o n8n
+router.post('/contratos/:id/cancelar', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    const r = await Contratos.desfazer(db, { contrato: ctr, situacao: 'cancelado', autorId: req.auditInfo.userId });
+    if (r.resultado !== 'cancelado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Contrato "${ctr.situacao}" não pode ser cancelado.`);
+    res.json({ success: true, data: r });
 }));
 
 // O técnico vê as próprias certificações (somente leitura).
