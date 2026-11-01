@@ -214,6 +214,40 @@ const STATEMENTS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_cert_colab ON rh_certificacoes(colaborador_id)`,
     `CREATE INDEX IF NOT EXISTS idx_rh_cert_validade ON rh_certificacoes(tenant_id, valida_ate)`,
+    // RH Fase 3b — contratos (Autentique) e fila de eventos para o n8n
+    `CREATE TABLE IF NOT EXISTS rh_contratos (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        colaborador_id TEXT NOT NULL REFERENCES rh_colaboradores(id) ON DELETE CASCADE,
+        candidatura_id TEXT,
+        template_slug TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        situacao TEXT NOT NULL DEFAULT 'rascunho',
+        pdf_arquivo_id TEXT,
+        assinado_arquivo_id TEXT,
+        autentique_id TEXT UNIQUE,
+        autentique_link TEXT,
+        enviado_em TIMESTAMP,
+        assinado_em TIMESTAMP,
+        aprovado_por TEXT,
+        ultimo_lembrete_em TIMESTAMP,
+        erro TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_rh_contratos_colab ON rh_contratos(colaborador_id)`,
+    `CREATE TABLE IF NOT EXISTS rh_eventos_saida (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        tipo TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        tentativas INTEGER DEFAULT 0,
+        proxima_tentativa_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        entregue_em TIMESTAMP,
+        erro TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_rh_eventos_saida_pendentes ON rh_eventos_saida(entregue_em, proxima_tentativa_em)`,
     // Multiempresa (item 10): tabela de vínculo usuário ↔ empresa. Sem ela o login
     // avisa "relation tenant_users does not exist" e o vínculo abaixo falha.
     `CREATE TABLE IF NOT EXISTS tenant_users (

@@ -16,6 +16,7 @@ const Colab = require('../services/rh/colaboradores');
 const Cert = require('../services/rh/certificacoes');
 const Desempenho = require('../services/rh/desempenho');
 const Retencao = require('../services/rh/retencao');
+const Contratos = require('../services/rh/contratos');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
@@ -613,6 +614,40 @@ router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res)
     res.status(201).json({ success: true, data: { id: cdt.id } });
 }));
 
+// ─────────────────────────── contratos (Fase 3b) ───────────────────────────
+const COLS_CONTRATO = `id, colaborador_id, template_slug, tipo, situacao, pdf_arquivo_id, assinado_arquivo_id, autentique_link,
+    enviado_em, assinado_em, aprovado_por, ultimo_lembrete_em, erro, created_at, updated_at`;
+
+async function carregarContrato(req, id) {
+    const c = await dbGet(`SELECT * FROM rh_contratos WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
+    if (!c) throw new RhError('RH_CONTRATO_NAO_ENCONTRADO', 404, 'Contrato não encontrado.');
+    await carregarColaborador(req, c.colaborador_id);
+    return c;
+}
+
+router.get('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const ctr = await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE colaborador_id = ? ORDER BY created_at DESC LIMIT 1`, [c.id]);
+    res.json({ success: true, data: ctr || null });
+}));
+
+// Contrato manual (ex.: colaborador contratado antes da Fase 3b, ou depois de um recusado)
+router.post('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contrato automático só para colaborador em admissão.');
+    const aberto = await dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviado')`, [c.id]);
+    if (aberto) throw new RhError('RH_CONTRATO_EXISTENTE', 409, 'Já existe um contrato em andamento para este colaborador.');
+    const ctr = await Contratos.criarRascunho(db, { colaborador: c, candidaturaId: c.candidatura_id, tenantId: tenantOf(req) });
+    if (!ctr) throw new RhError('RH_CONTRATO_SEM_MODELO', 400, 'Não há modelo automático para este tipo de contrato (Estágio).');
+    res.status(201).json({ success: true, data: ctr });
+}));
+
+router.post('/contratos/:id/gerar', soStaff, h(async (req, res) => {
+    const ctr = await Contratos.gerarPdf(db, { contrato: await carregarContrato(req, req.params.id), autorId: req.auditInfo.userId });
+    await auditar(req, 'RH_CONTRATO_GERADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, modelo: ctr.template_slug });
+    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+}));
+
 // O técnico vê as próprias certificações (somente leitura).
 router.get('/minhas-certificacoes', h(async (req, res) => {
     const rows = await dbAll(`SELECT ce.id, ce.colaborador_id, ce.tipo, ce.nome_outro, ce.numero, ce.emitida_em, ce.valida_ate, ce.created_at, ce.updated_at
@@ -719,10 +754,11 @@ router.post('/candidaturas/:id/contratar', soStaff, h(async (req, res) => {
     const { colaborador, vagaPreenchida } = await Colab.contratar(db, {
         candidatura: c, vaga, candidato, dados: req.body || {}, autorId: req.auditInfo.userId, tenantId: tenantOf(req),
     });
+    const contrato = await Contratos.criarRascunho(db, { colaborador, candidaturaId: c.id, tenantId: tenantOf(req) });
     await auditar(req, 'RH_CONTRATADO', 'rh_colaboradores', colaborador.id,
         { candidatura: c.id, vaga: vaga.id, cargo: colaborador.cargo, perfil_erp: colaborador.perfil_erp, vagaPreenchida });
     if (vagaPreenchida) avisarVagasMudaram();
-    res.status(201).json({ success: true, data: { colaborador: Colab.colaboradorPublico(colaborador, { verSensivel: false }), vagaPreenchida } });
+    res.status(201).json({ success: true, data: { colaborador: Colab.colaboradorPublico(colaborador, { verSensivel: false }), vagaPreenchida, contrato_id: contrato ? contrato.id : null } });
 }));
 
 router.post('/candidaturas/:id/eventos', h(async (req, res) => {
