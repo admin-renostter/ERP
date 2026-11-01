@@ -9,6 +9,8 @@ const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
 const TELAS = [
     ['admin/rh-vagas.html', 'js/pages/admin__rh-vagas.js'],
     ['admin/rh-vaga.html', 'js/pages/admin__rh-vaga.js'],
+    ['admin/rh-colaboradores.html', 'js/pages/admin__rh-colaboradores.js'],
+    ['admin/rh-colaborador.html', 'js/pages/admin__rh-colaborador.js'],
 ];
 
 for (const [html, js] of TELAS) {
@@ -37,4 +39,13 @@ test('menu, redirecionamento e perfil RH ligados', () => {
     const users = ler('admin/users.html');
     assert.equal((users.match(/<option value="rh">RH<\/option>/g) || []).length, 3, 'opção RH em cadastro, edição e filtro');
     assert.match(ler('js/pages/admin__users.js'), /rh:\s*'<span class="badge/, 'etiqueta do perfil RH');
+});
+
+test('Fase 3: menu Colaboradores e contratação pelo quadro', () => {
+    assert.match(ler('js/utils.js'), /navRhColab/, 'link Colaboradores no menu');
+    const quadro = ler('js/pages/admin__rh-vaga.js');
+    assert.match(quadro, /\/contratar/, 'quadro chama a rota de contratação');
+    assert.match(ler('admin/rh-vaga.html'), /id="modalContratar"/);
+    const ficha = ler('js/pages/admin__rh-colaborador.js');
+    for (const rota of ['/ativar', '/desligar', '/situacao', '/cpf', '/arquivos']) assert.ok(ficha.includes(rota), rota);
 });

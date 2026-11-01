@@ -12,6 +12,7 @@ const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
 const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
 const Cand = require('../services/rh/candidaturas');
+const Colab = require('../services/rh/colaboradores');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
@@ -183,6 +184,188 @@ router.delete('/vagas/:id', h(async (req, res) => {
     res.json({ success: true, data: { id: v.id, candidaturas: ids.length } });
 }));
 
+// ─────────────────────────── colaboradores (Fase 3) ───────────────────────────
+const SQL_COLAB = `SELECT c.*, COALESCE(g.name, g.nome) AS gestor_nome, COALESCE(u.ativo, 1) AS usuario_ativo
+                   FROM rh_colaboradores c LEFT JOIN usuarios g ON g.id = c.gestor_id LEFT JOIN usuarios u ON u.id = c.usuario_id`;
+
+/** Colaborador do tenant que o usuário pode ver; senão 404 (não revela que existe). */
+async function carregarColaborador(req, id) {
+    const c = await dbGet(`${SQL_COLAB} WHERE c.id = ? AND c.tenant_id = ?`, [id, tenantOf(req)]);
+    if (!c || !Colab.podeVerColaborador(req.auditInfo, c)) throw new RhError('RH_COLABORADOR_NAO_ENCONTRADO', 404, 'Colaborador não encontrado.');
+    return c;
+}
+const fichaPublica = (req, c) => Colab.fichaPara(req.auditInfo, c);
+const ehAdmin = (req) => ['admin', 'superadmin'].includes(req.auditInfo && req.auditInfo.role);
+
+router.get('/colaboradores', h(async (req, res) => {
+    const where = ['c.tenant_id = ?'];
+    const params = [tenantOf(req)];
+    if (!isRhStaff(req.auditInfo)) { where.push('c.gestor_id = ?'); params.push(req.auditInfo.userId); }
+    if (req.query.situacao && Colab.SITUACOES_COLAB.includes(req.query.situacao)) { where.push('c.situacao = ?'); params.push(req.query.situacao); }
+    const busca = String(req.query.busca || '').trim().toLowerCase();
+    if (busca) { where.push(`LOWER(c.nome || ' ' || COALESCE(c.cargo, '') || ' ' || COALESCE(c.area, '')) LIKE ?`); params.push('%' + busca + '%'); }
+    const rows = await dbAll(`${SQL_COLAB} WHERE ${where.join(' AND ')} ORDER BY c.nome LIMIT 1000`, params);
+    res.json({ success: true, data: rows.map(Colab.colaboradorLista) });
+}));
+
+router.get('/colaboradores/:id', h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const ficha = fichaPublica(req, c);
+    if (Colab.podeVerSensivel(req.auditInfo)) {
+        ficha.arquivos = await dbAll(`SELECT id, categoria, nome_original, mime, tamanho, enviado_por, created_at FROM rh_arquivos
+            WHERE dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL ORDER BY created_at DESC`, [c.id]);
+        const ids = ficha.arquivos.map((a) => a.id);
+        ficha.ultimosAcessos = ids.length ? await dbAll(
+            `SELECT l.user_name, l.created_at, l.ip_address, a.nome_original FROM logs_auditoria l JOIN rh_arquivos a ON a.id = l.entidade_id
+             WHERE l.acao = 'RH_ARQUIVO_ABERTO' AND l.entidade_id IN (${ids.map(() => '?').join(',')}) ORDER BY l.created_at DESC LIMIT 20`, ids) : [];
+    }
+    res.json({ success: true, data: ficha });
+}));
+
+router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    if (c.situacao === 'desligado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Colaborador desligado não pode ser editado.');
+    const { campos } = Colab.validarDadosColaborador(req.body, { parcial: true });
+    if (c.usuario_id) {
+        // o acesso já existe: e-mail e perfil mudam na tela de Usuários
+        if (campos.perfil_erp !== undefined && campos.perfil_erp !== c.perfil_erp) throw new RhError('RH_COLABORADOR_INVALIDO', 409, 'O acesso ao ERP já foi criado: mude o perfil em Usuários.');
+        if (campos.email !== undefined && (campos.email || '') !== (c.email || '')) throw new RhError('RH_COLABORADOR_INVALIDO', 409, 'O acesso ao ERP já foi criado: mude o e-mail em Usuários.');
+        delete campos.perfil_erp; delete campos.email;
+    }
+    if (campos.perfil_erp && ['admin', 'rh'].includes(campos.perfil_erp) && !ehAdmin(req)) {
+        throw new RhError('RH_SEM_PERMISSAO', 403, 'Só Admin ou Super Admin definem acesso Admin ou RH.');
+    }
+    if (campos.gestor_id && !(await dbGet(`SELECT id FROM usuarios WHERE id = ?`, [campos.gestor_id]))) {
+        throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Gestor não encontrado.');
+    }
+    if (campos.cpf_cifrado && await Colab.cpfEmUso(db, { tenantId: tenantOf(req), cpfCifrado: campos.cpf_cifrado, cpfFinal: campos.cpf_final, excetoId: c.id })) {
+        throw new RhError('RH_CPF_DUPLICADO', 409, 'Este CPF já pertence a outro colaborador.');
+    }
+    const cols = Object.keys(campos);
+    if (cols.length) {
+        await dbRun(`UPDATE rh_colaboradores SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [...cols.map((k) => campos[k]), c.id]);
+        await auditar(req, 'RH_COLABORADOR_EDITADO', 'rh_colaboradores', c.id, { campos: cols.map((k) => k.replace('_cifrado', '')) });
+    }
+    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
+}));
+
+router.post('/colaboradores/:id/cpf', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    if (!c.cpf_cifrado) throw new RhError('RH_CPF_AUSENTE', 404, 'CPF não informado.');
+    await auditar(req, 'RH_CPF_VISUALIZADO', 'rh_colaboradores', c.id, {});
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: { cpf: require('../crypto').decrypt(c.cpf_cifrado) } });
+}));
+
+// Conclui a admissão (nesta fase, manual; na 3b vem do contrato assinado): ativa e cria/vincula o usuário do ERP.
+router.post('/colaboradores/:id/ativar', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador já está "${c.situacao}".`);
+    let usuarioId = c.usuario_id || null;
+    let conviteEmail = null;
+    if (['admin', 'rh'].includes(c.perfil_erp) && !ehAdmin(req)) {
+        throw new RhError('RH_SEM_PERMISSAO', 403, 'Acesso Admin ou RH só pode ser liberado por Admin ou Super Admin.');
+    }
+    if (!usuarioId && c.perfil_erp && c.perfil_erp !== 'nenhum') {
+        if (!c.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador para criar o acesso ao ERP.');
+        const UsuarioService = require('../services/UsuarioService');
+        const role = c.perfil_erp === 'tecnico' ? 'tech' : c.perfil_erp;
+        const existente = await UsuarioService.buscarPorEmail(c.email);
+        if (existente && existente.excluido_em) {
+            throw new RhError('RH_USUARIO_EXCLUIDO', 409, 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".');
+        }
+        if (existente) {
+            // só vincula um acesso do mesmo perfil, nunca Admin/Super Admin, e que não seja de outro colaborador
+            const outro = await dbGet(`SELECT id, situacao FROM rh_colaboradores WHERE usuario_id = ? AND id <> ?`, [existente.id, c.id]);
+            const recontratacao = outro && outro.situacao === 'desligado';
+            if (existente.role !== role || ['admin', 'superadmin'].includes(existente.role) || (outro && !recontratacao)) {
+                throw new RhError('RH_USUARIO_CONFLITO', 409, 'Já existe um acesso ao ERP com este e-mail e outro perfil (ou de outra pessoa). Ajuste em Usuários ou use outro e-mail.');
+            }
+            usuarioId = existente.id;
+            // a ficha antiga (desligada) fica no histórico, sem o vínculo de acesso
+            if (recontratacao) await dbRun(`UPDATE rh_colaboradores SET usuario_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [outro.id]);
+            // recontratação: o acesso antigo volta a valer (a revogação só derruba tokens antigos)
+            if (Number(existente.ativo) === 0) await dbRun(`UPDATE usuarios SET ativo = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [existente.id]);
+        } else {
+            const r = await UsuarioService.criarComConvite({ name: c.nome, email: c.email, role, tenantId: tenantOf(req), criadoPor: req.auditInfo.userId });
+            usuarioId = r.usuario.id;
+            conviteEmail = r.conviteEmail;
+        }
+    }
+    const u = await dbRun(`UPDATE rh_colaboradores SET situacao = 'ativo', usuario_id = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND situacao = 'em_admissao'`, [usuarioId, c.id]);
+    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O colaborador mudou enquanto você agia. Recarregue a página.');
+    await auditar(req, 'RH_COLABORADOR_ATIVADO', 'rh_colaboradores', c.id, { usuario: usuarioId, conviteEmail });
+    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)), conviteEmail });
+}));
+
+router.post('/colaboradores/:id/situacao', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const para = String((req.body && req.body.situacao) || '');
+    if (!['ativo', 'afastado', 'ferias'].includes(para)) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Situação inválida (ativo, afastado ou férias).');
+    if (!['ativo', 'afastado', 'ferias'].includes(c.situacao)) throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador "${c.situacao}" não muda por aqui.`);
+    await dbRun(`UPDATE rh_colaboradores SET situacao = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [para, c.id]);
+    await auditar(req, 'RH_COLABORADOR_SITUACAO', 'rh_colaboradores', c.id, { de: c.situacao, para });
+    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
+}));
+
+// Desligamento (spec 3E): usuário do ERP desativado e sessões revogadas na hora.
+router.post('/colaboradores/:id/desligar', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    if (c.situacao === 'desligado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Colaborador já desligado.');
+    const b = req.body || {};
+    const motivo = String(b.motivo || '').trim().slice(0, 2000);
+    const dataDeslig = String(b.data || '').trim() || new Date().toISOString().slice(0, 10);
+    if (!motivo) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o motivo do desligamento.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dataDeslig) || isNaN(Date.parse(dataDeslig))) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Data de desligamento inválida.');
+    if (c.usuario_id) {
+        const u = await dbGet(`SELECT role FROM usuarios WHERE id = ?`, [c.usuario_id]);
+        if (u && ['admin', 'superadmin'].includes(u.role) && req.auditInfo.role !== 'superadmin') {
+            throw new RhError('RH_SEM_PERMISSAO', 403, 'Só o Super Admin desliga quem tem acesso Admin.');
+        }
+        // primeiro o acesso (se falhar, nada muda e dá para tentar de novo); depois a ficha
+        await dbRun(`UPDATE usuarios SET ativo = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [c.usuario_id]);
+        await require('../services/JWTBlacklistService').revokeAllForUser(c.usuario_id, 'desligamento', req.auditInfo.userId);
+    }
+    await dbRun(`UPDATE rh_colaboradores SET situacao = 'desligado', desligamento = ?, motivo_desligamento = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [dataDeslig, motivo, c.id]);
+    await auditar(req, 'RH_DESLIGADO', 'rh_colaboradores', c.id, { data: dataDeslig, usuario: c.usuario_id || null });
+    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
+}));
+
+// Documentos privados do colaborador (spec 4B): PDF/JPG/PNG até 10 MB; só RH/Admin/Super Admin.
+const COLS_ARQ = 'id, categoria, nome_original, mime, tamanho, enviado_por, created_at';
+router.get('/colaboradores/:id/arquivos', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    res.json({ success: true, data: await dbAll(`SELECT ${COLS_ARQ} FROM rh_arquivos WHERE dono_tipo = 'colaborador' AND dono_id = ?
+        AND removido_em IS NULL ORDER BY created_at DESC`, [c.id]) });
+}));
+
+router.post('/colaboradores/:id/arquivos', soStaff, Storage.uploadDocumento, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const categoria = String((req.body && req.body.categoria) || '');
+    if (!Colab.CATEGORIAS_DOC.includes(categoria)) throw new RhError('RH_ARQUIVO_INVALIDO', 400, 'Categoria de documento inválida.');
+    if (!req.file) throw new RhError('RH_ARQUIVO_INVALIDO', 400, 'Escolha o arquivo.');
+    Storage.validarArquivo(req.file.buffer, categoria, Storage.LIMITE_DOCUMENTO);
+    const arq = await Storage.salvarArquivo(db, {
+        buffer: req.file.buffer, nomeOriginal: req.file.originalname, categoria, donoTipo: 'colaborador', donoId: c.id,
+        tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId, limiteBytes: Storage.LIMITE_DOCUMENTO,
+    });
+    await auditar(req, 'RH_ARQUIVO_ENVIADO', 'rh_arquivos', arq.id, { dono: c.id, categoria });
+    res.status(201).json({ success: true, data: await dbGet(`SELECT ${COLS_ARQ} FROM rh_arquivos WHERE id = ?`, [arq.id]) });
+}));
+
+router.delete('/arquivos/:id', soStaff, h(async (req, res) => {
+    const a = await dbGet(`SELECT id, dono_tipo, dono_id, caminho, categoria FROM rh_arquivos WHERE id = ? AND tenant_id = ? AND removido_em IS NULL`,
+        [req.params.id, tenantOf(req)]);
+    if (!a || a.dono_tipo !== 'colaborador') throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
+    // some da ficha, mas o arquivo fica guardado pelo prazo legal (spec 5); o descarte é da rotina de retenção (Fase 5)
+    await dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [a.id]);
+    await auditar(req, 'RH_ARQUIVO_REMOVIDO', 'rh_arquivos', a.id, { dono: a.dono_id, categoria: a.categoria });
+    res.json({ success: true, data: { id: a.id } });
+}));
+
 // ─────────────────────────── equipe (para escolher gestor/entrevistador) ───────────────────────────
 // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
 router.get('/equipe', soStaff, h(async (req, res) => {
@@ -268,6 +451,20 @@ router.post('/candidaturas/:id/etapa', h(async (req, res) => {
     res.json({ success: true, data: resto });
 }));
 
+// Contratação (Fase 3): candidatura → colaborador em admissão. O usuário do ERP só nasce na ativação.
+router.post('/candidaturas/:id/contratar', soStaff, h(async (req, res) => {
+    const c = await carregarCandidatura(req, req.params.id);
+    const vaga = await dbGet(`SELECT * FROM rh_vagas WHERE id = ?`, [c.vaga_id]);
+    const candidato = await dbGet(`SELECT nome, email, telefone FROM rh_candidatos WHERE id = ?`, [c.candidato_id]);
+    const { colaborador, vagaPreenchida } = await Colab.contratar(db, {
+        candidatura: c, vaga, candidato, dados: req.body || {}, autorId: req.auditInfo.userId, tenantId: tenantOf(req),
+    });
+    await auditar(req, 'RH_CONTRATADO', 'rh_colaboradores', colaborador.id,
+        { candidatura: c.id, vaga: vaga.id, cargo: colaborador.cargo, perfil_erp: colaborador.perfil_erp, vagaPreenchida });
+    if (vagaPreenchida) avisarVagasMudaram();
+    res.status(201).json({ success: true, data: { colaborador: Colab.colaboradorPublico(colaborador, { verSensivel: false }), vagaPreenchida } });
+}));
+
 router.post('/candidaturas/:id/eventos', h(async (req, res) => {
     const c = await carregarCandidatura(req, req.params.id);
     const b = req.body || {};
@@ -281,10 +478,15 @@ router.post('/candidaturas/:id/eventos', h(async (req, res) => {
 // ─────────────────────────── arquivos ───────────────────────────
 router.get('/arquivos/:id', h(async (req, res) => {
     const meta = await dbGet(`SELECT dono_tipo, dono_id FROM rh_arquivos WHERE id = ? AND tenant_id = ? AND removido_em IS NULL`, [req.params.id, tenantOf(req)]);
-    if (!meta || meta.dono_tipo !== 'candidatura') throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
-    try { await carregarCandidatura(req, meta.dono_id); } catch (e) {
-        throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
-    }
+    const naoAchou = () => new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
+    if (!meta) throw naoAchou();
+    if (meta.dono_tipo === 'candidatura') {
+        try { await carregarCandidatura(req, meta.dono_id); } catch (e) { throw naoAchou(); }
+    } else if (meta.dono_tipo === 'colaborador') {
+        // documentos do colaborador: só RH/Admin/Super Admin (gestor de área não vê)
+        if (!Colab.podeVerSensivel(req.auditInfo)) throw naoAchou();
+        try { await carregarColaborador(req, meta.dono_id); } catch (e) { throw naoAchou(); }
+    } else throw naoAchou();
     const { buffer, arquivo } = await Storage.lerArquivo(db, { id: req.params.id, tenantId: tenantOf(req) });
     await auditar(req, 'RH_ARQUIVO_ABERTO', 'rh_arquivos', arquivo.id, { dono: meta.dono_id, categoria: arquivo.categoria });
     const nome = encodeURIComponent(arquivo.nome_original || 'arquivo');

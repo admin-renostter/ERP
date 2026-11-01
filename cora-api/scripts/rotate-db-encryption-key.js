@@ -3,7 +3,8 @@
  * formato do crypto.js: iv:authTag:dados).
  *
  * Dados criptografados hoje: bancos_cadastrados.client_secret_encrypted e
- * bancos_cadastrados.webhook_secret_encrypted (credenciais dos bancos).
+ * bancos_cadastrados.webhook_secret_encrypted (credenciais dos bancos) e
+ * rh_colaboradores.cpf_cifrado / salario_cifrado (RH).
  *
  * Uso (dentro do container, com as duas chaves no ambiente):
  *   DB_ENCRYPTION_KEY      = chave ATUAL
@@ -23,6 +24,8 @@ const ALG = 'aes-256-gcm';
 const COLS = [
     { table: 'bancos_cadastrados', id: 'id', col: 'client_secret_encrypted' },
     { table: 'bancos_cadastrados', id: 'id', col: 'webhook_secret_encrypted' },
+    { table: 'rh_colaboradores', id: 'id', col: 'cpf_cifrado' },
+    { table: 'rh_colaboradores', id: 'id', col: 'salario_cifrado' },
 ];
 
 const keyOf = (raw) => Buffer.from(String(raw), 'utf8').slice(0, 32); // igual ao crypto.js

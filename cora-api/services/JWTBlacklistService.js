@@ -127,16 +127,18 @@ async function revokeAllForUser(userId, reason = 'admin_action', revokedBy = nul
     const marker = `USER:${userId}`;
     // Marker expira em 30 dias (forçar re-login, mas não é eterno)
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    // revoked_at em UTC explícito: o marker só derruba tokens emitidos ATÉ este momento
+    const revokedAt = new Date().toISOString();
 
     await dbRun(
         `INSERT INTO jwt_revoked (jti, user_id, expires_at, revoked_at, reason, revoked_by)
-         VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (jti) DO UPDATE SET user_id = excluded.user_id, expires_at = excluded.expires_at,
              revoked_at = excluded.revoked_at, reason = excluded.reason, revoked_by = excluded.revoked_by`,
-        [marker, userId, expiresAt, reason, revokedBy]
+        [marker, userId, expiresAt, revokedAt, reason, revokedBy]
     );
 
-    cacheSet(marker, { revoked: true, expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    cacheSet(marker, { revoked: true, revokedAtSec: Math.floor(Date.parse(revokedAt) / 1000), expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 });
 
     return { success: true, userId, marker, expiresAt };
 }
@@ -144,10 +146,25 @@ async function revokeAllForUser(userId, reason = 'admin_action', revokedBy = nul
 /**
  * Verifica se há um marker de "force re-login" para o user.
  */
-async function isUserRevoked(userId) {
+async function isUserRevoked(userId, iatSec) {
     if (!userId) return false;
     const marker = `USER:${userId}`;
-    return await isTokenRevoked(marker);
+    // "Forçar novo login": derruba os tokens emitidos até a revogação; um login depois dela vale.
+    // Sem iat (token antigo) ou sem como ler a data, mantém o comportamento conservador (revogado).
+    let entry = cacheGet(marker);
+    if (!entry) {
+        let row;
+        try {
+            row = await dbGet(`SELECT EXTRACT(EPOCH FROM revoked_at) AS ts FROM jwt_revoked WHERE jti = ? LIMIT 1`, [marker]);
+            entry = { revoked: !!row, revokedAtSec: row ? Math.floor(Number(row.ts)) : null, expiresAt: null };
+        } catch (_) {
+            entry = { revoked: await isTokenRevoked(marker), revokedAtSec: null, expiresAt: null };
+        }
+        cacheSet(marker, entry);
+    }
+    if (!entry.revoked) return false;
+    if (!iatSec || !entry.revokedAtSec) return true;
+    return Number(iatSec) <= entry.revokedAtSec;
 }
 
 /**
@@ -208,7 +225,7 @@ function checkRevokedToken(req, res, next) {
                 });
             }
             // Também checa marker de "force re-login" do user
-            return isUserRevoked(req.auditInfo.userId);
+            return isUserRevoked(req.auditInfo.userId, req.auditInfo.iat);
         })
         .then((userRevoked) => {
             if (userRevoked === false) return next();

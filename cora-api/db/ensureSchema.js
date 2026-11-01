@@ -168,6 +168,33 @@ const STATEMENTS = [
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_arquivos_dono ON rh_arquivos(dono_tipo, dono_id)`,
+    // RH Fase 3 — colaboradores (CPF e salário só cifrados: crypto.js)
+    `CREATE TABLE IF NOT EXISTS rh_colaboradores (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        nome TEXT NOT NULL,
+        cpf_cifrado TEXT,
+        cpf_final TEXT,
+        email TEXT,
+        telefone TEXT,
+        cargo TEXT,
+        area TEXT,
+        tipo_contrato TEXT NOT NULL,
+        admissao DATE,
+        desligamento DATE,
+        motivo_desligamento TEXT,
+        gestor_id TEXT,
+        situacao TEXT NOT NULL DEFAULT 'em_admissao',
+        usuario_id TEXT UNIQUE,
+        perfil_erp TEXT DEFAULT 'nenhum',
+        candidatura_id TEXT UNIQUE,
+        salario_cifrado TEXT,
+        criado_por TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_rh_colab_situacao ON rh_colaboradores(tenant_id, situacao)`,
+    `CREATE INDEX IF NOT EXISTS idx_rh_colab_gestor ON rh_colaboradores(gestor_id)`,
     // Multiempresa (item 10): tabela de vínculo usuário ↔ empresa. Sem ela o login
     // avisa "relation tenant_users does not exist" e o vínculo abaixo falha.
     `CREATE TABLE IF NOT EXISTS tenant_users (

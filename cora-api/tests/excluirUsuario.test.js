@@ -25,5 +25,8 @@ test('excluir é reversível; restaurar força nova senha; travas mantidas', () 
 
 test('lista normal esconde excluídos e criar com e-mail da lixeira orienta a restaurar', () => {
     assert.match(src, /!excluidoDe\(u\) && \(todos \|\| ativoDe\(u\)\)/);
-    assert.match(src, /Restaure-o em "Usuários excluídos"/);
+    // a criação (e a mensagem de e-mail na lixeira) fica no serviço compartilhado com o RH
+    assert.match(src, /UsuarioService\.criarComConvite/);
+    const svc = require('fs').readFileSync(require('path').join(__dirname, '..', 'services', 'UsuarioService.js'), 'utf8');
+    assert.match(svc, /Restaure-o em "Usuários excluídos"/);
 });

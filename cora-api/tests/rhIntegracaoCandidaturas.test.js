@@ -54,11 +54,12 @@ const DADOS = { vaga_id: 'vag_s', nome: 'Bruno Site', email: 'Bruno@Exemplo.com'
 
 T('3 envios com a mesma chave → 1 candidatura, mesmo id', async () => {
     const chave = 'idem-123';
-    const a = await enviar(DADOS, { chave, nome: 'currículo São.pdf' });
-    assert.equal(a.status, 201, JSON.stringify(a.body));
     const agora = Math.floor(Date.now() / 1000);
-    const b = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 1 });
-    const c = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 2 });
+    // carimbos diferentes: a mesma assinatura repetida seria recusada como repetição
+    const a = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 10 });
+    assert.equal(a.status, 201, JSON.stringify(a.body));
+    const b = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 20 });
+    const c = await enviar(DADOS, { chave, nome: 'currículo São.pdf', ts: agora - 30 });
     assert.equal(b.status, 200); assert.equal(c.status, 200);
     assert.equal(b.body.data.id, a.body.data.id); assert.equal(c.body.data.id, a.body.data.id);
     const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_candidaturas WHERE vaga_id = 'vag_s'`);

@@ -127,6 +127,7 @@ router.get('/equipe', LER, async (req, res) => {
 // troca-la no primeiro login (ver services/PasswordPolicy.js e /api/auth/set-password).
 const PasswordPolicy = require('../services/PasswordPolicy');
 const AccessInvite = require('../services/AccessInviteService');
+const UsuarioService = require('../services/UsuarioService');
 const PAPEIS = new Set(['superadmin', 'admin', 'tech', 'financeiro', 'cliente', 'rh']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function papelDe(r) { return r === 'tecnico' ? 'tech' : r; }
@@ -144,31 +145,10 @@ router.post('/equipe', ADMIN, async (req, res) => {
         if (!PAPEIS.has(role)) return res.status(400).json({ success: false, error: 'Perfil inválido.' });
         if (role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode criar outro Super Admin.' });
 
-        const existe = await dbGet('SELECT id FROM usuarios WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1', [email, email]);
-        if (existe) {
-            const naLixeira = await infoExclusao(existe.id);
-            return res.status(409).json({ success: false, error: naLixeira
-                ? 'Este e-mail pertence a um usuário excluído. Restaure-o em "Usuários excluídos".'
-                : 'Já existe um usuário com este e-mail.' });
-        }
-
-        const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
-        await dbRun(
-            `INSERT INTO usuarios (id, nome, name, username, email, password, role, client_id, ativo, must_change_password, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-            [id, name, name, email, email, hash, role, str(b.clientId, 64)]
-        );
-        try {
-            await dbRun(
-                `INSERT INTO tenant_users (id, tenant_id, usuario_id, role, ativo, convidado_por, convidado_em, aceito_em)
-                 VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT DO NOTHING`,
-                ['tu_' + id, tenantOf(req), id, role === 'admin' || role === 'superadmin' ? 'owner' : 'user', req.auditInfo.userId || null]
-            );
-        } catch (e) { console.warn('[crm] vinculo tenant_users falhou:', e.message); }
-
-        const u = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password, password FROM usuarios WHERE id = ?', [id]);
-        // E-mail "acesso liberado" com link de uso único para o usuário criar a senha
-        const convite = await AccessInvite.enviarConvite(u, 'novo');
+        const { usuario: u, conviteEmail } = await UsuarioService.criarComConvite({
+            name, email, role, id, tenantId: tenantOf(req), criadoPor: req.auditInfo.userId || null, clientId: str(b.clientId, 64),
+        });
+        const convite = { mode: conviteEmail };
         await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode });
         res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
     } catch (e) { fail(res, e); }

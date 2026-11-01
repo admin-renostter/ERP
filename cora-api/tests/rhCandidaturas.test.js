@@ -72,7 +72,7 @@ T('mover etapas: regras e histórico', async () => {
     cdt = await C.moverEtapa(db, { candidatura: cdt, para: 'entrevista', autorId: 'u' });
     assert.equal(cdt.etapa, 'entrevista');
     await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'entrevista', autorId: 'u' }), erroCom('RH_TRANSICAO_INVALIDA', 409));
-    await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'contratado', autorId: 'u' }), erroCom('RH_ETAPA_FASE3', 409));
+    await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'contratado', autorId: 'u' }), erroCom('RH_USE_CONTRATAR', 409));
     await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'reprovado', autorId: 'u' }), erroCom('RH_CANDIDATURA_INVALIDA', 400));
     await assert.rejects(C.moverEtapa(db, { candidatura: cdt, para: 'xyz', autorId: 'u' }), erroCom('RH_CANDIDATURA_INVALIDA', 400));
     cdt = await C.moverEtapa(db, { candidatura: cdt, para: 'reprovado', motivo: 'Sem NR-35', autorId: 'u' });

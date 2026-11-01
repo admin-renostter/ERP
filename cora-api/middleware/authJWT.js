@@ -234,6 +234,7 @@ function populateAuditInfoFromToken(req, payload) {
         clientId: payload.clientId || null,
         tenantId: payload.tenantId || null,   // Sprint 13
         jti: payload.jti || null,             // V09: para blacklist
+        iat: payload.iat || null,             // revogação por usuário vale para tokens emitidos antes dela
         authSource: 'jwt',
     };
 }

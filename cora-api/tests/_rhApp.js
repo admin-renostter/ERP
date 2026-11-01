@@ -2,12 +2,13 @@
 // Chamar SÓ depois de prepararBanco() (database.js lê DB_DRIVER/DATABASE_URL ao carregar).
 const { load } = require('./_stubs');
 
-async function startRhApp({ integracao = false } = {}) {
+async function startRhApp({ integracao = false, revogacao = false } = {}) {
     const express = require('express');
     process.env.AUTH_MODE = 'jwt';
     const app = express();
     app.set('trust proxy', 1);
     app.use(load('middleware/authJWT').authMiddleware);
+    if (revogacao) app.use(load('services/JWTBlacklistService').checkRevokedToken);
     app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); } }));
     if (integracao) app.use('/api/rh/integracao', load('routes/rh-integracao'));
     app.use('/api/rh', load('routes/rh'));

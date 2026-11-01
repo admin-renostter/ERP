@@ -11,6 +11,7 @@
   def('abrirCandidatura', function () { return typeof abrirCandidatura !== 'undefined' ? abrirCandidatura : undefined; }, function (v) { abrirCandidatura = v; });
   def('fecharPainel', function () { return typeof fecharPainel !== 'undefined' ? fecharPainel : undefined; }, function (v) { fecharPainel = v; });
   def('moverSelecionado', function () { return typeof moverSelecionado !== 'undefined' ? moverSelecionado : undefined; }, function (v) { moverSelecionado = v; });
+  def('confirmarContratacao', function () { return typeof confirmarContratacao !== 'undefined' ? confirmarContratacao : undefined; }, function (v) { confirmarContratacao = v; });
   def('confirmarReprovacao', function () { return typeof confirmarReprovacao !== 'undefined' ? confirmarReprovacao : undefined; }, function (v) { confirmarReprovacao = v; });
   def('baixarCurriculo', function () { return typeof baixarCurriculo !== 'undefined' ? baixarCurriculo : undefined; }, function (v) { baixarCurriculo = v; });
   def('salvarAnotacao', function () { return typeof salvarAnotacao !== 'undefined' ? salvarAnotacao : undefined; }, function (v) { salvarAnotacao = v; });
@@ -165,11 +166,38 @@ async function moverSelecionado() {
         openModal('modalReprovar');
         return;
     }
+    if (para === 'contratado') return abrirContratar();
     try {
         await api('POST', `/candidaturas/${atual.id}/etapa`, { para });
         toast('Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
         await recarregarAtual();
     } catch (e) { avisarErro('Não foi possível mover')(e); }
+}
+
+function abrirContratar() {
+    if (!STAFF) return toast('Sem permissão', 'Só o RH pode contratar.', 'warning');
+    document.getElementById('cNomeCandidato').textContent = atual.candidato.nome;
+    const v = (id, x) => { document.getElementById(id).value = x == null ? '' : x; };
+    v('cCargo', vaga.titulo); v('cArea', vaga.area); v('cTipo', vaga.tipo_contrato || 'CLT');
+    v('cAdmissao', ''); v('cSalario', vaga.salario_tipo === 'valor' ? vaga.salario_valor : ''); v('cCpf', ''); v('cPerfil', 'tecnico');
+    const sel = document.getElementById('cGestor');
+    sel.innerHTML = '<option value="">— Sem gestor —</option>' + equipe.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
+    sel.value = vaga.gestor_id || '';
+    openModal('modalContratar');
+}
+
+async function confirmarContratacao() {
+    const g = (id) => document.getElementById(id).value.trim();
+    if (!g('cCargo') || !g('cAdmissao')) return toast('Campos obrigatórios', 'Preencha cargo e data de admissão.', 'warning');
+    const btn = document.getElementById('btnContratar');
+    btn.disabled = true;
+    try {
+        const r = await api('POST', `/candidaturas/${atual.id}/contratar`, { cargo: g('cCargo'), area: g('cArea'), tipo_contrato: g('cTipo'),
+            admissao: g('cAdmissao'), salario: g('cSalario'), cpf: g('cCpf'), gestor_id: g('cGestor'), perfil_erp: g('cPerfil') });
+        closeModal('modalContratar');
+        toast('Contratado', r.vagaPreenchida ? 'A vaga foi marcada como preenchida e saiu do site.' : 'Abrindo a ficha do colaborador…', 'success');
+        setTimeout(() => { window.location.href = 'rh-colaborador.html?id=' + encodeURIComponent(r.colaborador.id); }, 1200);
+    } catch (e) { avisarErro('Não foi possível contratar')(e); } finally { btn.disabled = false; }
 }
 
 async function confirmarReprovacao() {

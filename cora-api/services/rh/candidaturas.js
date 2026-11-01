@@ -106,9 +106,12 @@ async function vincularCurriculo(db, candidaturaId, arquivoId) {
 
 async function moverEtapa(db, { candidatura, para, motivo, autorId }) {
     if (!ETAPAS.includes(para)) throw new RhError('RH_CANDIDATURA_INVALIDA', 400, 'Etapa inválida.');
-    if (para === 'contratado') throw new RhError('RH_ETAPA_FASE3', 409, 'A contratação estará disponível na próxima fase.');
+    if (para === 'contratado') throw new RhError('RH_USE_CONTRATAR', 409, 'Use o botão "Contratar": ele cria o colaborador.');
     const de = candidatura.etapa;
     if (para === de) throw new RhError('RH_TRANSICAO_INVALIDA', 409, `A candidatura já está em "${de}".`);
+    if (de === 'contratado') {
+        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contratação já registrada: o colaborador existe. Para desfazer, desligue-o na ficha.');
+    }
     if (ETAPAS_FINAIS.includes(de) && para !== 'triagem') {
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Candidatura encerrada ("${de}"): só é possível reabrir para triagem.`);
     }

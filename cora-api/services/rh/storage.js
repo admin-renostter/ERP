@@ -19,7 +19,12 @@ const MIME = {
 };
 const EXT_POR_MIME = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e]));
 const TIPOS_POR_CATEGORIA = { curriculo: [MIME.pdf, MIME.doc, MIME.docx] };
+// documentos do colaborador (Fase 3): PDF ou imagem
+for (const c of ['contrato', 'contrato_assinado', 'aso', 'documento_identidade', 'comprovante', 'certificado', 'outro']) {
+    TIPOS_POR_CATEGORIA[c] = [MIME.pdf, MIME.png, MIME.jpg];
+}
 const LIMITE_PADRAO = 5 * 1024 * 1024;
+const LIMITE_DOCUMENTO = 10 * 1024 * 1024;
 
 const baseDir = () => process.env.RH_UPLOAD_DIR || '/app/uploads/rh';
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -45,7 +50,8 @@ function validarArquivo(buffer, categoria, limiteBytes = LIMITE_PADRAO) {
     const mime = detectarTipo(buffer);
     const aceitos = TIPOS_POR_CATEGORIA[categoria] || [];
     if (!mime || !aceitos.includes(mime)) {
-        throw new RhError('RH_ARQUIVO_INVALIDO', 400, 'Tipo de arquivo não aceito. Envie PDF, DOC ou DOCX.');
+        throw new RhError('RH_ARQUIVO_INVALIDO', 400, categoria === 'curriculo'
+            ? 'Tipo de arquivo não aceito. Envie PDF, DOC ou DOCX.' : 'Tipo de arquivo não aceito. Envie PDF, JPG ou PNG.');
     }
     return { mime, ext: EXT_POR_MIME[mime] };
 }
@@ -102,17 +108,21 @@ function nomeUtf8(nome) {
     return u.includes('\ufffd') ? s : u;
 }
 
-function uploadCurriculo(req, res, next) {
-    const multer = require('multer');
-    const up = multer({ storage: multer.memoryStorage(), limits: { fileSize: LIMITE_PADRAO, files: 1, fields: 30 } }).single('curriculo');
-    up(req, res, (err) => {
-        if (!err) {
-            if (req.file) req.file.originalname = nomeUtf8(req.file.originalname);
-            return next();
-        }
-        if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: 'Arquivo maior que 5 MB.', code: 'RH_ARQUIVO_GRANDE' });
-        return res.status(400).json({ success: false, error: 'Envio de arquivo inválido.', code: 'RH_ARQUIVO_INVALIDO' });
-    });
+function upload(campo, limite) {
+    return (req, res, next) => {
+        const multer = require('multer');
+        const up = multer({ storage: multer.memoryStorage(), limits: { fileSize: limite, files: 1, fields: 30 } }).single(campo);
+        up(req, res, (err) => {
+            if (!err) {
+                if (req.file) req.file.originalname = nomeUtf8(req.file.originalname);
+                return next();
+            }
+            if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: `Arquivo maior que ${Math.round(limite / 1024 / 1024)} MB.`, code: 'RH_ARQUIVO_GRANDE' });
+            return res.status(400).json({ success: false, error: 'Envio de arquivo inválido.', code: 'RH_ARQUIVO_INVALIDO' });
+        });
+    };
 }
+const uploadCurriculo = upload('curriculo', LIMITE_PADRAO);
+const uploadDocumento = upload('arquivo', LIMITE_DOCUMENTO);
 
-module.exports = { MIME, TIPOS_POR_CATEGORIA, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo, nomeUtf8 };
+module.exports = { MIME, TIPOS_POR_CATEGORIA, LIMITE_DOCUMENTO, detectarTipo, validarArquivo, salvarArquivo, lerArquivo, uploadCurriculo, uploadDocumento, nomeUtf8 };

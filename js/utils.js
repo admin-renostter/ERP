@@ -301,6 +301,15 @@ function injetarLinkRh(session) {
         if (/\/rh-vaga(s)?\.html$/.test(window.location.pathname)) link.classList.add('active');
         nav.appendChild(label);
         nav.appendChild(link);
+        if (['superadmin', 'admin', 'rh'].includes(session.role)) {
+            const colab = document.createElement('a');
+            colab.id = 'navRhColab';
+            colab.className = 'nav-item';
+            colab.href = isInAdmin ? 'rh-colaboradores.html' : '../admin/rh-colaboradores.html';
+            colab.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0"/><path d="M15 10h4M15 14h3"/></svg><span>Colaboradores</span>';
+            if (/\/rh-colaborador(es)?\.html$/.test(window.location.pathname)) colab.classList.add('active');
+            nav.appendChild(colab);
+        }
     };
     if (['superadmin', 'admin', 'rh'].includes(session.role)) return adicionar();
     fetch('/api/rh/vagas?minhas=1', { headers: auth.authHeader() })

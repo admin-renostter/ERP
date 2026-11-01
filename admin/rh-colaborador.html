@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Renostter CRM — Ficha do colaborador</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <style>
+        .ficha { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+        @media (max-width: 900px) { .ficha { grid-template-columns: 1fr; } }
+        .ficha .card { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+        .ficha h4 { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
+        .dados { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 0.86rem; margin: 0; }
+        .dados dt { color: var(--text-muted); }
+        .dados dd { margin: 0; overflow-wrap: anywhere; }
+        .acoes-linha { display: flex; flex-wrap: wrap; gap: 8px; }
+        .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.84rem; }
+        .lista-simples li { display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+        .lista-simples small { color: var(--text-muted); display: block; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label" data-so-admin="1">Principal</div>
+                <a class="nav-item" href="dashboard.html" data-so-admin="1">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
+                    <span>Dashboard</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">–</strong>
+                        <span id="sidebarUserRole">–</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="hamburger" id="hamburger" aria-label="Abrir menu">☰</button>
+                    <a class="btn btn-ghost btn-sm" href="rh-colaboradores.html">← Colaboradores</a>
+                    <span class="page-title" id="titulo">Colaborador</span>
+                    <span class="badge" id="badgeSituacao"></span>
+                </div>
+                <div class="topbar-right acoes-linha" id="acoesTopo"></div>
+            </header>
+
+            <div class="page-body">
+                <div class="ficha">
+                    <section class="card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                            <h4>Dados</h4>
+                            <button class="btn btn-ghost btn-sm" id="btnEditar" style="display:none" data-on-click="abrirEdicao()">Editar</button>
+                        </div>
+                        <dl class="dados" id="dados"><dt>…</dt><dd>Carregando</dd></dl>
+                    </section>
+                    <div style="display:flex;flex-direction:column;gap:16px">
+                        <section class="card" id="cardDocumentos" style="display:none">
+                            <h4>Documentos</h4>
+                            <div class="form-row">
+                                <select class="form-input" id="docCategoria" aria-label="Categoria">
+                                    <option value="aso">ASO</option>
+                                    <option value="documento_identidade">Documento de identidade</option>
+                                    <option value="comprovante">Comprovante</option>
+                                    <option value="contrato">Contrato</option>
+                                    <option value="contrato_assinado">Contrato assinado</option>
+                                    <option value="certificado">Certificado</option>
+                                    <option value="outro">Outro</option>
+                                </select>
+                                <input class="form-input" type="file" id="docArquivo" accept=".pdf,.jpg,.jpeg,.png" aria-label="Arquivo" />
+                            </div>
+                            <button class="btn btn-primary btn-sm" id="btnEnviarDoc" data-on-click="enviarDocumento()">Enviar documento</button>
+                            <p class="td-muted" style="margin:0;font-size:.75rem">PDF, JPG ou PNG até 10 MB. Só RH, Admin e Super Admin abrem; cada abertura fica registrada.</p>
+                            <ul class="lista-simples" id="documentos"></ul>
+                        </section>
+                        <section class="card" id="cardAcessos" style="display:none">
+                            <h4>Últimos acessos aos documentos</h4>
+                            <ul class="lista-simples" id="acessos"></ul>
+                        </section>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: editar -->
+    <div class="modal-overlay" id="modalEditar">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">Editar colaborador</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalEditar')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group"><label class="form-label" for="eNome">Nome <span class="form-required">*</span></label><input class="form-input" id="eNome" maxlength="150" /></div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eEmail">E-mail</label><input class="form-input" id="eEmail" type="email" maxlength="200" /></div>
+                    <div class="form-group"><label class="form-label" for="eTelefone">Telefone</label><input class="form-input" id="eTelefone" maxlength="20" /></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eCargo">Cargo</label><input class="form-input" id="eCargo" maxlength="100" /></div>
+                    <div class="form-group"><label class="form-label" for="eArea">Área</label><input class="form-input" id="eArea" maxlength="100" /></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eTipo">Tipo de contrato</label>
+                        <select class="form-input" id="eTipo"><option value="CLT">CLT</option><option value="PJ">PJ</option><option value="Estagio">Estágio</option><option value="Freelancer">Freelancer</option></select></div>
+                    <div class="form-group"><label class="form-label" for="eAdmissao">Admissão</label><input class="form-input" id="eAdmissao" type="date" /></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eSalario">Salário / valor</label><input class="form-input" id="eSalario" maxlength="80" /></div>
+                    <div class="form-group"><label class="form-label" for="eCpf">CPF (deixe vazio para manter)</label><input class="form-input" id="eCpf" maxlength="14" inputmode="numeric" /></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eGestor">Gestor</label><select class="form-input" id="eGestor"><option value="">— Sem gestor —</option></select></div>
+                    <div class="form-group"><label class="form-label" for="ePerfil">Acesso ao ERP</label>
+                        <select class="form-input" id="ePerfil"><option value="tecnico">Técnico</option><option value="financeiro">Financeiro</option><option value="rh">RH</option><option value="admin">Admin</option><option value="nenhum">Sem acesso</option></select></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalEditar')">Cancelar</button>
+                <button class="btn btn-primary" id="btnSalvar" data-on-click="salvarEdicao()">Salvar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: desligar -->
+    <div class="modal-overlay" id="modalDesligar">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title">Desligar colaborador</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalDesligar')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group"><label class="form-label" for="dData">Data do desligamento <span class="form-required">*</span></label><input class="form-input" id="dData" type="date" /></div>
+                <div class="form-group"><label class="form-label" for="dMotivo">Motivo <span class="form-required">*</span></label><textarea class="form-input form-textarea" id="dMotivo" rows="3"></textarea></div>
+                <p class="td-muted" style="margin:0;font-size:.8rem">Se a pessoa tem acesso ao ERP, ele é desativado e as sessões abertas são encerradas na hora.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalDesligar')">Cancelar</button>
+                <button class="btn btn-danger" data-on-click="confirmarDesligamento()">Desligar</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/pages/admin__rh-colaborador.js"></script>
+</body>
+
+</html>

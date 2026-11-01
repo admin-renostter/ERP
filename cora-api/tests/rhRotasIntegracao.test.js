@@ -127,7 +127,7 @@ T('origem_ref: repetir a criação devolve a mesma vaga (200)', async () => {
     const body = { ...VAGA, titulo: 'Importada do site', origem_ref: 'site:42' };
     const a = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body });
     assert.equal(a.status, 201);
-    const b = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body, ts: Math.floor(Date.now() / 1000) - 1 });
+    const b = await site('POST', '/api/rh/integracao/vagas', { ator: 'i_adm@teste.com', body, ts: Math.floor(Date.now() / 1000) - 15 });
     assert.equal(b.status, 200);
     assert.equal(b.body.data.id, a.body.data.id);
     const n = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_vagas WHERE origem_ref = 'site:42'`);
