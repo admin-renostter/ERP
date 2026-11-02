@@ -17,6 +17,10 @@
         .coluna h4 { margin: 0 0 4px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); display: flex; justify-content: space-between; }
         .cartao { background: var(--bg-card, #161b22); color: var(--text-primary, #e6edf3); font: inherit; text-align: left; width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
         .cartao:hover, .cartao:focus-visible { border-color: var(--blue); outline: none; }
+        .cartao[draggable="true"] { cursor: grab; }
+        .cartao.arrastando { opacity: .45; }
+        .coluna.alvo { border-color: var(--blue); background: rgba(56,139,253,.08); }
+        .dica-quadro { font-size: 0.78rem; color: var(--text-muted); margin: 0 0 8px; }
         .cartao strong { font-size: 0.88rem; }
         .cartao small { font-size: 0.72rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
         .nota { font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; background: rgba(0,174,239,.12); color: var(--blue); align-self: flex-start; }
@@ -78,6 +82,7 @@
 
             <div class="page-body">
                 <div class="vaga-cab" id="vagaCab"><div class="td-muted">Carregando…</div></div>
+                <p class="dica-quadro" id="dicaQuadro">Arraste os cartões entre as etapas ou clique num cartão para abrir a ficha e mover.</p>
                 <div class="quadro" id="quadro"></div>
             </div>
         </div>

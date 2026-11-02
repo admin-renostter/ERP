@@ -83,12 +83,12 @@ function renderQuadro() {
     const el = document.getElementById('quadro');
     el.innerHTML = ETAPAS.map(([k, rot]) => {
         const doEtapa = candidaturas.filter((c) => c.etapa === k);
-        const cartoes = doEtapa.map((c) => `<button type="button" class="cartao" data-on-click="abrirCandidatura('${c.id}')">
+        const cartoes = doEtapa.map((c) => `<button type="button" class="cartao" data-on-click="abrirCandidatura('${c.id}')"${STAFF && c.etapa !== 'contratado' ? ` draggable="true" data-cand="${c.id}"` : ''}>
             <strong>${esc(c.candidato.nome)}</strong>
             ${c.nota_aderencia !== null ? `<span class="nota">Aderência ${c.nota_aderencia}</span>` : ''}
             <small>${esc(ORIGEM[c.origem] || c.origem)} · ${diasDesde(c.etapa_desde)} dia(s) na etapa</small>
         </button>`).join('');
-        return `<section class="coluna" aria-label="${esc(rot)}"><h4><span>${esc(rot)}</span><span>${doEtapa.length}</span></h4>${cartoes || '<small class="td-muted">—</small>'}</section>`;
+        return `<section class="coluna" aria-label="${esc(rot)}" data-etapa="${k}"><h4><span>${esc(rot)}</span><span>${doEtapa.length}</span></h4>${cartoes || '<small class="td-muted">—</small>'}</section>`;
     }).join('');
 }
 
@@ -286,8 +286,76 @@ async function carregarEquipe() {
     } catch (e) { equipe = []; }
 }
 
+/* ── Arrastar cartões entre etapas (RH, Admin, Super Admin). Mesmas regras do "Mover":
+   Reprovado pede o motivo, Contratado abre o formulário de contratação. ── */
+let arrastando = null;
+function ligarArraste() {
+    const quadro = document.getElementById('quadro');
+    if (!STAFF || quadro.dataset.arraste) return;
+    quadro.dataset.arraste = '1';
+    quadro.addEventListener('dragstart', (ev) => {
+        const card = ev.target.closest && ev.target.closest('[data-cand]');
+        if (!card) return;
+        arrastando = card.dataset.cand;
+        ev.dataTransfer.effectAllowed = 'move';
+        try { ev.dataTransfer.setData('text/plain', arrastando); } catch (e) { /* alguns navegadores */ }
+        card.classList.add('arrastando');
+    });
+    quadro.addEventListener('dragend', (ev) => {
+        const card = ev.target.closest && ev.target.closest('[data-cand]');
+        if (card) card.classList.remove('arrastando');
+        quadro.querySelectorAll('.coluna.alvo').forEach((c) => c.classList.remove('alvo'));
+        arrastando = null;
+    });
+    quadro.addEventListener('dragover', (ev) => {
+        const col = ev.target.closest && ev.target.closest('.coluna[data-etapa]');
+        if (!col || !arrastando) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+        quadro.querySelectorAll('.coluna.alvo').forEach((c) => { if (c !== col) c.classList.remove('alvo'); });
+        col.classList.add('alvo');
+    });
+    quadro.addEventListener('drop', async (ev) => {
+        const col = ev.target.closest && ev.target.closest('.coluna[data-etapa]');
+        if (!col || !arrastando) return;
+        ev.preventDefault();
+        col.classList.remove('alvo');
+        const id = arrastando;
+        arrastando = null;
+        await soltarEm(id, col.dataset.etapa);
+    });
+}
+
+async function soltarEm(id, para) {
+    const c = candidaturas.find((x) => x.id === id);
+    if (!c || c.etapa === para) return;
+    if (['contratado', 'reprovado', 'desistiu'].includes(c.etapa) && para !== 'triagem') {
+        return toast('Candidatura encerrada', 'Só é possível reabrir para Triagem.', 'warning');
+    }
+    try { atual = await api('GET', `/candidaturas/${encodeURIComponent(id)}`); }
+    catch (e) { return avisarErro('Não foi possível abrir')(e); }
+    if (para === 'reprovado') {
+        document.getElementById('rMotivo').value = '';
+        document.getElementById('rEnviarRetorno').checked = false;
+        openModal('modalReprovar');
+        return;
+    }
+    if (para === 'contratado') {
+        if (!['entrevista', 'teste_tecnico', 'proposta'].includes(c.etapa)) {
+            return toast('Ainda não dá para contratar', 'Leve o candidato até Entrevista, Teste técnico ou Proposta antes.', 'warning');
+        }
+        return abrirContratar();
+    }
+    try {
+        await api('POST', `/candidaturas/${encodeURIComponent(id)}/etapa`, { para });
+        toast('Etapa atualizada', `${c.candidato.nome} → ${ROTULO[para]}`, 'success');
+        await recarregarAtual();
+    } catch (e) { avisarErro('Não foi possível mover')(e); }
+}
+
 /* Init */
 if (!['superadmin', 'admin'].includes(session.role)) document.querySelectorAll('[data-so-admin]').forEach((el) => el.remove());
 initSidebar();
 carregarEquipe();
+ligarArraste();
 carregar();
