@@ -1,0 +1,287 @@
+{
+  "id": "rhContratoAssi01",
+  "name": "RH — contrato assinado",
+  "nodes": [
+    {
+      "id": "rh-1",
+      "name": "Contrato assinado",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rh/contrato-assinado",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "rh-contrato-assinado"
+    },
+    {
+      "id": "rh-2",
+      "name": "Conferir assinatura do ERP",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst segredo = $env.RH_EVENTS_SECRET;\nconst h = $json.headers || {};\nconst ts = Number(h['x-rh-timestamp']);\nconst corpo = JSON.stringify($json.body);\nconst esperado = segredo ? crypto.createHmac('sha256', segredo).update(ts + '\\n' + corpo).digest('hex') : '';\nif (!segredo || !ts || Math.abs(Date.now() / 1000 - ts) > 600 || esperado !== h['x-rh-signature']) {\n  throw new Error('Assinatura do ERP inválida — evento ignorado');\n}\nreturn [{ json: { evento: $json.body } }];"
+      }
+    },
+    {
+      "id": "rh-3",
+      "name": "Assinar: boas-vindas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst segredo = $env.RH_EVENTS_SECRET;\nconst base = ($env.ERP_INTERNAL_URL || 'http://erp-app:3000').replace(/\\/+$/, '');\nconst id = $('Conferir assinatura do ERP').first().json.evento.dados.contrato_id;\nconst caminho = '/api/rh/integracao/n8n/contratos/' + encodeURIComponent(id) + '/avisos';\nconst corpo = JSON.stringify({\"tipo\":\"boas_vindas\"});\nconst ts = Math.floor(Date.now() / 1000);\nconst hash = crypto.createHash('sha256').update(corpo).digest('hex');\nconst sig = crypto.createHmac('sha256', segredo).update(ts + '\\nPOST\\n' + caminho + '\\n' + hash + '\\n\\n').digest('hex');\nreturn [{ json: { url: base + caminho, corpo, ts: String(ts), sig } }];"
+      }
+    },
+    {
+      "id": "rh-4",
+      "name": "ERP: boas-vindas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RH-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-RH-Signature",
+              "value": "={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "rh-5",
+      "name": "Assinar: avisar gestor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst segredo = $env.RH_EVENTS_SECRET;\nconst base = ($env.ERP_INTERNAL_URL || 'http://erp-app:3000').replace(/\\/+$/, '');\nconst id = $('Conferir assinatura do ERP').first().json.evento.dados.contrato_id;\nconst caminho = '/api/rh/integracao/n8n/contratos/' + encodeURIComponent(id) + '/avisos';\nconst corpo = JSON.stringify({\"tipo\":\"aviso_gestor\"});\nconst ts = Math.floor(Date.now() / 1000);\nconst hash = crypto.createHash('sha256').update(corpo).digest('hex');\nconst sig = crypto.createHmac('sha256', segredo).update(ts + '\\nPOST\\n' + caminho + '\\n' + hash + '\\n\\n').digest('hex');\nreturn [{ json: { url: base + caminho, corpo, ts: String(ts), sig } }];"
+      }
+    },
+    {
+      "id": "rh-6",
+      "name": "ERP: avisar gestor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RH-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-RH-Signature",
+              "value": "={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "rh-7",
+      "name": "Assinar: checklist de admissão ao RH",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst segredo = $env.RH_EVENTS_SECRET;\nconst base = ($env.ERP_INTERNAL_URL || 'http://erp-app:3000').replace(/\\/+$/, '');\nconst id = $('Conferir assinatura do ERP').first().json.evento.dados.contrato_id;\nconst caminho = '/api/rh/integracao/n8n/contratos/' + encodeURIComponent(id) + '/avisos';\nconst corpo = JSON.stringify({\"tipo\":\"checklist_rh\"});\nconst ts = Math.floor(Date.now() / 1000);\nconst hash = crypto.createHash('sha256').update(corpo).digest('hex');\nconst sig = crypto.createHmac('sha256', segredo).update(ts + '\\nPOST\\n' + caminho + '\\n' + hash + '\\n\\n').digest('hex');\nreturn [{ json: { url: base + caminho, corpo, ts: String(ts), sig } }];"
+      }
+    },
+    {
+      "id": "rh-8",
+      "name": "ERP: checklist de admissão ao RH",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RH-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-RH-Signature",
+              "value": "={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Contrato assinado": {
+      "main": [
+        [
+          {
+            "node": "Conferir assinatura do ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir assinatura do ERP": {
+      "main": [
+        [
+          {
+            "node": "Assinar: boas-vindas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinar: boas-vindas": {
+      "main": [
+        [
+          {
+            "node": "ERP: boas-vindas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERP: boas-vindas": {
+      "main": [
+        [
+          {
+            "node": "Assinar: avisar gestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinar: avisar gestor": {
+      "main": [
+        [
+          {
+            "node": "ERP: avisar gestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERP: avisar gestor": {
+      "main": [
+        [
+          {
+            "node": "Assinar: checklist de admissão ao RH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinar: checklist de admissão ao RH": {
+      "main": [
+        [
+          {
+            "node": "ERP: checklist de admissão ao RH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "meta": {
+    "origem": "renostter-erp/n8n/gerar-fluxos.js"
+  }
+}

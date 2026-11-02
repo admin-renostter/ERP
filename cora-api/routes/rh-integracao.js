@@ -80,11 +80,11 @@ router.post('/n8n/contratos/:id/gerar', assinaturaN8n, h(async (req, res) => {
     const g = await Contratos.gerarPdf(db, { contrato: c, autorId: 'n8n' });
     res.json({ success: true, data: { id: g.id, situacao: g.situacao } });
 }));
-router.post('/n8n/contratos/:id/lembrete', assinaturaN8n, h(async (req, res) => {
+// avisos por e-mail (o ERP escolhe destinatários e texto; só envia se o contrato ainda estiver na situação certa)
+router.post('/n8n/contratos/:id/avisos', assinaturaN8n, h(async (req, res) => {
     const c = await contratoN8n(req.params.id);
-    if (c.situacao !== 'enviado') return res.json({ success: true, data: { id: c.id, situacao: c.situacao }, ignorado: true });
-    await dbRun(`UPDATE rh_contratos SET ultimo_lembrete_em = CURRENT_TIMESTAMP WHERE id = ?`, [c.id]);
-    res.json({ success: true, data: { id: c.id, situacao: c.situacao } });
+    const r = await require('../services/rh/avisosContrato').enviarAviso(db, { contrato: c, tipo: String((req.body && req.body.tipo) || '') });
+    res.json({ success: true, data: { id: c.id, situacao: c.situacao, ...r } });
 }));
 
 // Candidatura feita no site. Multipart: `dados` (JSON) + `curriculo` (opcional).

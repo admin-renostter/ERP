@@ -1,0 +1,163 @@
+{
+  "id": "rhContratoEnce01",
+  "name": "RH — contrato recusado ou expirado",
+  "nodes": [
+    {
+      "id": "rh-1",
+      "name": "Contrato recusado",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rh/contrato-recusado",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "rh-contrato-recusado"
+    },
+    {
+      "id": "rh-2",
+      "name": "Contrato expirado",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rh/contrato-expirado",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "rh-contrato-expirado"
+    },
+    {
+      "id": "rh-3",
+      "name": "Conferir assinatura do ERP",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst segredo = $env.RH_EVENTS_SECRET;\nconst h = $json.headers || {};\nconst ts = Number(h['x-rh-timestamp']);\nconst corpo = JSON.stringify($json.body);\nconst esperado = segredo ? crypto.createHmac('sha256', segredo).update(ts + '\\n' + corpo).digest('hex') : '';\nif (!segredo || !ts || Math.abs(Date.now() / 1000 - ts) > 600 || esperado !== h['x-rh-signature']) {\n  throw new Error('Assinatura do ERP inválida — evento ignorado');\n}\nreturn [{ json: { evento: $json.body } }];"
+      }
+    },
+    {
+      "id": "rh-4",
+      "name": "Assinar: avisar RH",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst segredo = $env.RH_EVENTS_SECRET;\nconst base = ($env.ERP_INTERNAL_URL || 'http://erp-app:3000').replace(/\\/+$/, '');\nconst id = $('Conferir assinatura do ERP').first().json.evento.dados.contrato_id;\nconst caminho = '/api/rh/integracao/n8n/contratos/' + encodeURIComponent(id) + '/avisos';\nconst corpo = JSON.stringify({\"tipo\":\"contratacao_desfeita\"});\nconst ts = Math.floor(Date.now() / 1000);\nconst hash = crypto.createHash('sha256').update(corpo).digest('hex');\nconst sig = crypto.createHmac('sha256', segredo).update(ts + '\\nPOST\\n' + caminho + '\\n' + hash + '\\n\\n').digest('hex');\nreturn [{ json: { url: base + caminho, corpo, ts: String(ts), sig } }];"
+      }
+    },
+    {
+      "id": "rh-5",
+      "name": "ERP: avisar RH",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RH-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-RH-Signature",
+              "value": "={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Contrato recusado": {
+      "main": [
+        [
+          {
+            "node": "Conferir assinatura do ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contrato expirado": {
+      "main": [
+        [
+          {
+            "node": "Conferir assinatura do ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir assinatura do ERP": {
+      "main": [
+        [
+          {
+            "node": "Assinar: avisar RH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinar: avisar RH": {
+      "main": [
+        [
+          {
+            "node": "ERP: avisar RH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "meta": {
+    "origem": "renostter-erp/n8n/gerar-fluxos.js"
+  }
+}

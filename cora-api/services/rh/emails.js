@@ -36,4 +36,4 @@ function montarRetorno(candidato, vaga) {
 const candidaturaRecebida = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarRecebida(candidato, vaga) });
 const retornoCandidato = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarRetorno(candidato, vaga) });
 
-module.exports = { montarRecebida, montarRetorno, candidaturaRecebida, retornoCandidato };
+module.exports = { montarRecebida, montarRetorno, candidaturaRecebida, retornoCandidato, moldura, esc, primeiroNome };

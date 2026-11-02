@@ -27,7 +27,7 @@ before(async () => {
     srv = http.createServer((req, res) => {
         let corpo = '';
         req.on('data', (c) => { corpo += c; });
-        req.on('end', () => { recebidos.push({ headers: req.headers, corpo }); res.statusCode = responder; res.end('{}'); });
+        req.on('end', () => { recebidos.push({ url: req.url, headers: req.headers, corpo }); res.statusCode = responder; res.end('{}'); });
     });
     await new Promise((r) => srv.listen(0, r));
     process.env.N8N_WEBHOOK_URL = `http://127.0.0.1:${srv.address().port}/webhook/rh`;
@@ -52,6 +52,7 @@ T('entrega assinada; falha reagenda 1 min, depois 5; 24 h sem sucesso → erro d
     assert.equal(headers['x-rh-signature'], esperado);
     const json = JSON.parse(corpo);
     assert.equal(json.tipo, 'rh.contratacao.confirmada');
+    assert.equal(recebidos[0].url, '/webhook/rh/contratacao-confirmada');
     assert.equal(json.dados.contrato_id, ctrId);
     assert.equal((await Ev.entregar(db, { agora: t0 })).enviados, 0, 'entregue não sai de novo');
 
@@ -108,12 +109,31 @@ T('rotas do n8n: exigem RH_EVENTS_SECRET; consulta, gerar e lembrete', async () 
     assert.deepEqual(r.body.data.rh_emails, ['z_rh@teste.com']);
     r = await n8n('POST', `/api/rh/integracao/n8n/contratos/${ctrId}/gerar`, { body: {} });
     assert.equal(r.body.data.situacao, 'aguardando_aprovacao', JSON.stringify(r.body));
-    r = await n8n('POST', `/api/rh/integracao/n8n/contratos/${ctrId}/lembrete`, { body: {} });
-    assert.equal(r.body.ignorado, true, 'só registra lembrete de contrato enviado');
-    await db.dbRun(`UPDATE rh_contratos SET situacao = 'enviado' WHERE id = ?`, [ctrId]);
-    r = await n8n('POST', `/api/rh/integracao/n8n/contratos/${ctrId}/lembrete`, { body: {} });
-    assert.equal(r.status, 200);
+    r = await n8n('POST', `/api/rh/integracao/n8n/contratos/${ctrId}/avisos`, { body: { tipo: 'lembrete' } });
+    assert.equal(r.body.data.ignorado, true, 'lembrete só para contrato enviado');
+    r = await n8n('POST', `/api/rh/integracao/n8n/contratos/${ctrId}/avisos`, { body: { tipo: 'xyz' } });
+    assert.equal(r.status, 400);
+    await db.dbRun(`UPDATE rh_contratos SET situacao = 'enviado', autentique_link = 'https://assina.test/1' WHERE id = ?`, [ctrId]);
+    r = await n8n('POST', `/api/rh/integracao/n8n/contratos/${ctrId}/avisos`, { body: { tipo: 'lembrete' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.enviados, 1);
     assert.ok((await db.dbGet(`SELECT ultimo_lembrete_em FROM rh_contratos WHERE id = ?`, [ctrId])).ultimo_lembrete_em);
     r = await n8n('GET', `/api/rh/integracao/n8n/contratos/ctr_naoexiste`);
     assert.equal(r.status, 404);
 });
+
+test('avisos: destinatários e situação certos; e-mail escapa o nome', async () => {
+    const A = load('services/rh/avisosContrato');
+    const ctx = { contrato: { autentique_link: 'https://assina.test/9' }, col: { nome: 'Ana <b>', email: 'ana@x.com', cargo: 'Técnica', admissao: '2026-11-20', tipo_contrato: 'CLT' },
+        gestor: { nome: 'Carlos', email: 'c@x.com' }, painelUrl: 'https://erp/x', diasDesdeEnvio: 5 };
+    const [m] = A.montar('assinatura_pendente', ctx);
+    assert.deepEqual(m.to, ['ana@x.com']);
+    assert.ok(m.html.includes('https://assina.test/9'));
+    assert.ok(!m.html.includes('<b>') && m.html.includes('Ana'));
+    assert.equal(A.montar('lembrete_rh', ctx)[0].rh, true);
+    assert.deepEqual(A.montar('aviso_gestor', ctx)[0].to, ['c@x.com']);
+    assert.deepEqual(A.montar('aviso_gestor', { ...ctx, gestor: null }), []);
+    assert.match(A.montar('checklist_rh', ctx)[0].html, /eSocial/);
+    assert.match(A.montar('boas_vindas', ctx)[0].html, /20\/11\/2026/);
+});
+

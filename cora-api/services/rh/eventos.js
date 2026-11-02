@@ -2,7 +2,7 @@
  * Fila de eventos do RH para o n8n (Fase 3b, spec 2 e 9). O ERP nunca depende do n8n:
  * grava o evento junto com a ação e o entregador (a cada minuto) tenta enviar depois.
  *
- * Entrega: POST N8N_WEBHOOK_URL, corpo { id, tipo, criado_em, dados } (só ids),
+ * Entrega: POST `${N8N_WEBHOOK_URL}/${caminhoDoTipo}` (ex.: …/webhook/rh/contrato-enviado), corpo { id, tipo, criado_em, dados } (só ids),
  *   X-RH-Timestamp + X-RH-Signature = HMAC-SHA256(RH_EVENTS_SECRET, `${ts}\n${corpo}`), X-RH-Evento = id.
  * Falha: nova tentativa em 1, 5, 15 e 60 min e depois de hora em hora, até completar 24 h; então erro definitivo.
  * Sem N8N_WEBHOOK_URL os eventos ficam na fila (saem quando o n8n for configurado).
@@ -29,6 +29,9 @@ async function enfileirar(db, { tipo, payload, tenantId = 'tnt_default' }) {
     return id;
 }
 
+/** rh.contrato.enviado → contrato-enviado (um fluxo do n8n por caminho). */
+const caminhoDoTipo = (tipo) => tipo.replace(/^rh\./, '').replace(/\./g, '-');
+
 function assinar(segredo, ts, corpo) {
     return crypto.createHmac('sha256', segredo).update(`${ts}\n${corpo}`).digest('hex');
 }
@@ -49,7 +52,7 @@ async function entregar(db, { agora = new Date(), fetchImpl = fetch, limite = 50
             const ts = Math.floor(agora.getTime() / 1000);
             let erro = null;
             try {
-                const r = await fetchImpl(url, { method: 'POST', body: corpo, signal: AbortSignal.timeout(10000), headers: {
+                const r = await fetchImpl(`${url.replace(/\/+$/, '')}/${caminhoDoTipo(ev.tipo)}`, { method: 'POST', body: corpo, signal: AbortSignal.timeout(10000), headers: {
                     'Content-Type': 'application/json', 'X-RH-Timestamp': String(ts), 'X-RH-Signature': assinar(segredo, ts, corpo), 'X-RH-Evento': ev.id } });
                 if (!r.ok) erro = `HTTP ${r.status}`;
             } catch (e) { erro = String(e.message || e); }
@@ -69,4 +72,4 @@ async function entregar(db, { agora = new Date(), fetchImpl = fetch, limite = 50
     return out;
 }
 
-module.exports = { TIPOS, ESPERAS_MIN, proximaEspera, enfileirar, assinar, entregar };
+module.exports = { TIPOS, ESPERAS_MIN, proximaEspera, caminhoDoTipo, enfileirar, assinar, entregar };
