@@ -17,6 +17,8 @@
         .dados dt { color: var(--text-muted); }
         .dados dd { margin: 0; overflow-wrap: anywhere; }
         .acoes-linha { display: flex; flex-wrap: wrap; gap: 8px; }
+        .alerta-erro { color: var(--danger, #b42318); font-size: 0.82rem; margin: 6px 0; }
+        #contrato p { margin: 4px 0; }
         .lista-simples { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.84rem; }
         .lista-simples li { display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
         .lista-simples small { color: var(--text-muted); display: block; }
@@ -94,6 +96,13 @@
                     </section>
                     </div>
                     <div class="coluna">
+                        <section class="card" id="cardContrato" style="display:none">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                                <h4>Contrato</h4>
+                                <span class="badge" id="badgeContrato"></span>
+                            </div>
+                            <div id="contrato"><span class="td-muted">Carregando…</span></div>
+                        </section>
                         <section class="card" id="cardCertificacoes">
                             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
                                 <h4>Certificações</h4>

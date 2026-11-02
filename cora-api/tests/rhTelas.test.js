@@ -67,3 +67,9 @@ test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () => 
     for (const rota of ['/banco-talentos', '/convidar', '/exportar', '/anonimizar', '/lgpd/retencao']) assert.ok(js.includes(rota), rota);
     assert.match(ler('privacidade.html'), /Candidatos a vagas[\s\S]*30 dias[\s\S]*6 meses/);
 });
+
+test('Fase 3b: seção Contrato na ficha', () => {
+    const ficha = ler('js/pages/admin__rh-colaborador.js');
+    for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`']) assert.ok(ficha.includes(rota), rota);
+    assert.match(ler('admin/rh-colaborador.html'), /id="cardContrato"/);
+});

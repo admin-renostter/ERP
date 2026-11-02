@@ -51,6 +51,8 @@ async function htmlParaPdf(html, { titulo = 'Contrato' } = {}) {
     for (const b of htmlParaBlocos(html)) {
         const [f, tam, antes, depois] = b.tipo === 'h1' ? [negrito, 14, 6, 10] : (b.tipo === 'h2' ? [negrito, 11.5, 10, 4] : [fonte, 10.5, 0, 8]);
         y -= antes;
+        // título não fica sozinho no pé da página: precisa caber com ~3 linhas do texto seguinte
+        if (b.tipo !== 'p' && y < M + tam + 3 * 10.5 * 1.4) novaPagina();
         for (const linha of quebrar(b.texto, f, tam, W - 2 * M)) {
             if (y < M + tam) novaPagina();
             const x = b.tipo === 'h1' ? (W - f.widthOfTextAtSize(linha, tam)) / 2 : M;

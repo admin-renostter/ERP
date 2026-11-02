@@ -22,6 +22,11 @@
   def('removerCertificacao', function () { return typeof removerCertificacao !== 'undefined' ? removerCertificacao : undefined; }, function (v) { removerCertificacao = v; });
   def('toggleOutro', function () { return typeof toggleOutro !== 'undefined' ? toggleOutro : undefined; }, function (v) { toggleOutro = v; });
   def('verChamados', function () { return typeof verChamados !== 'undefined' ? verChamados : undefined; }, function (v) { verChamados = v; });
+  def('criarContrato', function () { return typeof criarContrato !== 'undefined' ? criarContrato : undefined; }, function (v) { criarContrato = v; });
+  def('gerarContrato', function () { return typeof gerarContrato !== 'undefined' ? gerarContrato : undefined; }, function (v) { gerarContrato = v; });
+  def('enviarContrato', function () { return typeof enviarContrato !== 'undefined' ? enviarContrato : undefined; }, function (v) { enviarContrato = v; });
+  def('cancelarContrato', function () { return typeof cancelarContrato !== 'undefined' ? cancelarContrato : undefined; }, function (v) { cancelarContrato = v; });
+  def('copiarLinkContrato', function () { return typeof copiarLinkContrato !== 'undefined' ? copiarLinkContrato : undefined; }, function (v) { copiarLinkContrato = v; });
 })();
 /* ── fim do bloco de escopo ── */
 
@@ -65,6 +70,7 @@ async function carregar() {
         render();
         carregarCertificacoes();
         carregarDesempenho();
+        if (STAFF) carregarContrato();
     } catch (e) {
         if (e.message === '401') return;
         document.getElementById('dados').innerHTML = `<dt>Erro</dt><dd>${esc(e.message)}</dd>`;
@@ -325,6 +331,96 @@ async function verChamados(chave) {
             <small>${esc(dataHora(c.data_abertura))}${c.data_conclusao ? ' → ' + esc(dataHora(c.data_conclusao)) : ''}</small></li>`).join('')
             : '<li class="td-muted">Nenhum chamado.</li>';
     } catch (e) { ul.innerHTML = `<li class="td-muted">${esc(e.message)}</li>`; }
+}
+
+/* ── Contrato (Fase 3b): gerar PDF → revisar → aprovar e enviar à Autentique → assinado ── */
+const SITUACAO_CONTRATO = {
+    rascunho: ['Rascunho', 'badge-gray'], aguardando_aprovacao: ['Aguardando aprovação', 'badge-yellow'], enviado: ['Enviado para assinatura', 'badge-blue'],
+    assinado: ['Assinado', 'badge-green'], recusado: ['Recusado', 'badge-red'], expirado: ['Expirado', 'badge-red'], cancelado: ['Cancelado', 'badge-gray'],
+};
+let contrato = null;
+
+async function carregarContrato() {
+    const card = document.getElementById('cardContrato');
+    card.style.display = '';
+    try { contrato = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/contrato`)).data; renderContrato(); }
+    catch (e) { if (e.message !== '401') document.getElementById('contrato').innerHTML = `<p class="td-muted">${esc(e.message)}</p>`; }
+}
+
+function renderContrato() {
+    const box = document.getElementById('contrato');
+    const badge = document.getElementById('badgeContrato');
+    const c = contrato;
+    if (!c) {
+        badge.textContent = ''; badge.className = 'badge';
+        const pode = col.situacao === 'em_admissao' && ['CLT', 'PJ', 'Freelancer'].includes(col.tipo_contrato);
+        box.innerHTML = pode
+            ? '<p class="td-muted">Nenhum contrato gerado.</p><button class="btn btn-primary btn-sm" data-on-click="criarContrato()">Criar contrato</button>'
+            : `<p class="td-muted">${col.tipo_contrato === 'Estagio' ? 'Estágio não tem contrato automático: envie o termo em Documentos.' : 'Sem contrato automático.'}</p>`;
+        return;
+    }
+    const [rot, cls] = SITUACAO_CONTRATO[c.situacao] || [c.situacao, 'badge-gray'];
+    badge.textContent = rot; badge.className = 'badge ' + cls;
+    const linhas = [`<p><small>Modelo ${esc(c.tipo === 'pj' ? 'PJ' : 'CLT')} · criado em ${esc(dataHora(c.created_at))}</small></p>`];
+    if (c.erro) linhas.push(`<p class="alerta-erro" role="alert">${esc(c.erro)}</p>`);
+    const botoes = [];
+    if (c.pdf_arquivo_id) botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="baixarDocumento('${c.pdf_arquivo_id}')">Baixar PDF</button>`);
+    if (c.situacao === 'rascunho') botoes.push(`<button class="btn btn-primary btn-sm" data-on-click="gerarContrato('${c.id}')">Gerar PDF</button>`);
+    if (c.situacao === 'aguardando_aprovacao') {
+        linhas.push('<p><small>Revise o PDF. Se mudar dados da ficha, gere de novo antes de enviar.</small></p>');
+        botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="gerarContrato('${c.id}')">Gerar de novo</button>`);
+        botoes.push(`<button class="btn btn-success btn-sm" data-on-click="enviarContrato('${c.id}')">Aprovar e enviar</button>`);
+    }
+    if (c.situacao === 'enviado') {
+        linhas.push(`<p><small>Enviado em ${esc(dataHora(c.enviado_em))}. Sem assinatura em 10 dias, a contratação é desfeita.</small></p>`);
+        if (c.ultimo_lembrete_em) linhas.push(`<p><small>Último lembrete: ${esc(dataHora(c.ultimo_lembrete_em))}</small></p>`);
+        if (c.autentique_link) botoes.push('<button class="btn btn-ghost btn-sm" data-on-click="copiarLinkContrato()">Copiar link de assinatura</button>');
+    }
+    if (c.situacao === 'assinado') {
+        linhas.push(`<p><small>Assinado em ${esc(dataHora(c.assinado_em))}.</small></p>`);
+        if (c.assinado_arquivo_id) botoes.push(`<button class="btn btn-primary btn-sm" data-on-click="baixarDocumento('${c.assinado_arquivo_id}')">Baixar contrato assinado</button>`);
+    }
+    if (['rascunho', 'aguardando_aprovacao', 'enviado'].includes(c.situacao)) {
+        botoes.push(`<button class="btn btn-danger btn-sm" data-on-click="cancelarContrato('${c.id}')">Cancelar contratação</button>`);
+    }
+    box.innerHTML = linhas.join('') + `<div class="acoes-linha">${botoes.join('')}</div>`;
+}
+
+async function criarContrato() {
+    try { contrato = (await api('POST', `/colaboradores/${encodeURIComponent(COL_ID)}/contrato`)).data; renderContrato(); }
+    catch (e) { avisarErro('Não foi possível criar o contrato')(e); }
+}
+
+async function gerarContrato(id) {
+    try {
+        contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/gerar`)).data;
+        toast('PDF gerado', 'Revise antes de aprovar o envio.', 'success');
+        await carregar();
+    } catch (e) { avisarErro('Não foi possível gerar o PDF')(e); }
+}
+
+async function enviarContrato(id) {
+    if (!window.confirm(`Enviar o contrato para assinatura de ${col.nome} (${col.email || 'sem e-mail'}) e do representante da empresa?`)) return;
+    try {
+        contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/enviar`)).data;
+        toast('Contrato enviado', 'A pessoa recebe o pedido de assinatura por e-mail.', 'success');
+        renderContrato();
+    } catch (e) { avisarErro('Não foi possível enviar')(e); carregarContrato(); }
+}
+
+async function cancelarContrato(id) {
+    if (!window.confirm('Cancelar a contratação? A candidatura volta para "Proposta" e esta ficha é apagada (ou desligada, se já tiver documentos).')) return;
+    try {
+        const r = (await api('POST', `/contratos/${encodeURIComponent(id)}/cancelar`)).data;
+        toast('Contratação cancelada', '', 'success');
+        if (r.colaborador === 'apagado') { window.location.href = 'rh-colaboradores.html'; return; }
+        await carregar();
+    } catch (e) { avisarErro('Não foi possível cancelar')(e); }
+}
+
+async function copiarLinkContrato() {
+    try { await navigator.clipboard.writeText(contrato.autentique_link); toast('Link copiado', '', 'success'); }
+    catch (e) { window.prompt('Link de assinatura:', contrato.autentique_link); }
 }
 
 /* Init */
