@@ -16,9 +16,11 @@ process.env.RH_REPRESENTANTE_EMAIL = 'diretor@renostter.com';
 const T = disponivel ? test : test.skip;
 let banco, app, db, tk, Contratos;
 const PDF_ASSINADO = Buffer.from('%PDF-1.4\n% assinado\n%%EOF');
-const fake = { isMock: false, enviados: [], falhar: false, n: 0,
+const fake = { isMock: false, enviados: [], falhar: false, n: 0, excluidos: [], atraso: 0,
+    async deleteDocument(id) { this.excluidos.push(id); return true; },
     async createDocumentFromPdf(a) {
         if (this.falhar) throw new Error('HTTP 503 fora do ar');
+        if (this.atraso) await new Promise((r) => setTimeout(r, this.atraso));
         this.enviados.push(a); this.n++;
         return { id: 'doc-' + this.n, signatures: a.signers.map((s, i) => ({ email: s.email, link: `https://assina.test/${this.n}/${i}` })) };
     },
@@ -177,3 +179,53 @@ T('webhook de documento que não é do RH segue para o fluxo antigo', async () =
     const r = await webhook({ event: 'document.signed', document: { id: 'doc-de-cliente' } });
     assert.deepEqual(r.body, { legado: true });
 });
+
+T('dois cliques em "Aprovar e enviar" criam um documento só', async () => {
+    const k = await novaContratacao({ email: 'ivo@x.com' });
+    const antes = fake.n;
+    fake.atraso = 300;
+    const rs = await Promise.all([1, 2].map(() => app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh })));
+    fake.atraso = 0;
+    assert.deepEqual(rs.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(fake.n - antes, 1);
+});
+
+T('cancelar: link cancelado na Autentique; contrato enviado à mão conta como documento; sem candidatura a ficha fica', async () => {
+    const k = await novaContratacao({ email: 'jon@x.com' });
+    await db.dbRun(`INSERT INTO rh_arquivos (id, tenant_id, dono_tipo, dono_id, categoria, nome_original, mime, tamanho, sha256, caminho)
+        VALUES ('arq_papel', 'tnt_default', 'colaborador', ?, 'contrato', 'papel.pdf', 'application/pdf', 10, 'x', '/nao/existe')`, [k.col]);
+    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    const doc = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k.ctr])).autentique_id;
+    let r = await app.call('POST', `/api/rh/contratos/${k.ctr}/cancelar`, { tk: tk.rh });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.colaborador, 'desligado', 'contrato em papel na ficha = tem documento');
+    assert.ok(fake.excluidos.includes(doc));
+    // assinou depois de cancelado → não ativa, fica registrado
+    r = await webhook({ event: { type: 'document.finished', data: { object: { id: doc } } } });
+    assert.equal(r.body.resultado, 'apos_encerrar');
+    assert.match((await db.dbGet(`SELECT erro FROM rh_contratos WHERE id = ?`, [k.ctr])).erro, /depois de cancelado/);
+
+    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, email, tipo_contrato, situacao) VALUES ('col_manual', 'Lia Manual', 'lia@x.com', 'PJ', 'em_admissao')`);
+    r = await app.call('POST', `/api/rh/colaboradores/col_manual/contrato`, { tk: tk.rh });
+    assert.equal(r.status, 201);
+    const r2 = await app.call('POST', `/api/rh/colaboradores/col_manual/contrato`, { tk: tk.rh });
+    assert.equal(r2.status, 409);
+    r = await app.call('POST', `/api/rh/contratos/${r.body.data.id}/cancelar`, { tk: tk.rh });
+    assert.equal(r.status, 200);
+    assert.equal((await db.dbGet(`SELECT situacao FROM rh_colaboradores WHERE id = 'col_manual'`)).situacao, 'em_admissao');
+});
+
+T('recusa reenviada depois de falha no meio completa o que faltou', async () => {
+    const k = await novaContratacao({ email: 'kai@x.com' });
+    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    const doc = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k.ctr])).autentique_id;
+    // simula: a situação mudou mas o resto não rodou
+    await db.dbRun(`UPDATE rh_contratos SET situacao = 'recusado' WHERE id = ?`, [k.ctr]);
+    const r = await webhook({ event: { type: 'signature.rejected', data: { object: { document: { id: doc } } } } });
+    assert.equal(r.body.resultado, 'recusado', JSON.stringify(r.body));
+    assert.equal((await db.dbGet(`SELECT etapa FROM rh_candidaturas WHERE id = ?`, [k.cand])).etapa, 'proposta');
+    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos_saida WHERE tipo = 'rh.contrato.recusado' AND payload_json LIKE ?`, [`%${k.ctr}%`])).n), 1);
+    await webhook({ event: { type: 'signature.rejected', data: { object: { document: { id: doc } } } } });
+    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos_saida WHERE tipo = 'rh.contrato.recusado' AND payload_json LIKE ?`, [`%${k.ctr}%`])).n), 1, 'sem evento duplicado');
+});
+

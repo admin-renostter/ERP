@@ -236,6 +236,7 @@ const STATEMENTS = [
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_contratos_colab ON rh_contratos(colaborador_id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_rh_contratos_aberto ON rh_contratos(colaborador_id) WHERE situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')`,
     `CREATE TABLE IF NOT EXISTS rh_eventos_saida (
         id TEXT PRIMARY KEY,
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',

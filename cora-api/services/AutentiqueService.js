@@ -208,7 +208,7 @@ class AutentiqueService {
         form.append('operations', JSON.stringify({ query, variables }));
         form.append('map', JSON.stringify({ file: ['variables.file'] }));
         form.append('file', new Blob([pdf], { type: 'application/pdf' }), `${String(name).replace(/[^\w.-]+/g, '_').slice(0, 80)}.pdf`);
-        const response = await fetch(this.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${this.token}` }, body: form });
+        const response = await fetch(this.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${this.token}` }, body: form, signal: AbortSignal.timeout(45000) });
         if (!response.ok) throw new Error(`Autentique HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
         const json = await response.json();
         if (json.errors) throw new Error(`Autentique GraphQL: ${json.errors[0]?.message || 'erro desconhecido'}`);
@@ -234,10 +234,20 @@ class AutentiqueService {
         };
     }
 
-    /** RH Fase 3b — baixa um arquivo da Autentique (PDF assinado). */
+    /** RH Fase 3b — cancela (exclui) um documento: o link de assinatura deixa de valer. */
+    async deleteDocument(documentId) {
+        if (this.mock) return true;
+        const data = await this._graphql(`mutation Del($id: UUID!) { deleteDocument(id: $id) }`, { id: documentId });
+        return !!(data && data.deleteDocument);
+    }
+
+    /** RH Fase 3b — baixa um arquivo da Autentique (PDF assinado). O token só vai para hosts da Autentique. */
     async baixarArquivo(url) {
-        if (!/^https:\/\//.test(String(url || ''))) throw new Error('URL de arquivo inválida');
-        const response = await fetch(url, { headers: this.token ? { Authorization: `Bearer ${this.token}` } : {} });
+        let u;
+        try { u = new URL(String(url || '')); } catch (_) { throw new Error('URL de arquivo inválida'); }
+        if (u.protocol !== 'https:') throw new Error('URL de arquivo inválida');
+        const daAutentique = u.hostname === 'autentique.com.br' || u.hostname.endsWith('.autentique.com.br');
+        const response = await fetch(u, { headers: this.token && daAutentique ? { Authorization: `Bearer ${this.token}` } : {}, signal: AbortSignal.timeout(60000) });
         if (!response.ok) throw new Error(`Download HTTP ${response.status}`);
         return Buffer.from(await response.arrayBuffer());
     }

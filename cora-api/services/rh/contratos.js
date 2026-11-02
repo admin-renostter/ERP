@@ -21,8 +21,13 @@ async function criarRascunho(db, { colaborador, candidaturaId, tenantId }) {
     const tipo = TIPO_POR_CONTRATO[colaborador.tipo_contrato];
     if (!tipo) return null;
     const id = 'ctr_' + crypto.randomBytes(6).toString('hex');
-    await db.dbRun(`INSERT INTO rh_contratos (id, tenant_id, colaborador_id, candidatura_id, template_slug, tipo) VALUES (?, ?, ?, ?, ?, ?)`,
-        [id, tenantId, colaborador.id, candidaturaId || null, MODELOS[tipo].slug, tipo]);
+    try {
+        await db.dbRun(`INSERT INTO rh_contratos (id, tenant_id, colaborador_id, candidatura_id, template_slug, tipo) VALUES (?, ?, ?, ?, ?, ?)`,
+            [id, tenantId, colaborador.id, candidaturaId || null, MODELOS[tipo].slug, tipo]);
+    } catch (e) {
+        if (e && e.code === '23505') throw new RhError('RH_CONTRATO_EXISTENTE', 409, 'Já existe um contrato em andamento para este colaborador.');
+        throw e;
+    }
     await Eventos.enfileirar(db, { tipo: 'rh.contratacao.confirmada', payload: { contrato_id: id, colaborador_id: colaborador.id }, tenantId });
     return db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [id]);
 }
@@ -84,6 +89,19 @@ const autentique = () => fornecedor();
 function _usarAutentique(f) { fornecedor = f ? () => f : () => require('../AutentiqueService'); }
 
 const PRAZO_ASSINATURA_DIAS = 10;
+const ENVIO_TRAVADO_MS = 5 * 60 * 1000; // "enviando" parado há 5 min (queda do app no meio) pode ser reenviado
+const ABERTAS = ['rascunho', 'aguardando_aprovacao', 'enviando', 'enviado'];
+
+/** Melhor esforço: o link de assinatura deixa de valer. */
+async function cancelarNaAutentique(documentoId) {
+    if (!documentoId) return false;
+    try { return await autentique().deleteDocument(String(documentoId)); }
+    catch (e) { console.warn('[rh] não foi possível cancelar o documento na Autentique:', documentoId, e.message); return false; }
+}
+
+async function jaEnfileirado(db, tipo, contratoId) {
+    return !!(await db.dbGet(`SELECT id FROM rh_eventos_saida WHERE tipo = ? AND payload_json LIKE ?`, [tipo, `%"contrato_id":"${contratoId}"%`]));
+}
 
 async function registrarAuditoria(db, { userId = 'system', userName = 'Sistema', acao, entidadeId, detalhes }) {
     try {
@@ -97,7 +115,9 @@ async function registrarAuditoria(db, { userId = 'system', userName = 'Sistema',
  * aguardando aprovação com o erro (o botão tenta de novo).
  */
 async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
-    if (contrato.situacao !== 'aguardando_aprovacao' || !contrato.pdf_arquivo_id) {
+    const travado = contrato.situacao === 'enviando' && contrato.updated_at && (Date.now() - new Date(contrato.updated_at)) > ENVIO_TRAVADO_MS;
+    if (!(contrato.situacao === 'aguardando_aprovacao' || travado) || !contrato.pdf_arquivo_id) {
+        if (contrato.situacao === 'enviando') throw new RhError('RH_EM_PROCESSAMENTO', 409, 'O envio já está em andamento. Aguarde alguns segundos e recarregue.');
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, contrato.situacao === 'rascunho' ? 'Gere o PDF do contrato antes de enviar.' : `Contrato "${contrato.situacao}" não pode ser enviado.`);
     }
     const col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
@@ -115,59 +135,90 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
     if (!repEmail) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Defina o representante da empresa (RH_REPRESENTANTE_EMAIL) ou cadastre seu e-mail.');
     const signers = [{ name: col.nome, email: col.email }];
     if (String(repEmail).toLowerCase() !== String(col.email).toLowerCase()) signers.push({ name: repNome, email: repEmail });
-    const arq = await db.dbGet(`SELECT caminho FROM rh_arquivos WHERE id = ?`, [contrato.pdf_arquivo_id]);
-    const pdf = require('fs').readFileSync(arq.caminho);
+    // reserva: dois cliques (ou duas abas) não criam dois documentos na Autentique
+    const agora = new Date();
+    const reserva = await db.dbRun(`UPDATE rh_contratos SET situacao = 'enviando', updated_at = ? WHERE id = ?
+        AND (situacao = 'aguardando_aprovacao' OR (situacao = 'enviando' AND updated_at < ?))`, [agora, contrato.id, new Date(agora - ENVIO_TRAVADO_MS)]);
+    if (!reserva.changes) throw new RhError('RH_EM_PROCESSAMENTO', 409, 'O envio já está em andamento. Aguarde alguns segundos e recarregue.');
+    const devolver = (msg) => db.dbRun(`UPDATE rh_contratos SET situacao = 'aguardando_aprovacao', erro = ?, updated_at = ? WHERE id = ? AND situacao = 'enviando'`,
+        [String(msg).slice(0, 500), new Date(), contrato.id]);
     let doc;
     try {
+        const arq = await db.dbGet(`SELECT caminho FROM rh_arquivos WHERE id = ?`, [contrato.pdf_arquivo_id]);
+        const pdf = require('fs').readFileSync(arq.caminho);
         doc = await at.createDocumentFromPdf({ name: `Contrato ${contrato.tipo.toUpperCase()} — ${col.nome}`, pdf, signers,
             message: 'Contrato de trabalho para sua assinatura. Em caso de dúvida, fale com o RH.' });
     } catch (e) {
-        const msg = String(e.message || e).slice(0, 500);
-        await db.dbRun(`UPDATE rh_contratos SET erro = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [msg, contrato.id]);
+        await devolver(e.message || e);
         throw new RhError('RH_AUTENTIQUE_FALHOU', 502, 'A Autentique não aceitou o envio agora. Tente de novo em alguns minutos.');
     }
     const sigCol = (doc.signatures || []).find((x) => String(x.email || '').toLowerCase() === String(col.email).toLowerCase());
     const u = await db.dbRun(`UPDATE rh_contratos SET situacao = 'enviado', autentique_id = ?, autentique_link = ?, enviado_em = CURRENT_TIMESTAMP,
-        aprovado_por = ?, erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND situacao = 'aguardando_aprovacao'`,
+        aprovado_por = ?, erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND situacao = 'enviando'`,
         [String(doc.id), sigCol ? sigCol.link || null : null, aprovador.id, contrato.id]);
-    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato mudou enquanto você agia. Recarregue a página.');
+    if (!u.changes) {
+        // perdemos a reserva (ex.: cancelado no meio do envio): o documento criado não pode ficar valendo
+        await cancelarNaAutentique(doc.id);
+        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato mudou enquanto você agia. Recarregue a página.');
+    }
     await Eventos.enfileirar(db, { tipo: 'rh.contrato.enviado', payload: { contrato_id: contrato.id, colaborador_id: col.id }, tenantId: contrato.tenant_id });
     return { contrato: await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]), signatarios: signers.map((x) => x.email) };
 }
 
-/** Webhook "documento finalizado": guarda o PDF assinado e ativa o colaborador. Idempotente. */
+/**
+ * Webhook "documento finalizado": guarda o PDF assinado e ativa o colaborador.
+ * Idempotente e re-executável: se uma etapa falhou (a Autentique reenvia), o reenvio completa o que faltou.
+ */
 async function concluirAssinatura(db, { contrato, urlAssinado = null }) {
-    if (contrato.situacao === 'assinado') return { resultado: 'duplicado' };
-    if (contrato.situacao !== 'enviado') return { resultado: 'ignorado' };
+    if (['recusado', 'expirado', 'cancelado'].includes(contrato.situacao)) {
+        // assinou depois de encerrado: não reativa sozinho, mas o RH precisa saber
+        await registrarAuditoria(db, { acao: 'RH_CONTRATO_ASSINADO_APOS_ENCERRAR', entidadeId: contrato.id, detalhes: { situacao: contrato.situacao } });
+        await db.dbRun(`UPDATE rh_contratos SET erro = ? WHERE id = ?`, [`Assinado na Autentique depois de ${contrato.situacao}: confira com a pessoa.`, contrato.id]);
+        console.warn('[rh] contrato assinado depois de encerrado:', contrato.id, contrato.situacao);
+        return { resultado: 'apos_encerrar' };
+    }
+    if (!['enviado', 'assinado'].includes(contrato.situacao)) return { resultado: 'ignorado' };
     const at = autentique();
-    const url = urlAssinado || (await at.getDocumentFiles(contrato.autentique_id)).signed;
-    if (!url) throw new Error('PDF assinado ainda indisponível na Autentique');
-    const pdf = await at.baixarArquivo(url);
-    // reserva: só um processamento passa daqui (a Autentique reenvia webhooks)
-    const u = await db.dbRun(`UPDATE rh_contratos SET situacao = 'assinado', assinado_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND situacao = 'enviado'`, [contrato.id]);
-    if (!u.changes) return { resultado: 'duplicado' };
+    let primeiraVez = false;
+    if (contrato.situacao === 'enviado') {
+        const url = urlAssinado || (await at.getDocumentFiles(contrato.autentique_id)).signed;
+        if (!url) throw new Error('PDF assinado ainda indisponível na Autentique');
+        const pdf = await at.baixarArquivo(url);
+        // reserva: só um processamento passa daqui
+        const u = await db.dbRun(`UPDATE rh_contratos SET situacao = 'assinado', assinado_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND situacao = 'enviado'`, [contrato.id]);
+        if (!u.changes) return { resultado: 'duplicado' };
+        primeiraVez = true;
+        contrato = { ...contrato, situacao: 'assinado', _pdf: pdf };
+    }
     const col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
+    const faltaPdf = !contrato.assinado_arquivo_id;
+    const faltaAtivar = col && col.situacao === 'em_admissao';
+    const faltaEvento = !(await jaEnfileirado(db, 'rh.contrato.assinado', contrato.id));
+    if (!primeiraVez && !faltaPdf && !faltaAtivar && !faltaEvento) return { resultado: 'duplicado' };
     const problemas = [];
-    try {
-        const arq = await Storage.salvarArquivo(db, {
-            buffer: pdf, nomeOriginal: `Contrato assinado - ${col ? col.nome : contrato.colaborador_id}.pdf`, categoria: 'contrato_assinado',
-            donoTipo: 'colaborador', donoId: contrato.colaborador_id, tenantId: contrato.tenant_id, enviadoPor: 'system', limiteBytes: 30 * 1024 * 1024,
-        });
-        await db.dbRun(`UPDATE rh_contratos SET assinado_arquivo_id = ? WHERE id = ?`, [arq.id, contrato.id]);
-    } catch (e) { problemas.push('PDF assinado não foi salvo: ' + e.message); }
+    if (faltaPdf) {
+        try {
+            const pdf = contrato._pdf || await at.baixarArquivo(urlAssinado || (await at.getDocumentFiles(contrato.autentique_id)).signed);
+            const arq = await Storage.salvarArquivo(db, {
+                buffer: pdf, nomeOriginal: `Contrato assinado - ${col ? col.nome : contrato.colaborador_id}.pdf`, categoria: 'contrato_assinado',
+                donoTipo: 'colaborador', donoId: contrato.colaborador_id, tenantId: contrato.tenant_id, enviadoPor: 'system', limiteBytes: 30 * 1024 * 1024,
+            });
+            await db.dbRun(`UPDATE rh_contratos SET assinado_arquivo_id = ? WHERE id = ? AND assinado_arquivo_id IS NULL`, [arq.id, contrato.id]);
+        } catch (e) { problemas.push('PDF assinado não foi salvo: ' + e.message); }
+    }
     let ativacao = null;
-    if (col && col.situacao === 'em_admissao') {
+    if (faltaAtivar) {
         try {
             // a aprovação do envio já exigiu Admin para acesso Admin/RH
             ativacao = await Colab.ativarColaborador(db, { colaborador: col, autorId: contrato.aprovado_por || 'system', tenantId: contrato.tenant_id, permitirPrivilegiado: true });
         } catch (e) { problemas.push('Ativação automática falhou (use "Ativar" na ficha): ' + e.message); }
     }
-    if (problemas.length) await db.dbRun(`UPDATE rh_contratos SET erro = ? WHERE id = ?`, [problemas.join(' | ').slice(0, 1000), contrato.id]);
-    await registrarAuditoria(db, { acao: 'RH_CONTRATO_ASSINADO', entidadeId: contrato.id, detalhes: { colaborador: contrato.colaborador_id, usuario: ativacao && ativacao.usuarioId, problemas } });
+    await db.dbRun(`UPDATE rh_contratos SET erro = ? WHERE id = ?`, [problemas.length ? problemas.join(' | ').slice(0, 1000) : null, contrato.id]);
+    if (primeiraVez) await registrarAuditoria(db, { acao: 'RH_CONTRATO_ASSINADO', entidadeId: contrato.id, detalhes: { colaborador: contrato.colaborador_id, usuario: ativacao && ativacao.usuarioId, problemas } });
     if (ativacao) await registrarAuditoria(db, { acao: 'RH_COLABORADOR_ATIVADO', entidadeId: contrato.colaborador_id, detalhes: { usuario: ativacao.usuarioId, conviteEmail: ativacao.conviteEmail, via: 'contrato_assinado' } });
-    await Eventos.enfileirar(db, { tipo: 'rh.contrato.assinado', payload: { contrato_id: contrato.id, colaborador_id: contrato.colaborador_id }, tenantId: contrato.tenant_id });
-    return { resultado: 'assinado', problemas };
+    if (faltaEvento) await Eventos.enfileirar(db, { tipo: 'rh.contrato.assinado', payload: { contrato_id: contrato.id, colaborador_id: contrato.colaborador_id }, tenantId: contrato.tenant_id });
+    return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
 }
 
 /**
@@ -177,13 +228,18 @@ async function concluirAssinatura(db, { contrato, urlAssinado = null }) {
 async function desfazer(db, { contrato, situacao, autorId = 'system' }) {
     if (!['recusado', 'expirado', 'cancelado'].includes(situacao)) throw new Error('situação inválida: ' + situacao);
     const u = await db.dbRun(`UPDATE rh_contratos SET situacao = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviado')`, [situacao, contrato.id]);
-    if (!u.changes) return { resultado: 'ignorado' };
+        WHERE id = ? AND situacao IN (${ABERTAS.map(() => '?').join(', ')})`, [situacao, contrato.id, ...ABERTAS]);
+    // reenvio depois de uma falha no meio: as etapas abaixo são condicionais e completam o que faltou
+    if (!u.changes && contrato.situacao !== situacao) return { resultado: 'ignorado' };
+    if (u.changes && ['cancelado', 'expirado'].includes(situacao)) await cancelarNaAutentique(contrato.autentique_id);
     const col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
     let colaborador = null;
-    if (col && col.situacao === 'em_admissao') {
+    // sem candidatura (contrato criado à mão na ficha): só o contrato é encerrado, a ficha fica
+    if (col && col.situacao === 'em_admissao' && contrato.candidatura_id) {
+        // documentos próprios = tudo menos os PDFs gerados/assinados por este fluxo (contrato enviado à mão conta)
         const docs = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_arquivos WHERE dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL
-            AND categoria NOT IN ('contrato', 'contrato_assinado')`, [col.id]);
+            AND id NOT IN (SELECT pdf_arquivo_id FROM rh_contratos WHERE colaborador_id = ? AND pdf_arquivo_id IS NOT NULL
+                           UNION SELECT assinado_arquivo_id FROM rh_contratos WHERE colaborador_id = ? AND assinado_arquivo_id IS NOT NULL)`, [col.id, col.id, col.id]);
         const certs = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_certificacoes WHERE colaborador_id = ?`, [col.id]);
         if (Number(docs.n) === 0 && Number(certs.n) === 0) {
             await db.dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP WHERE dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL`, [col.id]);
@@ -211,9 +267,9 @@ async function desfazer(db, { contrato, situacao, autorId = 'system' }) {
             }
         }
     }
-    await registrarAuditoria(db, { userId: autorId, acao: situacao === 'recusado' ? 'RH_CONTRATO_RECUSADO' : situacao === 'expirado' ? 'RH_CONTRATO_EXPIRADO' : 'RH_CONTRATO_CANCELADO',
+    if (u.changes) await registrarAuditoria(db, { userId: autorId, acao: situacao === 'recusado' ? 'RH_CONTRATO_RECUSADO' : situacao === 'expirado' ? 'RH_CONTRATO_EXPIRADO' : 'RH_CONTRATO_CANCELADO',
         entidadeId: contrato.id, detalhes: { colaborador: contrato.colaborador_id, resultado_colaborador: colaborador, candidatura } });
-    if (situacao !== 'cancelado') {
+    if (situacao !== 'cancelado' && !(await jaEnfileirado(db, `rh.contrato.${situacao}`, contrato.id))) {
         await Eventos.enfileirar(db, { tipo: `rh.contrato.${situacao}`, payload: { contrato_id: contrato.id, colaborador_id: contrato.colaborador_id, candidatura_id: contrato.candidatura_id }, tenantId: contrato.tenant_id });
     }
     return { resultado: situacao, colaborador, candidatura };
@@ -232,4 +288,4 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
 }
 
 module.exports = { TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
-    enviar, concluirAssinatura, desfazer, expirarVencidos, _usarAutentique, _autentique: autentique };
+    enviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };

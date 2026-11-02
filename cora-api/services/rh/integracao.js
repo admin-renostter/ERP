@@ -39,7 +39,7 @@ function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000), segre
 }
 
 /** segredo: RH_INTEGRATION_SECRET (site) por padrão; o n8n usa RH_EVENTS_SECRET. */
-function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000), segredo = process.env.RH_INTEGRATION_SECRET) {
+function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000), segredo = process.env.RH_INTEGRATION_SECRET, { marcarAoResponder = null } = {}) {
     const { ts, sig } = conferirCabecalhos(req, agoraSeg, segredo);
     const esperado = assinar({
         segredo, ts, metodo: req.method, caminho: req.originalUrl, hashCorpo,
@@ -48,7 +48,14 @@ function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 
     const a = Buffer.from(esperado, 'hex');
     const b = Buffer.from(sig, 'hex');
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new RhError('RH_ASSINATURA_INVALIDA', 401, 'Assinatura inválida.');
-    if (req.method !== 'GET' && !marcarUsada(sig, agoraSeg)) throw new RhError('RH_ASSINATURA_REPETIDA', 401, 'Pedido repetido.');
+    if (req.method === 'GET') return;
+    if (marcarAoResponder) {
+        // só conta como usada se a resposta não foi erro do servidor: a retentativa do n8n (mesma assinatura) passa
+        if (usadas.has(sig)) throw new RhError('RH_ASSINATURA_REPETIDA', 401, 'Pedido repetido.');
+        marcarAoResponder.on('finish', () => { if (marcarAoResponder.statusCode < 500) marcarUsada(sig, Math.floor(Date.now() / 1000)); });
+        return;
+    }
+    if (!marcarUsada(sig, agoraSeg)) throw new RhError('RH_ASSINATURA_REPETIDA', 401, 'Pedido repetido.');
 }
 
 /** Usuário ativo (não excluído) do ERP com este e-mail, ou null (também se houver mais de um). */

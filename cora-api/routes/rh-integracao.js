@@ -49,7 +49,7 @@ router.get('/vagas/publicas', assinaturaJson, h(async (req, res) => {
 // ─────────────── n8n (Fase 3b): consulta e ações sobre contratos, assinadas com RH_EVENTS_SECRET ───────────────
 const Contratos = require('../services/rh/contratos');
 const assinaturaN8n = (req, res, next) => {
-    try { Integ.verificarAssinatura(req, Integ.sha256hex(req.rawBody || ''), undefined, process.env.RH_EVENTS_SECRET); next(); }
+    try { Integ.verificarAssinatura(req, Integ.sha256hex(req.rawBody || ''), undefined, process.env.RH_EVENTS_SECRET, { marcarAoResponder: res }); next(); }
     catch (e) { if (e instanceof RhError) console.warn(`[rh-n8n] ${e.code} ${req.method} ${req.originalUrl}`); falha(res, e); }
 };
 async function contratoN8n(id) {

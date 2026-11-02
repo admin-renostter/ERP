@@ -335,7 +335,7 @@ async function verChamados(chave) {
 
 /* ── Contrato (Fase 3b): gerar PDF → revisar → aprovar e enviar à Autentique → assinado ── */
 const SITUACAO_CONTRATO = {
-    rascunho: ['Rascunho', 'badge-gray'], aguardando_aprovacao: ['Aguardando aprovação', 'badge-yellow'], enviado: ['Enviado para assinatura', 'badge-blue'],
+    rascunho: ['Rascunho', 'badge-gray'], aguardando_aprovacao: ['Aguardando aprovação', 'badge-yellow'], enviando: ['Enviando…', 'badge-blue'], enviado: ['Enviado para assinatura', 'badge-blue'],
     assinado: ['Assinado', 'badge-green'], recusado: ['Recusado', 'badge-red'], expirado: ['Expirado', 'badge-red'], cancelado: ['Cancelado', 'badge-gray'],
 };
 let contrato = null;
@@ -380,8 +380,9 @@ function renderContrato() {
         linhas.push(`<p><small>Assinado em ${esc(dataHora(c.assinado_em))}.</small></p>`);
         if (c.assinado_arquivo_id) botoes.push(`<button class="btn btn-primary btn-sm" data-on-click="baixarDocumento('${c.assinado_arquivo_id}')">Baixar contrato assinado</button>`);
     }
-    if (['rascunho', 'aguardando_aprovacao', 'enviado'].includes(c.situacao)) {
-        botoes.push(`<button class="btn btn-danger btn-sm" data-on-click="cancelarContrato('${c.id}')">Cancelar contratação</button>`);
+    if (c.situacao === 'enviando') linhas.push('<p><small>Enviando para a Autentique… recarregue em alguns segundos.</small></p>');
+    if (['rascunho', 'aguardando_aprovacao', 'enviando', 'enviado'].includes(c.situacao)) {
+        botoes.push(`<button class="btn btn-danger btn-sm" data-on-click="cancelarContrato('${c.id}')">${c.candidatura_id ? 'Cancelar contratação' : 'Cancelar contrato'}</button>`);
     }
     box.innerHTML = linhas.join('') + `<div class="acoes-linha">${botoes.join('')}</div>`;
 }
@@ -401,6 +402,7 @@ async function gerarContrato(id) {
 
 async function enviarContrato(id) {
     if (!window.confirm(`Enviar o contrato para assinatura de ${col.nome} (${col.email || 'sem e-mail'}) e do representante da empresa?`)) return;
+    document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
     try {
         contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/enviar`)).data;
         toast('Contrato enviado', 'A pessoa recebe o pedido de assinatura por e-mail.', 'success');
@@ -409,7 +411,10 @@ async function enviarContrato(id) {
 }
 
 async function cancelarContrato(id) {
-    if (!window.confirm('Cancelar a contratação? A candidatura volta para "Proposta" e esta ficha é apagada (ou desligada, se já tiver documentos).')) return;
+    const aviso = contrato && contrato.candidatura_id
+        ? 'Cancelar a contratação? O link de assinatura deixa de valer, a candidatura volta para "Proposta" e esta ficha é apagada (ou desligada, se já tiver documentos).'
+        : 'Cancelar este contrato? O link de assinatura deixa de valer; a ficha continua em admissão.';
+    if (!window.confirm(aviso)) return;
     try {
         const r = (await api('POST', `/contratos/${encodeURIComponent(id)}/cancelar`)).data;
         toast('Contratação cancelada', '', 'success');

@@ -581,7 +581,7 @@ router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res)
 }));
 
 // ─────────────────────────── contratos (Fase 3b) ───────────────────────────
-const COLS_CONTRATO = `id, colaborador_id, template_slug, tipo, situacao, pdf_arquivo_id, assinado_arquivo_id, autentique_link,
+const COLS_CONTRATO = `id, colaborador_id, candidatura_id, template_slug, tipo, situacao, pdf_arquivo_id, assinado_arquivo_id, autentique_link,
     enviado_em, assinado_em, aprovado_por, ultimo_lembrete_em, erro, created_at, updated_at`;
 
 async function carregarContrato(req, id) {
@@ -601,7 +601,7 @@ router.get('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
 router.post('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
     if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contrato automático só para colaborador em admissão.');
-    const aberto = await dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviado')`, [c.id]);
+    const aberto = await dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')`, [c.id]);
     if (aberto) throw new RhError('RH_CONTRATO_EXISTENTE', 409, 'Já existe um contrato em andamento para este colaborador.');
     const ctr = await Contratos.criarRascunho(db, { colaborador: c, candidaturaId: c.candidatura_id, tenantId: tenantOf(req) });
     if (!ctr) throw new RhError('RH_CONTRATO_SEM_MODELO', 400, 'Não há modelo automático para este tipo de contrato (Estágio).');
