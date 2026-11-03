@@ -229,3 +229,25 @@ T('recusa reenviada depois de falha no meio completa o que faltou', async () => 
     assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos_saida WHERE tipo = 'rh.contrato.recusado' AND payload_json LIKE ?`, [`%${k.ctr}%`])).n), 1, 'sem evento duplicado');
 });
 
+T('corrigir e reenviar: e-mail corrigido na ficha, documento antigo cancelado, novo PDF e novo envio', async () => {
+    const k = await novaContratacao({ email: 'errado@x.com' });
+    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    const antes = await db.dbGet(`SELECT autentique_id, pdf_arquivo_id FROM rh_contratos WHERE id = ?`, [k.ctr]);
+    let r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: { email: 'certo@x.com' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/reenviar`, { tk: tk.rh });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.situacao, 'enviado');
+    const depois = await db.dbGet(`SELECT autentique_id, pdf_arquivo_id FROM rh_contratos WHERE id = ?`, [k.ctr]);
+    assert.notEqual(depois.autentique_id, antes.autentique_id);
+    assert.notEqual(depois.pdf_arquivo_id, antes.pdf_arquivo_id);
+    assert.ok(fake.excluidos.includes(antes.autentique_id));
+    assert.equal(fake.enviados.at(-1).signers[0].email, 'certo@x.com');
+    assert.equal((await db.dbGet(`SELECT situacao FROM rh_colaboradores WHERE id = ?`, [k.col])).situacao, 'em_admissao');
+    // webhook do documento antigo não mexe no contrato (segue para o fluxo antigo)
+    const w = await webhook({ event: { type: 'document.finished', data: { object: { id: antes.autentique_id } } } });
+    assert.deepEqual(w.body, { legado: true });
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/reenviar`, { tk: tk.rh });
+    assert.equal(r.status, 200, 'pode reenviar de novo');
+});
+

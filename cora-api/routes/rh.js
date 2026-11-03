@@ -622,6 +622,16 @@ router.post('/contratos/:id/enviar', soStaff, h(async (req, res) => {
     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
 }));
 
+// Corrigir e reenviar: cancela o documento na Autentique e envia de novo com os dados atuais da ficha
+router.post('/contratos/:id/reenviar', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    const eu = await dbGet(`SELECT id, COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [req.auditInfo.userId]);
+    const r = await Contratos.reenviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName },
+        aprovadorEhAdmin: ehAdmin(req), autorId: req.auditInfo.userId });
+    await auditar(req, 'RH_CONTRATO_ENVIADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, signatarios: r.signatarios.length, reenvio: true });
+    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+}));
+
 // Cancelar (antes de assinar): desfaz a contratação como na recusa, sem evento para o n8n
 router.post('/contratos/:id/cancelar', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);

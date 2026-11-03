@@ -166,6 +166,28 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
 }
 
 /**
+ * "Corrigir e reenviar": contrato enviado com dado errado (ex.: e-mail digitado errado na ficha).
+ * Cancela o documento na Autentique, gera o PDF de novo com os dados atuais da ficha e envia outra vez.
+ * A contratação não é desfeita e o prazo de 10 dias recomeça.
+ */
+async function reenviar(db, { contrato, aprovador, aprovadorEhAdmin, autorId }) {
+    if (contrato.situacao !== 'enviado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Só dá para reenviar contrato enviado (este está "${contrato.situacao}").`);
+    const col = await db.dbGet(`SELECT email, perfil_erp FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
+    if (!col || !col.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador na ficha antes de reenviar.');
+    if (['admin', 'rh'].includes(col.perfil_erp) && !aprovadorEhAdmin) {
+        throw new RhError('RH_SEM_PERMISSAO', 403, 'Contrato com acesso Admin ou RH ao ERP precisa ser aprovado por Admin ou Super Admin.');
+    }
+    const u = await db.dbRun(`UPDATE rh_contratos SET situacao = 'aguardando_aprovacao', autentique_id = NULL, autentique_link = NULL, enviado_em = NULL,
+        ultimo_lembrete_em = NULL, erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND situacao = 'enviado'`, [contrato.id]);
+    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato mudou enquanto você agia. Recarregue a página.');
+    await cancelarNaAutentique(contrato.autentique_id);
+    await registrarAuditoria(db, { userId: autorId, acao: 'RH_CONTRATO_REENVIO', entidadeId: contrato.id, detalhes: { documento_anterior: contrato.autentique_id } });
+    let atual = await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]);
+    atual = await gerarPdf(db, { contrato: atual, autorId });
+    return enviar(db, { contrato: atual, aprovador, aprovadorEhAdmin });
+}
+
+/**
  * Webhook "documento finalizado": guarda o PDF assinado e ativa o colaborador.
  * Idempotente e re-executável: se uma etapa falhou (a Autentique reenvia), o reenvio completa o que faltou.
  */
@@ -288,4 +310,4 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
 }
 
 module.exports = { TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
-    enviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };
+    enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };

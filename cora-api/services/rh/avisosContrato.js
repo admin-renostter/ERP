@@ -84,6 +84,13 @@ function montar(tipo, { contrato, col, gestor, painelUrl, diasDesdeEnvio }) {
 async function enviarAviso(db, { contrato, tipo, enviar = enviarEmail, agora = new Date() }) {
     if (!TIPOS.includes(tipo)) throw new RhError('RH_AVISO_INVALIDO', 400, `Aviso desconhecido: ${tipo}.`);
     if (!QUANDO[tipo].includes(contrato.situacao)) return { enviados: 0, ignorado: true, situacao: contrato.situacao };
+    // reenvio cria outro fluxo de lembretes no n8n: no máximo um lembrete por dia, e nunca antes de 1 dia do envio
+    if (tipo === 'lembrete' || tipo === 'lembrete_rh') {
+        const recente = (d) => d && (agora - new Date(d)) < 20 * 3600000;
+        if (recente(contrato.enviado_em) || (tipo === 'lembrete' && recente(contrato.ultimo_lembrete_em))) {
+            return { enviados: 0, ignorado: true, situacao: contrato.situacao, motivo: 'lembrete recente' };
+        }
+    }
     let col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
     // recusa sem documentos apaga a ficha: o aviso ao RH usa o nome do candidato
     if (!col && tipo === 'contratacao_desfeita' && contrato.candidatura_id) {

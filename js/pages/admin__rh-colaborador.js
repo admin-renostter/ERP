@@ -27,6 +27,7 @@
   def('enviarContrato', function () { return typeof enviarContrato !== 'undefined' ? enviarContrato : undefined; }, function (v) { enviarContrato = v; });
   def('cancelarContrato', function () { return typeof cancelarContrato !== 'undefined' ? cancelarContrato : undefined; }, function (v) { cancelarContrato = v; });
   def('copiarLinkContrato', function () { return typeof copiarLinkContrato !== 'undefined' ? copiarLinkContrato : undefined; }, function (v) { copiarLinkContrato = v; });
+  def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
 })();
 /* ── fim do bloco de escopo ── */
 
@@ -375,6 +376,8 @@ function renderContrato() {
         linhas.push(`<p><small>Enviado em ${esc(dataHora(c.enviado_em))}. Sem assinatura em 10 dias, a contratação é desfeita.</small></p>`);
         if (c.ultimo_lembrete_em) linhas.push(`<p><small>Último lembrete: ${esc(dataHora(c.ultimo_lembrete_em))}</small></p>`);
         if (c.autentique_link) botoes.push('<button class="btn btn-ghost btn-sm" data-on-click="copiarLinkContrato()">Copiar link de assinatura</button>');
+        linhas.push(`<p><small>Assinatura pedida para <strong>${esc(col.email || '—')}</strong>. E-mail errado? Corrija em <em>Editar</em> e use "Corrigir e reenviar".</small></p>`);
+        botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="reenviarContrato('${c.id}')">Corrigir e reenviar</button>`);
     }
     if (c.situacao === 'assinado') {
         linhas.push(`<p><small>Assinado em ${esc(dataHora(c.assinado_em))}.</small></p>`);
@@ -408,6 +411,16 @@ async function enviarContrato(id) {
         toast('Contrato enviado', 'A pessoa recebe o pedido de assinatura por e-mail.', 'success');
         renderContrato();
     } catch (e) { avisarErro('Não foi possível enviar')(e); carregarContrato(); }
+}
+
+async function reenviarContrato(id) {
+    if (!window.confirm(`Reenviar o contrato?\n\nO pedido atual na Autentique é cancelado, o PDF é gerado de novo com os dados da ficha e um novo pedido vai para ${col.email || '(sem e-mail)'} e para o representante. O prazo de 10 dias recomeça.`)) return;
+    document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
+    try {
+        contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/reenviar`)).data;
+        toast('Contrato reenviado', `Pedido de assinatura enviado para ${col.email}.`, 'success');
+        await carregar();
+    } catch (e) { avisarErro('Não foi possível reenviar')(e); carregarContrato(); }
 }
 
 async function cancelarContrato(id) {
