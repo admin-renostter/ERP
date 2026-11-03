@@ -1,0 +1,217 @@
+From c8721a060deb223fafdf52e362d0a2f08285d6e1 Mon Sep 17 00:00:00 2001
+From: claude <claude@local>
+Date: Tue, 3 Nov 2026 22:35:54 +0000
+Subject: [PATCH] =?UTF-8?q?feat(rh):=20etapa=20Exclu=C3=ADdos=20no=20quadr?=
+ =?UTF-8?q?o=20com=20reativa=C3=A7=C3=A3o=20ao=20mudar=20a=20etapa?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KS2TuKhGRwEzcUsRg73or4
+---
+ admin/rh-vaga.html                           |  5 +++-
+ cora-api/services/rh/candidaturas.js         | 16 +++++++++----
+ cora-api/services/rh/retencao.js             |  4 ++--
+ cora-api/tests/rhContratosAssinatura.test.js | 17 +++++++++++++
+ js/pages/admin__rh-vaga.js                   | 25 +++++++++++++++-----
+ js/pages/admin__rh-vagas.js                  |  2 +-
+ 6 files changed, 54 insertions(+), 15 deletions(-)
+
+diff --git a/admin/rh-vaga.html b/admin/rh-vaga.html
+index 093655f..bfdf4be 100644
+--- a/admin/rh-vaga.html
++++ b/admin/rh-vaga.html
+@@ -12,8 +12,11 @@
+         .vaga-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
+         .vaga-cab h2 { margin: 0 0 4px; font-size: 1.15rem; }
+         .vaga-cab .meta { font-size: 0.8rem; color: var(--text-muted); }
+-        .quadro { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
++        /* o quadro rola dentro da página (antes a página toda ficava mais larga que a tela) */
++        .main-content, .page-body { min-width: 0; }
++        .quadro { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; max-width: 100%; }
+         .coluna { background: var(--bg-secondary, rgba(255,255,255,.03)); border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-height: 160px; display: flex; flex-direction: column; gap: 8px; }
++        .coluna[data-etapa="excluido"] { border-style: dashed; opacity: .85; }
+         .coluna h4 { margin: 0 0 4px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); display: flex; justify-content: space-between; }
+         .cartao { background: var(--bg-card, #161b22); color: var(--text-primary, #e6edf3); font: inherit; text-align: left; width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+         .cartao:hover, .cartao:focus-visible { border-color: var(--blue); outline: none; }
+diff --git a/cora-api/services/rh/candidaturas.js b/cora-api/services/rh/candidaturas.js
+index f54104d..d74c1e6 100644
+--- a/cora-api/services/rh/candidaturas.js
++++ b/cora-api/services/rh/candidaturas.js
+@@ -5,8 +5,10 @@
+ const crypto = require('crypto');
+ const { RhError } = require('./errors');
+ 
+-const ETAPAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta', 'contratado', 'reprovado', 'desistiu'];
+-const ETAPAS_FINAIS = ['contratado', 'reprovado', 'desistiu'];
++const ETAPAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta', 'contratado', 'reprovado', 'desistiu', 'excluido'];
++const ETAPAS_FINAIS = ['contratado', 'reprovado', 'desistiu', 'excluido'];
++// Excluída sai do quadro ativo; mudar a etapa dela de novo reativa (para qualquer etapa em andamento).
++const ETAPAS_ATIVAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta'];
+ const TIPOS_EVENTO = ['anotacao', 'entrevista_agendada', 'entrevista_realizada', 'avaliacao'];
+ const ORIGENS = ['site', 'manual', 'indicacao', 'banco_talentos'];
+ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+@@ -112,7 +114,10 @@ async function moverEtapa(db, { candidatura, para, motivo, autorId }) {
+     if (de === 'contratado') {
+         throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contratação já registrada: o colaborador existe. Para desfazer, desligue-o na ficha.');
+     }
+-    if (ETAPAS_FINAIS.includes(de) && para !== 'triagem') {
++    if (de === 'excluido' && !ETAPAS_ATIVAS.includes(para)) {
++        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Candidatura excluída: reative movendo para uma etapa em andamento (Recebido a Proposta).');
++    }
++    if (ETAPAS_FINAIS.includes(de) && de !== 'excluido' && para !== 'triagem' && para !== 'excluido') {
+         throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Candidatura encerrada ("${de}"): só é possível reabrir para triagem.`);
+     }
+     const m = txt(motivo, 2000);
+@@ -123,7 +128,8 @@ async function moverEtapa(db, { candidatura, para, motivo, autorId }) {
+         [para, para === 'reprovado' ? m : null, candidatura.id, de]
+     );
+     if (!r.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A candidatura mudou enquanto você agia. Recarregue a página.');
+-    await inserirEvento(db, candidatura.tenant_id, candidatura.id, { tipo: 'etapa', etapa_de: de, etapa_para: para, texto: m, autor_id: autorId });
++    const texto = de === 'excluido' ? ['Candidatura reativada', m].filter(Boolean).join(' — ') : m;
++    await inserirEvento(db, candidatura.tenant_id, candidatura.id, { tipo: 'etapa', etapa_de: de, etapa_para: para, texto, autor_id: autorId });
+     return db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [candidatura.id]);
+ }
+ 
+@@ -197,6 +203,6 @@ async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, a
+ }
+ 
+ module.exports = {
+-    ETAPAS, ETAPAS_FINAIS, TIPOS_EVENTO, ORIGENS,
++    ETAPAS, ETAPAS_FINAIS, ETAPAS_ATIVAS, TIPOS_EVENTO, ORIGENS,
+     normalizarEmail, notaAderencia, upsertCandidato, criarCandidatura, criarComCurriculo, vincularCurriculo, moverEtapa, registrarEvento, inserirEvento,
+ };
+diff --git a/cora-api/services/rh/retencao.js b/cora-api/services/rh/retencao.js
+index 6af2364..e937795 100644
+--- a/cora-api/services/rh/retencao.js
++++ b/cora-api/services/rh/retencao.js
+@@ -10,7 +10,7 @@ const { RhError } = require('./errors');
+ const { hojeBrasil, isoData } = require('./certificacoes');
+ 
+ const VAGAS_ATIVAS = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada'];
+-const FINAIS = ['contratado', 'reprovado', 'desistiu'];
++const FINAIS = ['contratado', 'reprovado', 'desistiu', 'excluido'];
+ 
+ function somarDias(iso, dias) { return new Date(Date.parse(iso + 'T00:00:00Z') + dias * 86400000).toISOString().slice(0, 10); }
+ function somarMeses(iso, meses) {
+@@ -38,7 +38,7 @@ async function calcularRetencao(db, { hoje = hojeBrasil(), tenantId = null } = {
+             out.push({ candidato_id: candidatoId, reter_ate: null, motivo: 'em_andamento' }); continue;
+         }
+         // data em que cada processo terminou para esta pessoa (nunca "hoje": senão o prazo nunca chegaria)
+-        const datas = cs.map((c) => (['reprovado', 'desistiu'].includes(c.etapa)
++        const datas = cs.map((c) => (['reprovado', 'desistiu', 'excluido'].includes(c.etapa)
+             ? isoData(c.etapa_desde || c.c_atualizado)
+             : isoData(c.encerrada_em || c.v_atualizado || c.c_atualizado))).filter(Boolean);
+         if (!cs.length) datas.push(isoData(todas[0].p_atualizado || todas[0].p_criado));
+diff --git a/cora-api/tests/rhContratosAssinatura.test.js b/cora-api/tests/rhContratosAssinatura.test.js
+index 97d6acf..e42985b 100644
+--- a/cora-api/tests/rhContratosAssinatura.test.js
++++ b/cora-api/tests/rhContratosAssinatura.test.js
+@@ -278,3 +278,20 @@ T('excluir ficha: só contratação desfeita, só Admin; arquivos apagados do di
+     assert.equal(r.status, 409);
+ });
+ 
++T('candidatura excluída: sai do andamento e volta (reativada) ao mudar a etapa', async () => {
++    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email) VALUES ('c_exc', 'Exc', 'exc@x.com')`);
++    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa) VALUES ('d_exc', 'vag_a', 'c_exc', 'proposta')`);
++    let r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'excluido' } });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'reprovado', motivo: 'x' } });
++    assert.equal(r.status, 409, 'de excluído só volta para etapa em andamento');
++    r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'entrevista' } });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    const ev = await db.dbGet(`SELECT texto FROM rh_eventos WHERE candidatura_id = 'd_exc' AND etapa_de = 'excluido'`);
++    assert.match(ev.texto, /reativada/);
++    // reprovado pode ir para Excluídos
++    await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'reprovado', motivo: 'perfil' } });
++    r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'excluido' } });
++    assert.equal(r.status, 200);
++});
++
+diff --git a/js/pages/admin__rh-vaga.js b/js/pages/admin__rh-vaga.js
+index 4805fb8..875145e 100644
+--- a/js/pages/admin__rh-vaga.js
++++ b/js/pages/admin__rh-vaga.js
+@@ -27,9 +27,11 @@ const VAGA_ID = new URLSearchParams(window.location.search).get('id');
+ 
+ const ETAPAS = [
+     ['recebido', 'Recebido'], ['triagem', 'Triagem'], ['entrevista', 'Entrevista'], ['teste_tecnico', 'Teste técnico'],
+-    ['proposta', 'Proposta'], ['contratado', 'Contratado'], ['reprovado', 'Reprovado'], ['desistiu', 'Desistiu'],
++    ['proposta', 'Proposta'], ['contratado', 'Contratado'], ['reprovado', 'Reprovado'], ['desistiu', 'Desistiu'], ['excluido', 'Excluídos'],
+ ];
+ const ROTULO = Object.fromEntries(ETAPAS);
++const ATIVAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta'];
++const confirmarExclusao = (nome) => window.confirm(`Mover ${nome} para Excluídos?\n\nA candidatura sai das etapas em andamento. Para reativar, é só mover de volta para uma etapa de Recebido a Proposta.`);
+ const ORIGEM = { site: 'Site', manual: 'Manual', indicacao: 'Indicação', banco_talentos: 'Banco de talentos' };
+ const SITUACAO = { rascunho: 'Rascunho', em_aprovacao: 'Em aprovação', ajustes_solicitados: 'Ajustes solicitados', aberta: 'Aberta', pausada: 'Pausada', preenchida: 'Preenchida', encerrada: 'Encerrada', rejeitada: 'Rejeitada' };
+ 
+@@ -167,9 +169,10 @@ async function moverSelecionado() {
+         return;
+     }
+     if (para === 'contratado') return abrirContratar();
++    if (para === 'excluido' && !confirmarExclusao(atual.candidato.nome)) return;
+     try {
+         await api('POST', `/candidaturas/${atual.id}/etapa`, { para });
+-        toast('Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
++        toast(atual.etapa === 'excluido' ? 'Candidatura reativada' : 'Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
+         await recarregarAtual();
+     } catch (e) { avisarErro('Não foi possível mover')(e); }
+ }
+@@ -308,8 +311,13 @@ function ligarArraste() {
+         arrastando = null;
+     });
+     quadro.addEventListener('dragover', (ev) => {
++        if (!arrastando) return;
++        // rolagem automática: perto da borda do quadro, ele anda para o lado (colunas fora da tela)
++        const r = quadro.getBoundingClientRect();
++        if (ev.clientX > r.right - 80) quadro.scrollLeft += 24;
++        else if (ev.clientX < r.left + 80) quadro.scrollLeft -= 24;
+         const col = ev.target.closest && ev.target.closest('.coluna[data-etapa]');
+-        if (!col || !arrastando) return;
++        if (!col) return;
+         ev.preventDefault();
+         ev.dataTransfer.dropEffect = 'move';
+         quadro.querySelectorAll('.coluna.alvo').forEach((c) => { if (c !== col) c.classList.remove('alvo'); });
+@@ -329,9 +337,14 @@ function ligarArraste() {
+ async function soltarEm(id, para) {
+     const c = candidaturas.find((x) => x.id === id);
+     if (!c || c.etapa === para) return;
+-    if (['contratado', 'reprovado', 'desistiu'].includes(c.etapa) && para !== 'triagem') {
+-        return toast('Candidatura encerrada', 'Só é possível reabrir para Triagem.', 'warning');
++    if (c.etapa === 'contratado') return toast('Já contratado', 'Para desfazer, cancele o contrato ou desligue na ficha do colaborador.', 'warning');
++    if (c.etapa === 'excluido' && !ATIVAS.includes(para)) {
++        return toast('Candidatura excluída', 'Para reativar, arraste para uma etapa de Recebido a Proposta.', 'warning');
++    }
++    if (['reprovado', 'desistiu'].includes(c.etapa) && !['triagem', 'excluido'].includes(para)) {
++        return toast('Candidatura encerrada', 'Só é possível reabrir para Triagem (ou mover para Excluídos).', 'warning');
+     }
++    if (para === 'excluido' && !confirmarExclusao(c.candidato.nome)) return;
+     try { atual = await api('GET', `/candidaturas/${encodeURIComponent(id)}`); }
+     catch (e) { return avisarErro('Não foi possível abrir')(e); }
+     if (para === 'reprovado') {
+@@ -348,7 +361,7 @@ async function soltarEm(id, para) {
+     }
+     try {
+         await api('POST', `/candidaturas/${encodeURIComponent(id)}/etapa`, { para });
+-        toast('Etapa atualizada', `${c.candidato.nome} → ${ROTULO[para]}`, 'success');
++        toast(c.etapa === 'excluido' ? 'Candidatura reativada' : 'Etapa atualizada', `${c.candidato.nome} → ${ROTULO[para]}`, 'success');
+         await recarregarAtual();
+     } catch (e) { avisarErro('Não foi possível mover')(e); }
+ }
+diff --git a/js/pages/admin__rh-vagas.js b/js/pages/admin__rh-vagas.js
+index 5e78348..bd6447b 100644
+--- a/js/pages/admin__rh-vagas.js
++++ b/js/pages/admin__rh-vagas.js
+@@ -30,7 +30,7 @@ const SITUACAO = {
+     pausada: ['Pausada', 'badge-gray'], preenchida: ['Preenchida', 'badge-blue'],
+     encerrada: ['Encerrada', 'badge-gray'], rejeitada: ['Rejeitada', 'badge-red'],
+ };
+-const ETAPA_ROTULO = { recebido: 'Recebidos', triagem: 'Triagem', entrevista: 'Entrevista', teste_tecnico: 'Teste', proposta: 'Proposta', contratado: 'Contratados', reprovado: 'Reprovados', desistiu: 'Desistiram' };
++const ETAPA_ROTULO = { recebido: 'Recebidos', triagem: 'Triagem', entrevista: 'Entrevista', teste_tecnico: 'Teste', proposta: 'Proposta', contratado: 'Contratados', reprovado: 'Reprovados', desistiu: 'Desistiram', excluido: 'Excluídos' };
+ const TIPO = { CLT: 'CLT', PJ: 'PJ', Estagio: 'Estágio', Freelancer: 'Freelancer' };
+ const MODALIDADE = { presencial: 'Presencial', hibrido: 'Híbrido', remoto: 'Remoto' };
+ 
+-- 
+2.43.0
+
