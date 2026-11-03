@@ -5,8 +5,10 @@
 const crypto = require('crypto');
 const { RhError } = require('./errors');
 
-const ETAPAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta', 'contratado', 'reprovado', 'desistiu'];
-const ETAPAS_FINAIS = ['contratado', 'reprovado', 'desistiu'];
+const ETAPAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta', 'contratado', 'reprovado', 'desistiu', 'excluido'];
+const ETAPAS_FINAIS = ['contratado', 'reprovado', 'desistiu', 'excluido'];
+// Excluída sai do quadro ativo; mudar a etapa dela de novo reativa (para qualquer etapa em andamento).
+const ETAPAS_ATIVAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta'];
 const TIPOS_EVENTO = ['anotacao', 'entrevista_agendada', 'entrevista_realizada', 'avaliacao'];
 const ORIGENS = ['site', 'manual', 'indicacao', 'banco_talentos'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -112,7 +114,10 @@ async function moverEtapa(db, { candidatura, para, motivo, autorId }) {
     if (de === 'contratado') {
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contratação já registrada: o colaborador existe. Para desfazer, desligue-o na ficha.');
     }
-    if (ETAPAS_FINAIS.includes(de) && para !== 'triagem') {
+    if (de === 'excluido' && !ETAPAS_ATIVAS.includes(para)) {
+        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Candidatura excluída: reative movendo para uma etapa em andamento (Recebido a Proposta).');
+    }
+    if (ETAPAS_FINAIS.includes(de) && de !== 'excluido' && para !== 'triagem' && para !== 'excluido') {
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Candidatura encerrada ("${de}"): só é possível reabrir para triagem.`);
     }
     const m = txt(motivo, 2000);
@@ -123,7 +128,8 @@ async function moverEtapa(db, { candidatura, para, motivo, autorId }) {
         [para, para === 'reprovado' ? m : null, candidatura.id, de]
     );
     if (!r.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A candidatura mudou enquanto você agia. Recarregue a página.');
-    await inserirEvento(db, candidatura.tenant_id, candidatura.id, { tipo: 'etapa', etapa_de: de, etapa_para: para, texto: m, autor_id: autorId });
+    const texto = de === 'excluido' ? ['Candidatura reativada', m].filter(Boolean).join(' — ') : m;
+    await inserirEvento(db, candidatura.tenant_id, candidatura.id, { tipo: 'etapa', etapa_de: de, etapa_para: para, texto, autor_id: autorId });
     return db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [candidatura.id]);
 }
 
@@ -197,6 +203,6 @@ async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, a
 }
 
 module.exports = {
-    ETAPAS, ETAPAS_FINAIS, TIPOS_EVENTO, ORIGENS,
+    ETAPAS, ETAPAS_FINAIS, ETAPAS_ATIVAS, TIPOS_EVENTO, ORIGENS,
     normalizarEmail, notaAderencia, upsertCandidato, criarCandidatura, criarComCurriculo, vincularCurriculo, moverEtapa, registrarEvento, inserirEvento,
 };

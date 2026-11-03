@@ -27,9 +27,11 @@ const VAGA_ID = new URLSearchParams(window.location.search).get('id');
 
 const ETAPAS = [
     ['recebido', 'Recebido'], ['triagem', 'Triagem'], ['entrevista', 'Entrevista'], ['teste_tecnico', 'Teste técnico'],
-    ['proposta', 'Proposta'], ['contratado', 'Contratado'], ['reprovado', 'Reprovado'], ['desistiu', 'Desistiu'],
+    ['proposta', 'Proposta'], ['contratado', 'Contratado'], ['reprovado', 'Reprovado'], ['desistiu', 'Desistiu'], ['excluido', 'Excluídos'],
 ];
 const ROTULO = Object.fromEntries(ETAPAS);
+const ATIVAS = ['recebido', 'triagem', 'entrevista', 'teste_tecnico', 'proposta'];
+const confirmarExclusao = (nome) => window.confirm(`Mover ${nome} para Excluídos?\n\nA candidatura sai das etapas em andamento. Para reativar, é só mover de volta para uma etapa de Recebido a Proposta.`);
 const ORIGEM = { site: 'Site', manual: 'Manual', indicacao: 'Indicação', banco_talentos: 'Banco de talentos' };
 const SITUACAO = { rascunho: 'Rascunho', em_aprovacao: 'Em aprovação', ajustes_solicitados: 'Ajustes solicitados', aberta: 'Aberta', pausada: 'Pausada', preenchida: 'Preenchida', encerrada: 'Encerrada', rejeitada: 'Rejeitada' };
 
@@ -167,9 +169,10 @@ async function moverSelecionado() {
         return;
     }
     if (para === 'contratado') return abrirContratar();
+    if (para === 'excluido' && !confirmarExclusao(atual.candidato.nome)) return;
     try {
         await api('POST', `/candidaturas/${atual.id}/etapa`, { para });
-        toast('Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
+        toast(atual.etapa === 'excluido' ? 'Candidatura reativada' : 'Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
         await recarregarAtual();
     } catch (e) { avisarErro('Não foi possível mover')(e); }
 }
@@ -308,8 +311,13 @@ function ligarArraste() {
         arrastando = null;
     });
     quadro.addEventListener('dragover', (ev) => {
+        if (!arrastando) return;
+        // rolagem automática: perto da borda do quadro, ele anda para o lado (colunas fora da tela)
+        const r = quadro.getBoundingClientRect();
+        if (ev.clientX > r.right - 80) quadro.scrollLeft += 24;
+        else if (ev.clientX < r.left + 80) quadro.scrollLeft -= 24;
         const col = ev.target.closest && ev.target.closest('.coluna[data-etapa]');
-        if (!col || !arrastando) return;
+        if (!col) return;
         ev.preventDefault();
         ev.dataTransfer.dropEffect = 'move';
         quadro.querySelectorAll('.coluna.alvo').forEach((c) => { if (c !== col) c.classList.remove('alvo'); });
@@ -329,9 +337,14 @@ function ligarArraste() {
 async function soltarEm(id, para) {
     const c = candidaturas.find((x) => x.id === id);
     if (!c || c.etapa === para) return;
-    if (['contratado', 'reprovado', 'desistiu'].includes(c.etapa) && para !== 'triagem') {
-        return toast('Candidatura encerrada', 'Só é possível reabrir para Triagem.', 'warning');
+    if (c.etapa === 'contratado') return toast('Já contratado', 'Para desfazer, cancele o contrato ou desligue na ficha do colaborador.', 'warning');
+    if (c.etapa === 'excluido' && !ATIVAS.includes(para)) {
+        return toast('Candidatura excluída', 'Para reativar, arraste para uma etapa de Recebido a Proposta.', 'warning');
     }
+    if (['reprovado', 'desistiu'].includes(c.etapa) && !['triagem', 'excluido'].includes(para)) {
+        return toast('Candidatura encerrada', 'Só é possível reabrir para Triagem (ou mover para Excluídos).', 'warning');
+    }
+    if (para === 'excluido' && !confirmarExclusao(c.candidato.nome)) return;
     try { atual = await api('GET', `/candidaturas/${encodeURIComponent(id)}`); }
     catch (e) { return avisarErro('Não foi possível abrir')(e); }
     if (para === 'reprovado') {
@@ -348,7 +361,7 @@ async function soltarEm(id, para) {
     }
     try {
         await api('POST', `/candidaturas/${encodeURIComponent(id)}/etapa`, { para });
-        toast('Etapa atualizada', `${c.candidato.nome} → ${ROTULO[para]}`, 'success');
+        toast(c.etapa === 'excluido' ? 'Candidatura reativada' : 'Etapa atualizada', `${c.candidato.nome} → ${ROTULO[para]}`, 'success');
         await recarregarAtual();
     } catch (e) { avisarErro('Não foi possível mover')(e); }
 }

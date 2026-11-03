@@ -10,7 +10,7 @@ const { RhError } = require('./errors');
 const { hojeBrasil, isoData } = require('./certificacoes');
 
 const VAGAS_ATIVAS = ['rascunho', 'em_aprovacao', 'ajustes_solicitados', 'aberta', 'pausada'];
-const FINAIS = ['contratado', 'reprovado', 'desistiu'];
+const FINAIS = ['contratado', 'reprovado', 'desistiu', 'excluido'];
 
 function somarDias(iso, dias) { return new Date(Date.parse(iso + 'T00:00:00Z') + dias * 86400000).toISOString().slice(0, 10); }
 function somarMeses(iso, meses) {
@@ -38,7 +38,7 @@ async function calcularRetencao(db, { hoje = hojeBrasil(), tenantId = null } = {
             out.push({ candidato_id: candidatoId, reter_ate: null, motivo: 'em_andamento' }); continue;
         }
         // data em que cada processo terminou para esta pessoa (nunca "hoje": senão o prazo nunca chegaria)
-        const datas = cs.map((c) => (['reprovado', 'desistiu'].includes(c.etapa)
+        const datas = cs.map((c) => (['reprovado', 'desistiu', 'excluido'].includes(c.etapa)
             ? isoData(c.etapa_desde || c.c_atualizado)
             : isoData(c.encerrada_em || c.v_atualizado || c.c_atualizado))).filter(Boolean);
         if (!cs.length) datas.push(isoData(todas[0].p_atualizado || todas[0].p_criado));

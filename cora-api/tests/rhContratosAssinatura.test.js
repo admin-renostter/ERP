@@ -278,3 +278,20 @@ T('excluir ficha: só contratação desfeita, só Admin; arquivos apagados do di
     assert.equal(r.status, 409);
 });
 
+T('candidatura excluída: sai do andamento e volta (reativada) ao mudar a etapa', async () => {
+    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email) VALUES ('c_exc', 'Exc', 'exc@x.com')`);
+    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa) VALUES ('d_exc', 'vag_a', 'c_exc', 'proposta')`);
+    let r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'excluido' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'reprovado', motivo: 'x' } });
+    assert.equal(r.status, 409, 'de excluído só volta para etapa em andamento');
+    r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'entrevista' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const ev = await db.dbGet(`SELECT texto FROM rh_eventos WHERE candidatura_id = 'd_exc' AND etapa_de = 'excluido'`);
+    assert.match(ev.texto, /reativada/);
+    // reprovado pode ir para Excluídos
+    await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'reprovado', motivo: 'perfil' } });
+    r = await app.call('POST', '/api/rh/candidaturas/d_exc/etapa', { tk: tk.rh, body: { para: 'excluido' } });
+    assert.equal(r.status, 200);
+});
+

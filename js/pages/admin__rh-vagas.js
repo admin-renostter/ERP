@@ -30,7 +30,7 @@ const SITUACAO = {
     pausada: ['Pausada', 'badge-gray'], preenchida: ['Preenchida', 'badge-blue'],
     encerrada: ['Encerrada', 'badge-gray'], rejeitada: ['Rejeitada', 'badge-red'],
 };
-const ETAPA_ROTULO = { recebido: 'Recebidos', triagem: 'Triagem', entrevista: 'Entrevista', teste_tecnico: 'Teste', proposta: 'Proposta', contratado: 'Contratados', reprovado: 'Reprovados', desistiu: 'Desistiram' };
+const ETAPA_ROTULO = { recebido: 'Recebidos', triagem: 'Triagem', entrevista: 'Entrevista', teste_tecnico: 'Teste', proposta: 'Proposta', contratado: 'Contratados', reprovado: 'Reprovados', desistiu: 'Desistiram', excluido: 'Excluídos' };
 const TIPO = { CLT: 'CLT', PJ: 'PJ', Estagio: 'Estágio', Freelancer: 'Freelancer' };
 const MODALIDADE = { presencial: 'Presencial', hibrido: 'Híbrido', remoto: 'Remoto' };
 

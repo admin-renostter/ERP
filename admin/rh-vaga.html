@@ -12,8 +12,11 @@
         .vaga-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
         .vaga-cab h2 { margin: 0 0 4px; font-size: 1.15rem; }
         .vaga-cab .meta { font-size: 0.8rem; color: var(--text-muted); }
-        .quadro { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+        /* o quadro rola dentro da página (antes a página toda ficava mais larga que a tela) */
+        .main-content, .page-body { min-width: 0; }
+        .quadro { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; max-width: 100%; }
         .coluna { background: var(--bg-secondary, rgba(255,255,255,.03)); border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-height: 160px; display: flex; flex-direction: column; gap: 8px; }
+        .coluna[data-etapa="excluido"] { border-style: dashed; opacity: .85; }
         .coluna h4 { margin: 0 0 4px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); display: flex; justify-content: space-between; }
         .cartao { background: var(--bg-card, #161b22); color: var(--text-primary, #e6edf3); font: inherit; text-align: left; width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
         .cartao:hover, .cartao:focus-visible { border-color: var(--blue); outline: none; }
