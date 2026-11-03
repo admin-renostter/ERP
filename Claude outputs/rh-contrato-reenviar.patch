@@ -1,0 +1,182 @@
+From 23ac430312be4285c38e82fe8182381bde79a403 Mon Sep 17 00:00:00 2001
+From: claude <claude@local>
+Date: Tue, 3 Nov 2026 22:02:49 +0000
+Subject: [PATCH] =?UTF-8?q?feat(rh):=20corrigir=20e=20reenviar=20contrato?=
+ =?UTF-8?q?=20(e-mail=20errado)=20sem=20desfazer=20a=20contrata=C3=A7?=
+ =?UTF-8?q?=C3=A3o?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KS2TuKhGRwEzcUsRg73or4
+---
+ cora-api/routes/rh.js                        | 10 ++++++++
+ cora-api/services/rh/avisosContrato.js       |  7 ++++++
+ cora-api/services/rh/contratos.js            | 24 +++++++++++++++++++-
+ cora-api/tests/rhContratosAssinatura.test.js | 22 ++++++++++++++++++
+ cora-api/tests/rhTelas.test.js               |  2 +-
+ js/pages/admin__rh-colaborador.js            | 13 +++++++++++
+ 6 files changed, 76 insertions(+), 2 deletions(-)
+
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index f94593a..5385de7 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -622,6 +622,16 @@ router.post('/contratos/:id/enviar', soStaff, h(async (req, res) => {
+     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+ }));
+ 
++// Corrigir e reenviar: cancela o documento na Autentique e envia de novo com os dados atuais da ficha
++router.post('/contratos/:id/reenviar', soStaff, h(async (req, res) => {
++    const ctr = await carregarContrato(req, req.params.id);
++    const eu = await dbGet(`SELECT id, COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [req.auditInfo.userId]);
++    const r = await Contratos.reenviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName },
++        aprovadorEhAdmin: ehAdmin(req), autorId: req.auditInfo.userId });
++    await auditar(req, 'RH_CONTRATO_ENVIADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, signatarios: r.signatarios.length, reenvio: true });
++    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
++}));
++
+ // Cancelar (antes de assinar): desfaz a contratação como na recusa, sem evento para o n8n
+ router.post('/contratos/:id/cancelar', soStaff, h(async (req, res) => {
+     const ctr = await carregarContrato(req, req.params.id);
+diff --git a/cora-api/services/rh/avisosContrato.js b/cora-api/services/rh/avisosContrato.js
+index ef4b65f..35ec7c3 100644
+--- a/cora-api/services/rh/avisosContrato.js
++++ b/cora-api/services/rh/avisosContrato.js
+@@ -84,6 +84,13 @@ function montar(tipo, { contrato, col, gestor, painelUrl, diasDesdeEnvio }) {
+ async function enviarAviso(db, { contrato, tipo, enviar = enviarEmail, agora = new Date() }) {
+     if (!TIPOS.includes(tipo)) throw new RhError('RH_AVISO_INVALIDO', 400, `Aviso desconhecido: ${tipo}.`);
+     if (!QUANDO[tipo].includes(contrato.situacao)) return { enviados: 0, ignorado: true, situacao: contrato.situacao };
++    // reenvio cria outro fluxo de lembretes no n8n: no máximo um lembrete por dia, e nunca antes de 1 dia do envio
++    if (tipo === 'lembrete' || tipo === 'lembrete_rh') {
++        const recente = (d) => d && (agora - new Date(d)) < 20 * 3600000;
++        if (recente(contrato.enviado_em) || (tipo === 'lembrete' && recente(contrato.ultimo_lembrete_em))) {
++            return { enviados: 0, ignorado: true, situacao: contrato.situacao, motivo: 'lembrete recente' };
++        }
++    }
+     let col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
+     // recusa sem documentos apaga a ficha: o aviso ao RH usa o nome do candidato
+     if (!col && tipo === 'contratacao_desfeita' && contrato.candidatura_id) {
+diff --git a/cora-api/services/rh/contratos.js b/cora-api/services/rh/contratos.js
+index 89f668f..a0bb940 100644
+--- a/cora-api/services/rh/contratos.js
++++ b/cora-api/services/rh/contratos.js
+@@ -165,6 +165,28 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
+     return { contrato: await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]), signatarios: signers.map((x) => x.email) };
+ }
+ 
++/**
++ * "Corrigir e reenviar": contrato enviado com dado errado (ex.: e-mail digitado errado na ficha).
++ * Cancela o documento na Autentique, gera o PDF de novo com os dados atuais da ficha e envia outra vez.
++ * A contratação não é desfeita e o prazo de 10 dias recomeça.
++ */
++async function reenviar(db, { contrato, aprovador, aprovadorEhAdmin, autorId }) {
++    if (contrato.situacao !== 'enviado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Só dá para reenviar contrato enviado (este está "${contrato.situacao}").`);
++    const col = await db.dbGet(`SELECT email, perfil_erp FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
++    if (!col || !col.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador na ficha antes de reenviar.');
++    if (['admin', 'rh'].includes(col.perfil_erp) && !aprovadorEhAdmin) {
++        throw new RhError('RH_SEM_PERMISSAO', 403, 'Contrato com acesso Admin ou RH ao ERP precisa ser aprovado por Admin ou Super Admin.');
++    }
++    const u = await db.dbRun(`UPDATE rh_contratos SET situacao = 'aguardando_aprovacao', autentique_id = NULL, autentique_link = NULL, enviado_em = NULL,
++        ultimo_lembrete_em = NULL, erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND situacao = 'enviado'`, [contrato.id]);
++    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato mudou enquanto você agia. Recarregue a página.');
++    await cancelarNaAutentique(contrato.autentique_id);
++    await registrarAuditoria(db, { userId: autorId, acao: 'RH_CONTRATO_REENVIO', entidadeId: contrato.id, detalhes: { documento_anterior: contrato.autentique_id } });
++    let atual = await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]);
++    atual = await gerarPdf(db, { contrato: atual, autorId });
++    return enviar(db, { contrato: atual, aprovador, aprovadorEhAdmin });
++}
++
+ /**
+  * Webhook "documento finalizado": guarda o PDF assinado e ativa o colaborador.
+  * Idempotente e re-executável: se uma etapa falhou (a Autentique reenvia), o reenvio completa o que faltou.
+@@ -288,4 +310,4 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
+ }
+ 
+ module.exports = { TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+-    enviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };
++    enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };
+diff --git a/cora-api/tests/rhContratosAssinatura.test.js b/cora-api/tests/rhContratosAssinatura.test.js
+index e4b2747..8dd4b2e 100644
+--- a/cora-api/tests/rhContratosAssinatura.test.js
++++ b/cora-api/tests/rhContratosAssinatura.test.js
+@@ -229,3 +229,25 @@ T('recusa reenviada depois de falha no meio completa o que faltou', async () =>
+     assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_eventos_saida WHERE tipo = 'rh.contrato.recusado' AND payload_json LIKE ?`, [`%${k.ctr}%`])).n), 1, 'sem evento duplicado');
+ });
+ 
++T('corrigir e reenviar: e-mail corrigido na ficha, documento antigo cancelado, novo PDF e novo envio', async () => {
++    const k = await novaContratacao({ email: 'errado@x.com' });
++    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
++    const antes = await db.dbGet(`SELECT autentique_id, pdf_arquivo_id FROM rh_contratos WHERE id = ?`, [k.ctr]);
++    let r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: { email: 'certo@x.com' } });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/reenviar`, { tk: tk.rh });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    assert.equal(r.body.data.situacao, 'enviado');
++    const depois = await db.dbGet(`SELECT autentique_id, pdf_arquivo_id FROM rh_contratos WHERE id = ?`, [k.ctr]);
++    assert.notEqual(depois.autentique_id, antes.autentique_id);
++    assert.notEqual(depois.pdf_arquivo_id, antes.pdf_arquivo_id);
++    assert.ok(fake.excluidos.includes(antes.autentique_id));
++    assert.equal(fake.enviados.at(-1).signers[0].email, 'certo@x.com');
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_colaboradores WHERE id = ?`, [k.col])).situacao, 'em_admissao');
++    // webhook do documento antigo não mexe no contrato (segue para o fluxo antigo)
++    const w = await webhook({ event: { type: 'document.finished', data: { object: { id: antes.autentique_id } } } });
++    assert.deepEqual(w.body, { legado: true });
++    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/reenviar`, { tk: tk.rh });
++    assert.equal(r.status, 200, 'pode reenviar de novo');
++});
++
+diff --git a/cora-api/tests/rhTelas.test.js b/cora-api/tests/rhTelas.test.js
+index 9451ee5..b625ab5 100644
+--- a/cora-api/tests/rhTelas.test.js
++++ b/cora-api/tests/rhTelas.test.js
+@@ -70,6 +70,6 @@ test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () =>
+ 
+ test('Fase 3b: seção Contrato na ficha', () => {
+     const ficha = ler('js/pages/admin__rh-colaborador.js');
+-    for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`']) assert.ok(ficha.includes(rota), rota);
++    for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`', '/reenviar`']) assert.ok(ficha.includes(rota), rota);
+     assert.match(ler('admin/rh-colaborador.html'), /id="cardContrato"/);
+ });
+diff --git a/js/pages/admin__rh-colaborador.js b/js/pages/admin__rh-colaborador.js
+index d69e23d..bc1e1bf 100644
+--- a/js/pages/admin__rh-colaborador.js
++++ b/js/pages/admin__rh-colaborador.js
+@@ -27,6 +27,7 @@
+   def('enviarContrato', function () { return typeof enviarContrato !== 'undefined' ? enviarContrato : undefined; }, function (v) { enviarContrato = v; });
+   def('cancelarContrato', function () { return typeof cancelarContrato !== 'undefined' ? cancelarContrato : undefined; }, function (v) { cancelarContrato = v; });
+   def('copiarLinkContrato', function () { return typeof copiarLinkContrato !== 'undefined' ? copiarLinkContrato : undefined; }, function (v) { copiarLinkContrato = v; });
++  def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
+ })();
+ /* ── fim do bloco de escopo ── */
+ 
+@@ -375,6 +376,8 @@ function renderContrato() {
+         linhas.push(`<p><small>Enviado em ${esc(dataHora(c.enviado_em))}. Sem assinatura em 10 dias, a contratação é desfeita.</small></p>`);
+         if (c.ultimo_lembrete_em) linhas.push(`<p><small>Último lembrete: ${esc(dataHora(c.ultimo_lembrete_em))}</small></p>`);
+         if (c.autentique_link) botoes.push('<button class="btn btn-ghost btn-sm" data-on-click="copiarLinkContrato()">Copiar link de assinatura</button>');
++        linhas.push(`<p><small>Assinatura pedida para <strong>${esc(col.email || '—')}</strong>. E-mail errado? Corrija em <em>Editar</em> e use "Corrigir e reenviar".</small></p>`);
++        botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="reenviarContrato('${c.id}')">Corrigir e reenviar</button>`);
+     }
+     if (c.situacao === 'assinado') {
+         linhas.push(`<p><small>Assinado em ${esc(dataHora(c.assinado_em))}.</small></p>`);
+@@ -410,6 +413,16 @@ async function enviarContrato(id) {
+     } catch (e) { avisarErro('Não foi possível enviar')(e); carregarContrato(); }
+ }
+ 
++async function reenviarContrato(id) {
++    if (!window.confirm(`Reenviar o contrato?\n\nO pedido atual na Autentique é cancelado, o PDF é gerado de novo com os dados da ficha e um novo pedido vai para ${col.email || '(sem e-mail)'} e para o representante. O prazo de 10 dias recomeça.`)) return;
++    document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
++    try {
++        contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/reenviar`)).data;
++        toast('Contrato reenviado', `Pedido de assinatura enviado para ${col.email}.`, 'success');
++        await carregar();
++    } catch (e) { avisarErro('Não foi possível reenviar')(e); carregarContrato(); }
++}
++
+ async function cancelarContrato(id) {
+     const aviso = contrato && contrato.candidatura_id
+         ? 'Cancelar a contratação? O link de assinatura deixa de valer, a candidatura volta para "Proposta" e esta ficha é apagada (ou desligada, se já tiver documentos).'
+-- 
+2.43.0
+
