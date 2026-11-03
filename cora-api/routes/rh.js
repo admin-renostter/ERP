@@ -564,13 +564,33 @@ router.get('/banco-talentos', soStaff, h(async (req, res) => {
     const rows = await dbAll(`SELECT p.id, p.nome, p.email, p.cidade, p.consentimento_em, p.reter_ate,
             (SELECT STRING_AGG(DISTINCT v.titulo, ', ') FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = p.id) AS vagas
         ${SQL_BANCO}${filtro} ORDER BY p.consentimento_em DESC LIMIT 100`, params);
-    res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate) })) });
+    // em quais vagas a pessoa já está (o convite mostra "já participa" ou "reativar")
+    const ids = rows.map((r) => r.id);
+    const part = ids.length ? await dbAll(`SELECT candidato_id, vaga_id, etapa FROM rh_candidaturas WHERE candidato_id IN (${ids.map(() => '?').join(',')})`, ids) : [];
+    res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate),
+        participacoes: part.filter((x) => x.candidato_id === r.id).map((x) => ({ vaga_id: x.vaga_id, etapa: x.etapa })) })) });
 }));
 
 router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res) => {
     const p = await dbGet(`SELECT p.* ${SQL_BANCO} AND p.id = ?`, [tenantOf(req), Cert.hojeBrasil(), req.params.candidatoId]);
     if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não está no banco de talentos.');
     const vaga = await carregarVaga(req, String((req.body && req.body.vaga_id) || ''));
+    if (vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+    // já tem candidatura nesta vaga: encerrada (reprovada, desistiu, excluída) é reativada; em andamento ou contratada, avisa
+    const ja = await dbGet(`SELECT id, etapa FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, p.id]);
+    if (ja) {
+        if (['reprovado', 'desistiu', 'excluido'].includes(ja.etapa)) {
+            const u = await dbRun(`UPDATE rh_candidaturas SET etapa = 'recebido', etapa_desde = CURRENT_TIMESTAMP, motivo_reprovacao = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND etapa = ?`, [ja.id, ja.etapa]);
+            if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A candidatura mudou enquanto você agia. Recarregue a página.');
+            await Cand.inserirEvento(db, tenantOf(req), ja.id, { tipo: 'etapa', etapa_de: ja.etapa, etapa_para: 'recebido',
+                texto: 'Candidatura reativada pelo banco de talentos', autor_id: req.auditInfo.userId });
+            await auditar(req, 'RH_BANCO_TALENTOS_CONVITE', 'rh_candidaturas', ja.id, { candidato: p.id, vaga: vaga.id, reativada: ja.etapa });
+            return res.status(200).json({ success: true, data: { id: ja.id, reativada: true } });
+        }
+        const ROT = { recebido: 'Recebido', triagem: 'Triagem', entrevista: 'Entrevista', teste_tecnico: 'Teste técnico', proposta: 'Proposta', contratado: 'Contratado' };
+        throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, `Esta pessoa já participa desta vaga (etapa "${ROT[ja.etapa] || ja.etapa}"). Abra o quadro da vaga para acompanhar.`);
+    }
     const anterior = await dbGet(`SELECT curriculo_arquivo_id, curriculo_texto FROM rh_candidaturas WHERE candidato_id = ?
         ORDER BY (curriculo_arquivo_id IS NULL), created_at DESC LIMIT 1`, [p.id]);
     const cdt = await Cand.criarCandidatura(db, {

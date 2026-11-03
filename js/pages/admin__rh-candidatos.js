@@ -51,7 +51,7 @@ async function carregarBanco() {
     const ul = document.getElementById('banco');
     try {
         bancoLista = await api('GET', '/banco-talentos?' + q.toString());
-        ul.innerHTML = bancoLista.length ? bancoLista.map((c) => `<li><div><strong>${esc(c.nome)}</strong><small>${esc(c.email || '')}${c.cidade ? ' · ' + esc(c.cidade) : ''} · candidatou-se a: ${esc(c.vagas || '—')} · no banco até ${fmtData(c.reter_ate)}</small></div>
+        ul.innerHTML = bancoLista.length ? bancoLista.map((c) => `<li><div><strong>${esc(c.nome)}</strong><small>${esc(c.email || '')}${c.cidade ? ' · ' + esc(c.cidade) : ''} · candidatou-se a: ${esc(c.vagas || '—')} · ${c.reter_ate ? 'no banco até ' + fmtData(c.reter_ate) : 'em processo seletivo (o prazo de 6 meses conta depois que o processo terminar)'}</small></div>
             <span class="acoes-linha"><button class="btn btn-primary btn-sm" data-on-click="abrirConvite('${c.id}')">Convidar para vaga</button></span></li>`).join('')
             : '<li class="td-muted">Ninguém no banco de talentos com esses filtros.</li>';
     } catch (e) { ul.innerHTML = `<li class="td-muted">${esc(e.message)}</li>`; }
@@ -65,7 +65,16 @@ async function abrirConvite(id) {
     openModal('modalConvite');
     try {
         const vagas = (await api('GET', '/vagas?situacao=aberta')) || [];
-        sel.innerHTML = vagas.length ? vagas.map((v) => `<option value="${esc(v.id)}">${esc(v.titulo)}</option>`).join('') : '<option value="">Nenhuma vaga aberta</option>';
+        const ROT = { recebido: 'Recebido', triagem: 'Triagem', entrevista: 'Entrevista', teste_tecnico: 'Teste técnico', proposta: 'Proposta',
+            contratado: 'Contratado', reprovado: 'Reprovado', desistiu: 'Desistiu', excluido: 'Excluído' };
+        const etapaEm = Object.fromEntries((convidando.participacoes || []).map((x) => [x.vaga_id, x.etapa]));
+        const opcoes = vagas.map((v) => {
+            const e = etapaEm[v.id];
+            if (!e) return `<option value="${esc(v.id)}">${esc(v.titulo)}</option>`;
+            if (['reprovado', 'desistiu', 'excluido'].includes(e)) return `<option value="${esc(v.id)}">${esc(v.titulo)} — reativar (estava em ${esc(ROT[e])})</option>`;
+            return `<option value="${esc(v.id)}" disabled>${esc(v.titulo)} — já participa (${esc(ROT[e] || e)})</option>`;
+        });
+        sel.innerHTML = opcoes.length ? '<option value="">Escolha a vaga…</option>' + opcoes.join('') : '<option value="">Nenhuma vaga aberta</option>';
     } catch (e) { sel.innerHTML = '<option value="">Não foi possível carregar</option>'; }
 }
 
@@ -74,9 +83,10 @@ async function confirmarConvite() {
     if (!vaga || !convidando) return toast('Escolha a vaga', '', 'warning');
     const btn = document.getElementById('btnConvidar'); btn.disabled = true;
     try {
-        await api('POST', `/banco-talentos/${encodeURIComponent(convidando.id)}/convidar`, { vaga_id: vaga });
+        const r = await api('POST', `/banco-talentos/${encodeURIComponent(convidando.id)}/convidar`, { vaga_id: vaga });
         closeModal('modalConvite');
-        toast('Candidatura criada', `${convidando.nome} está em "Recebido" no quadro da vaga.`, 'success');
+        toast(r && r.reativada ? 'Candidatura reativada' : 'Candidatura criada', `${convidando.nome} está em "Recebido" no quadro da vaga.`, 'success');
+        carregarBanco();
     } catch (e) { avisarErro('Não foi possível convidar')(e); } finally { btn.disabled = false; }
 }
 

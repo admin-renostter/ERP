@@ -58,8 +58,19 @@ T('convite cria candidatura com o currículo anterior; vaga fechada e duplicata 
     assert.equal(Number(cdt.nota_aderencia), 20, 'aderência recalculada para a nova vaga');
     r = await app.call('POST', '/api/rh/banco-talentos/c_sim/convidar', { tk: tk.rh, body: { vaga_id: 'vag_nova' } });
     assert.equal(r.status, 409);
+    assert.match(r.body.error.message || r.body.error, /já participa desta vaga \(etapa "Recebido"\)/);
     const log = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'RH_BANCO_TALENTOS_CONVITE'`);
     assert.equal(Number(log.n), 1);
+    // lista mostra em que vagas a pessoa já está
+    r = await app.call('GET', '/api/rh/banco-talentos', { tk: tk.rh });
+    const sim = r.body.data.find((c) => c.id === 'c_sim');
+    assert.ok(sim.participacoes.some((x) => x.vaga_id === 'vag_nova' && x.etapa === 'recebido'));
+    // candidatura excluída na vaga: o convite reativa em vez de duplicar
+    await db.dbRun(`UPDATE rh_candidaturas SET etapa = 'excluido' WHERE id = ?`, [cdt.id]);
+    r = await app.call('POST', '/api/rh/banco-talentos/c_sim/convidar', { tk: tk.rh, body: { vaga_id: 'vag_nova' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.data.id, r.body.data.reativada], [cdt.id, true]);
+    assert.equal((await db.dbGet(`SELECT etapa FROM rh_candidaturas WHERE id = ?`, [cdt.id])).etapa, 'recebido');
 });
 
 T('busca com % não vira coringa', async () => {
