@@ -28,6 +28,7 @@
   def('cancelarContrato', function () { return typeof cancelarContrato !== 'undefined' ? cancelarContrato : undefined; }, function (v) { cancelarContrato = v; });
   def('copiarLinkContrato', function () { return typeof copiarLinkContrato !== 'undefined' ? copiarLinkContrato : undefined; }, function (v) { copiarLinkContrato = v; });
   def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
+  def('excluirFicha', function () { return typeof excluirFicha !== 'undefined' ? excluirFicha : undefined; }, function (v) { excluirFicha = v; });
 })();
 /* ── fim do bloco de escopo ── */
 
@@ -109,6 +110,7 @@ function render() {
         }
     }
     if (STAFF && col.situacao !== 'desligado') acoes.push('<button class="btn btn-danger btn-sm" data-on-click="abrirDesligar()">Desligar</button>');
+    if (col.pode_excluir) acoes.push('<button class="btn btn-danger btn-sm" data-on-click="excluirFicha()">Excluir ficha</button>');
     document.getElementById('acoesTopo').innerHTML = acoes.join('');
     document.getElementById('btnEditar').style.display = STAFF && col.situacao !== 'desligado' ? '' : 'none';
 
@@ -421,6 +423,15 @@ async function reenviarContrato(id) {
         toast('Contrato reenviado', `Pedido de assinatura enviado para ${col.email}.`, 'success');
         await carregar();
     } catch (e) { avisarErro('Não foi possível reenviar')(e); carregarContrato(); }
+}
+
+async function excluirFicha() {
+    if (!window.confirm(`Excluir a ficha de ${col.nome}?\n\nA contratação foi desfeita e não houve vínculo. A ficha e os documentos anexados são apagados de vez; o histórico do contrato fica na auditoria. Não dá para desfazer.`)) return;
+    try {
+        await api('DELETE', `/colaboradores/${encodeURIComponent(COL_ID)}`);
+        toast('Ficha excluída', '', 'success');
+        setTimeout(() => { window.location.href = 'rh-colaboradores.html'; }, 800);
+    } catch (e) { avisarErro('Não foi possível excluir')(e); }
 }
 
 async function cancelarContrato(id) {

@@ -234,7 +234,17 @@ router.get('/colaboradores/:id', h(async (req, res) => {
             `SELECT l.user_name, l.created_at, l.ip_address, a.nome_original FROM logs_auditoria l JOIN rh_arquivos a ON a.id = l.entidade_id
              WHERE l.acao = 'RH_ARQUIVO_ABERTO' AND l.entidade_id IN (${ids.map(() => '?').join(',')}) ORDER BY l.created_at DESC LIMIT 20`, ids) : [];
     }
+    if (ehAdmin(req) && c.situacao === 'desligado') ficha.pode_excluir = !(await Contratos.bloqueioExclusao(db, c));
     res.json({ success: true, data: ficha });
+}));
+
+// Excluir a ficha de uma contratação desfeita (Admin/Super Admin). Nada que tenha virado vínculo pode ser excluído.
+router.delete('/colaboradores/:id', soStaff, h(async (req, res) => {
+    if (!ehAdmin(req)) throw new RhError('RH_SEM_PERMISSAO', 403, 'Só Admin ou Super Admin exclui fichas.');
+    const c = await carregarColaborador(req, req.params.id);
+    const r = await Contratos.excluirFicha(db, { colaborador: c });
+    await auditar(req, 'RH_COLABORADOR_EXCLUIDO', 'rh_colaboradores', c.id, { arquivos: r.arquivos, motivo: 'contratacao_desfeita' });
+    res.json({ success: true, data: { excluido: true, arquivos: r.arquivos } });
 }));
 
 router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {

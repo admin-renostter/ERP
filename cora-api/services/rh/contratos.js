@@ -309,5 +309,34 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
     return { avaliados: lista.length, expirados };
 }
 
-module.exports = { TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+
+/**
+ * Ficha de uma contratação desfeita (contrato cancelado, recusado ou expirado; nunca ativada e sem contrato assinado)
+ * pode ser excluída: não houve vínculo, então não há prazo legal de guarda. Devolve o motivo do bloqueio ou null.
+ */
+async function bloqueioExclusao(db, colaborador) {
+    if (colaborador.situacao !== 'desligado') return 'Só fichas desligadas podem ser excluídas.';
+    if (colaborador.usuario_id) return 'Esta pessoa teve acesso ao ERP: a ficha fica guardada pelo prazo legal.';
+    const assinado = await db.dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao = 'assinado'`, [colaborador.id]);
+    if (assinado) return 'Há contrato assinado: a ficha fica guardada pelo prazo legal.';
+    const desfeito = await db.dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('cancelado', 'recusado', 'expirado')`, [colaborador.id]);
+    if (!desfeito) return 'Só fichas de contratação desfeita (contrato cancelado, recusado ou expirado) podem ser excluídas.';
+    const ativado = await db.dbGet(`SELECT id FROM logs_auditoria WHERE acao = 'RH_COLABORADOR_ATIVADO' AND entidade_id = ?`, [colaborador.id]);
+    if (ativado) return 'Esta pessoa chegou a ser ativada: a ficha fica guardada pelo prazo legal.';
+    return null;
+}
+
+/** Exclui a ficha e os arquivos dela (do disco também). Os contratos ficam no histórico, sem os arquivos. */
+async function excluirFicha(db, { colaborador }) {
+    const motivo = await bloqueioExclusao(db, colaborador);
+    if (motivo) throw new RhError('RH_EXCLUSAO_BLOQUEADA', 409, motivo);
+    const arquivos = await db.dbAll(`SELECT id, caminho FROM rh_arquivos WHERE dono_tipo = 'colaborador' AND dono_id = ?`, [colaborador.id]);
+    await db.dbRun(`UPDATE rh_arquivos SET removido_em = COALESCE(removido_em, CURRENT_TIMESTAMP) WHERE dono_tipo = 'colaborador' AND dono_id = ?`, [colaborador.id]);
+    await db.dbRun(`DELETE FROM rh_colaboradores WHERE id = ? AND situacao = 'desligado'`, [colaborador.id]);
+    const fs = require('fs');
+    for (const a of arquivos) { try { fs.unlinkSync(a.caminho); } catch (_) { /* já não existe */ } }
+    return { arquivos: arquivos.length };
+}
+
+module.exports = { bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
     enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };

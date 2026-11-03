@@ -251,3 +251,30 @@ T('corrigir e reenviar: e-mail corrigido na ficha, documento antigo cancelado, n
     assert.equal(r.status, 200, 'pode reenviar de novo');
 });
 
+T('excluir ficha: só contratação desfeita, só Admin; arquivos apagados do disco', async () => {
+    const k = await novaContratacao({ email: 'mel@x.com' });
+    const fs2 = require('fs');
+    let r = await app.call('DELETE', `/api/rh/colaboradores/${k.col}`, { tk: tk.adm });
+    assert.equal(r.status, 409, 'em admissão não exclui');
+    await db.dbRun(`INSERT INTO rh_arquivos (id, tenant_id, dono_tipo, dono_id, categoria, nome_original, mime, tamanho, sha256, caminho)
+        VALUES ('arq_mel', 'tnt_default', 'colaborador', ?, 'aso', 'aso.pdf', 'application/pdf', 10, 'x', '/nao/existe')`, [k.col]);
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/cancelar`, { tk: tk.rh });
+    assert.equal(r.body.data.colaborador, 'desligado');
+    const pdf = (await db.dbGet(`SELECT a.caminho FROM rh_contratos c JOIN rh_arquivos a ON a.id = c.pdf_arquivo_id WHERE c.id = ?`, [k.ctr])).caminho;
+    r = await app.call('GET', `/api/rh/colaboradores/${k.col}`, { tk: tk.adm });
+    assert.equal(r.body.data.pode_excluir, true);
+    r = await app.call('GET', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh });
+    assert.equal(r.body.data.pode_excluir, undefined, 'RH não vê o botão');
+    r = await app.call('DELETE', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh });
+    assert.equal(r.status, 403);
+    r = await app.call('DELETE', `/api/rh/colaboradores/${k.col}`, { tk: tk.adm });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(await db.dbGet(`SELECT id FROM rh_colaboradores WHERE id = ?`, [k.col]), undefined);
+    assert.equal(fs2.existsSync(pdf), false, 'PDF do contrato apagado do disco');
+    assert.ok(await db.dbGet(`SELECT id FROM logs_auditoria WHERE acao = 'RH_COLABORADOR_EXCLUIDO' AND entidade_id = ?`, [k.col]));
+    // ficha desligada de quem foi ativado (contrato assinado) não pode ser excluída
+    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao) VALUES ('col_real', 'Real', 'CLT', 'desligado')`);
+    r = await app.call('DELETE', `/api/rh/colaboradores/col_real`, { tk: tk.adm });
+    assert.equal(r.status, 409);
+});
+
