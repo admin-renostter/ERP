@@ -1,0 +1,168 @@
+From be314e4147f99656c124cb683e0b5e85a471304b Mon Sep 17 00:00:00 2001
+From: claude <claude@local>
+Date: Tue, 3 Nov 2026 22:13:46 +0000
+Subject: [PATCH] =?UTF-8?q?feat(rh):=20excluir=20ficha=20de=20contrata?=
+ =?UTF-8?q?=C3=A7=C3=A3o=20desfeita=20(Admin/Super=20Admin)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KS2TuKhGRwEzcUsRg73or4
+---
+ cora-api/routes/rh.js                        | 10 +++++++
+ cora-api/services/rh/contratos.js            | 31 +++++++++++++++++++-
+ cora-api/tests/rhContratosAssinatura.test.js | 27 +++++++++++++++++
+ cora-api/tests/rhTelas.test.js               |  1 +
+ js/pages/admin__rh-colaborador.js            | 11 +++++++
+ 5 files changed, 79 insertions(+), 1 deletion(-)
+
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index 5385de7..fcab8e1 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -234,9 +234,19 @@ router.get('/colaboradores/:id', h(async (req, res) => {
+             `SELECT l.user_name, l.created_at, l.ip_address, a.nome_original FROM logs_auditoria l JOIN rh_arquivos a ON a.id = l.entidade_id
+              WHERE l.acao = 'RH_ARQUIVO_ABERTO' AND l.entidade_id IN (${ids.map(() => '?').join(',')}) ORDER BY l.created_at DESC LIMIT 20`, ids) : [];
+     }
++    if (ehAdmin(req) && c.situacao === 'desligado') ficha.pode_excluir = !(await Contratos.bloqueioExclusao(db, c));
+     res.json({ success: true, data: ficha });
+ }));
+ 
++// Excluir a ficha de uma contratação desfeita (Admin/Super Admin). Nada que tenha virado vínculo pode ser excluído.
++router.delete('/colaboradores/:id', soStaff, h(async (req, res) => {
++    if (!ehAdmin(req)) throw new RhError('RH_SEM_PERMISSAO', 403, 'Só Admin ou Super Admin exclui fichas.');
++    const c = await carregarColaborador(req, req.params.id);
++    const r = await Contratos.excluirFicha(db, { colaborador: c });
++    await auditar(req, 'RH_COLABORADOR_EXCLUIDO', 'rh_colaboradores', c.id, { arquivos: r.arquivos, motivo: 'contratacao_desfeita' });
++    res.json({ success: true, data: { excluido: true, arquivos: r.arquivos } });
++}));
++
+ router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
+     const c = await carregarColaborador(req, req.params.id);
+     if (c.situacao === 'desligado') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Colaborador desligado não pode ser editado.');
+diff --git a/cora-api/services/rh/contratos.js b/cora-api/services/rh/contratos.js
+index a0bb940..d0815c3 100644
+--- a/cora-api/services/rh/contratos.js
++++ b/cora-api/services/rh/contratos.js
+@@ -309,5 +309,34 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
+     return { avaliados: lista.length, expirados };
+ }
+ 
+-module.exports = { TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
++
++/**
++ * Ficha de uma contratação desfeita (contrato cancelado, recusado ou expirado; nunca ativada e sem contrato assinado)
++ * pode ser excluída: não houve vínculo, então não há prazo legal de guarda. Devolve o motivo do bloqueio ou null.
++ */
++async function bloqueioExclusao(db, colaborador) {
++    if (colaborador.situacao !== 'desligado') return 'Só fichas desligadas podem ser excluídas.';
++    if (colaborador.usuario_id) return 'Esta pessoa teve acesso ao ERP: a ficha fica guardada pelo prazo legal.';
++    const assinado = await db.dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao = 'assinado'`, [colaborador.id]);
++    if (assinado) return 'Há contrato assinado: a ficha fica guardada pelo prazo legal.';
++    const desfeito = await db.dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('cancelado', 'recusado', 'expirado')`, [colaborador.id]);
++    if (!desfeito) return 'Só fichas de contratação desfeita (contrato cancelado, recusado ou expirado) podem ser excluídas.';
++    const ativado = await db.dbGet(`SELECT id FROM logs_auditoria WHERE acao = 'RH_COLABORADOR_ATIVADO' AND entidade_id = ?`, [colaborador.id]);
++    if (ativado) return 'Esta pessoa chegou a ser ativada: a ficha fica guardada pelo prazo legal.';
++    return null;
++}
++
++/** Exclui a ficha e os arquivos dela (do disco também). Os contratos ficam no histórico, sem os arquivos. */
++async function excluirFicha(db, { colaborador }) {
++    const motivo = await bloqueioExclusao(db, colaborador);
++    if (motivo) throw new RhError('RH_EXCLUSAO_BLOQUEADA', 409, motivo);
++    const arquivos = await db.dbAll(`SELECT id, caminho FROM rh_arquivos WHERE dono_tipo = 'colaborador' AND dono_id = ?`, [colaborador.id]);
++    await db.dbRun(`UPDATE rh_arquivos SET removido_em = COALESCE(removido_em, CURRENT_TIMESTAMP) WHERE dono_tipo = 'colaborador' AND dono_id = ?`, [colaborador.id]);
++    await db.dbRun(`DELETE FROM rh_colaboradores WHERE id = ? AND situacao = 'desligado'`, [colaborador.id]);
++    const fs = require('fs');
++    for (const a of arquivos) { try { fs.unlinkSync(a.caminho); } catch (_) { /* já não existe */ } }
++    return { arquivos: arquivos.length };
++}
++
++module.exports = { bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+     enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };
+diff --git a/cora-api/tests/rhContratosAssinatura.test.js b/cora-api/tests/rhContratosAssinatura.test.js
+index 8dd4b2e..97d6acf 100644
+--- a/cora-api/tests/rhContratosAssinatura.test.js
++++ b/cora-api/tests/rhContratosAssinatura.test.js
+@@ -251,3 +251,30 @@ T('corrigir e reenviar: e-mail corrigido na ficha, documento antigo cancelado, n
+     assert.equal(r.status, 200, 'pode reenviar de novo');
+ });
+ 
++T('excluir ficha: só contratação desfeita, só Admin; arquivos apagados do disco', async () => {
++    const k = await novaContratacao({ email: 'mel@x.com' });
++    const fs2 = require('fs');
++    let r = await app.call('DELETE', `/api/rh/colaboradores/${k.col}`, { tk: tk.adm });
++    assert.equal(r.status, 409, 'em admissão não exclui');
++    await db.dbRun(`INSERT INTO rh_arquivos (id, tenant_id, dono_tipo, dono_id, categoria, nome_original, mime, tamanho, sha256, caminho)
++        VALUES ('arq_mel', 'tnt_default', 'colaborador', ?, 'aso', 'aso.pdf', 'application/pdf', 10, 'x', '/nao/existe')`, [k.col]);
++    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/cancelar`, { tk: tk.rh });
++    assert.equal(r.body.data.colaborador, 'desligado');
++    const pdf = (await db.dbGet(`SELECT a.caminho FROM rh_contratos c JOIN rh_arquivos a ON a.id = c.pdf_arquivo_id WHERE c.id = ?`, [k.ctr])).caminho;
++    r = await app.call('GET', `/api/rh/colaboradores/${k.col}`, { tk: tk.adm });
++    assert.equal(r.body.data.pode_excluir, true);
++    r = await app.call('GET', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh });
++    assert.equal(r.body.data.pode_excluir, undefined, 'RH não vê o botão');
++    r = await app.call('DELETE', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh });
++    assert.equal(r.status, 403);
++    r = await app.call('DELETE', `/api/rh/colaboradores/${k.col}`, { tk: tk.adm });
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    assert.equal(await db.dbGet(`SELECT id FROM rh_colaboradores WHERE id = ?`, [k.col]), undefined);
++    assert.equal(fs2.existsSync(pdf), false, 'PDF do contrato apagado do disco');
++    assert.ok(await db.dbGet(`SELECT id FROM logs_auditoria WHERE acao = 'RH_COLABORADOR_EXCLUIDO' AND entidade_id = ?`, [k.col]));
++    // ficha desligada de quem foi ativado (contrato assinado) não pode ser excluída
++    await db.dbRun(`INSERT INTO rh_colaboradores (id, nome, tipo_contrato, situacao) VALUES ('col_real', 'Real', 'CLT', 'desligado')`);
++    r = await app.call('DELETE', `/api/rh/colaboradores/col_real`, { tk: tk.adm });
++    assert.equal(r.status, 409);
++});
++
+diff --git a/cora-api/tests/rhTelas.test.js b/cora-api/tests/rhTelas.test.js
+index b625ab5..6631b0f 100644
+--- a/cora-api/tests/rhTelas.test.js
++++ b/cora-api/tests/rhTelas.test.js
+@@ -71,5 +71,6 @@ test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () =>
+ test('Fase 3b: seção Contrato na ficha', () => {
+     const ficha = ler('js/pages/admin__rh-colaborador.js');
+     for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`', '/reenviar`']) assert.ok(ficha.includes(rota), rota);
++    for (const rota of ['excluirFicha', "'DELETE'"]) assert.ok(ficha.includes(rota), rota);
+     assert.match(ler('admin/rh-colaborador.html'), /id="cardContrato"/);
+ });
+diff --git a/js/pages/admin__rh-colaborador.js b/js/pages/admin__rh-colaborador.js
+index bc1e1bf..4e4735e 100644
+--- a/js/pages/admin__rh-colaborador.js
++++ b/js/pages/admin__rh-colaborador.js
+@@ -28,6 +28,7 @@
+   def('cancelarContrato', function () { return typeof cancelarContrato !== 'undefined' ? cancelarContrato : undefined; }, function (v) { cancelarContrato = v; });
+   def('copiarLinkContrato', function () { return typeof copiarLinkContrato !== 'undefined' ? copiarLinkContrato : undefined; }, function (v) { copiarLinkContrato = v; });
+   def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
++  def('excluirFicha', function () { return typeof excluirFicha !== 'undefined' ? excluirFicha : undefined; }, function (v) { excluirFicha = v; });
+ })();
+ /* ── fim do bloco de escopo ── */
+ 
+@@ -109,6 +110,7 @@ function render() {
+         }
+     }
+     if (STAFF && col.situacao !== 'desligado') acoes.push('<button class="btn btn-danger btn-sm" data-on-click="abrirDesligar()">Desligar</button>');
++    if (col.pode_excluir) acoes.push('<button class="btn btn-danger btn-sm" data-on-click="excluirFicha()">Excluir ficha</button>');
+     document.getElementById('acoesTopo').innerHTML = acoes.join('');
+     document.getElementById('btnEditar').style.display = STAFF && col.situacao !== 'desligado' ? '' : 'none';
+ 
+@@ -423,6 +425,15 @@ async function reenviarContrato(id) {
+     } catch (e) { avisarErro('Não foi possível reenviar')(e); carregarContrato(); }
+ }
+ 
++async function excluirFicha() {
++    if (!window.confirm(`Excluir a ficha de ${col.nome}?\n\nA contratação foi desfeita e não houve vínculo. A ficha e os documentos anexados são apagados de vez; o histórico do contrato fica na auditoria. Não dá para desfazer.`)) return;
++    try {
++        await api('DELETE', `/colaboradores/${encodeURIComponent(COL_ID)}`);
++        toast('Ficha excluída', '', 'success');
++        setTimeout(() => { window.location.href = 'rh-colaboradores.html'; }, 800);
++    } catch (e) { avisarErro('Não foi possível excluir')(e); }
++}
++
+ async function cancelarContrato(id) {
+     const aviso = contrato && contrato.candidatura_id
+         ? 'Cancelar a contratação? O link de assinatura deixa de valer, a candidatura volta para "Proposta" e esta ficha é apagada (ou desligada, se já tiver documentos).'
+-- 
+2.43.0
+
