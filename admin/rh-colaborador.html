@@ -164,6 +164,20 @@
                     <div class="form-group"><label class="form-label" for="eSalario">Salário / valor</label><input class="form-input" id="eSalario" maxlength="80" /></div>
                     <div class="form-group"><label class="form-label" for="eCpf">CPF (deixe vazio para manter)</label><input class="form-input" id="eCpf" maxlength="14" inputmode="numeric" /></div>
                 </div>
+                <p class="td-muted" style="margin:4px 0 8px;font-size:.8rem">Dados para o contrato (RG, PIS e CTPS ficam cifrados, como o CPF).</p>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eNacionalidade">Nacionalidade</label><input class="form-input" id="eNacionalidade" maxlength="60" placeholder="brasileiro(a)" /></div>
+                    <div class="form-group"><label class="form-label" for="eEstadoCivil">Estado civil</label><select class="form-input" id="eEstadoCivil"><option value="">—</option><option>solteiro(a)</option><option>casado(a)</option><option>união estável</option><option>divorciado(a)</option><option>separado(a)</option><option>viúvo(a)</option></select></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eRg">RG</label><input class="form-input" id="eRg" maxlength="20" /></div>
+                    <div class="form-group"><label class="form-label" for="ePis">PIS/NIS</label><input class="form-input" id="ePis" maxlength="20" inputmode="numeric" /></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eCtps">CTPS (número/série)</label><input class="form-input" id="eCtps" maxlength="30" /></div>
+                    <div class="form-group"></div>
+                </div>
+                <div class="form-group"><label class="form-label" for="eEndereco">Endereço completo</label><input class="form-input" id="eEndereco" maxlength="300" placeholder="Rua, número, complemento, bairro, cidade/UF, CEP" /></div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label" for="eGestor">Gestor</label><select class="form-input" id="eGestor"><option value="">— Sem gestor —</option></select></div>
                     <div class="form-group"><label class="form-label" for="ePerfil">Acesso ao ERP</label>
@@ -242,7 +256,7 @@
     <script src="../js/storage.js"></script>
     <script src="../js/auth.js"></script>
     <script src="../js/utils.js"></script>
-    <script src="../js/pages/admin__rh-colaborador.js?v=20261104b"></script>
+    <script src="../js/pages/admin__rh-colaborador.js?v=20261104c"></script>
 </body>
 
 </html>

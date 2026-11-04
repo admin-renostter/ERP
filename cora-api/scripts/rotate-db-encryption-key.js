@@ -26,6 +26,9 @@ const COLS = [
     { table: 'bancos_cadastrados', id: 'id', col: 'webhook_secret_encrypted' },
     { table: 'rh_colaboradores', id: 'id', col: 'cpf_cifrado' },
     { table: 'rh_colaboradores', id: 'id', col: 'salario_cifrado' },
+    { table: 'rh_colaboradores', id: 'id', col: 'rg_cifrado' },
+    { table: 'rh_colaboradores', id: 'id', col: 'pis_cifrado' },
+    { table: 'rh_colaboradores', id: 'id', col: 'ctps_cifrado' },
 ];
 
 const keyOf = (raw) => Buffer.from(String(raw), 'utf8').slice(0, 32); // igual ao crypto.js

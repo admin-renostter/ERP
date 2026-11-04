@@ -266,13 +266,24 @@ router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
     if (campos.cpf_cifrado && await Colab.cpfEmUso(db, { tenantId: tenantOf(req), cpfCifrado: campos.cpf_cifrado, cpfFinal: campos.cpf_final, excetoId: c.id })) {
         throw new RhError('RH_CPF_DUPLICADO', 409, 'Este CPF já pertence a outro colaborador.');
     }
+    // contrato já enviado: tipo de contrato não muda por aqui (cancele ou use "Corrigir e reenviar")
+    const aberto = await dbGet(`SELECT * FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')
+        ORDER BY created_at DESC LIMIT 1`, [c.id]);
+    if (aberto && campos.tipo_contrato && campos.tipo_contrato !== c.tipo_contrato && ['enviando', 'enviado'].includes(aberto.situacao)) {
+        throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato já foi enviado para assinatura: cancele a contratação para mudar o tipo de contrato.');
+    }
     const cols = Object.keys(campos);
+    const avisos = {};
     if (cols.length) {
         await dbRun(`UPDATE rh_colaboradores SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
             [...cols.map((k) => campos[k]), c.id]);
         await auditar(req, 'RH_COLABORADOR_EDITADO', 'rh_colaboradores', c.id, { campos: cols.map((k) => k.replace('_cifrado', '')) });
+        // o cadastro do candidato acompanha (o erro não volta numa recontratação ou convite)
+        avisos.candidato = await Contratos.sincronizarCandidato(db, { colaborador: c, campos, tenantId: tenantOf(req) });
+        // contrato ainda não enviado: o PDF é refeito com os dados novos
+        if (aberto) avisos.contrato = await Contratos.aposEdicao(db, { contrato: aberto, campos, autorId: req.auditInfo.userId });
     }
-    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
+    res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)), avisos });
 }));
 
 router.post('/colaboradores/:id/cpf', soStaff, h(async (req, res) => {
@@ -642,6 +653,13 @@ router.post('/contratos/:id/gerar', soStaff, h(async (req, res) => {
     const ctr = await Contratos.gerarPdf(db, { contrato: await carregarContrato(req, req.params.id), autorId: req.auditInfo.userId });
     await auditar(req, 'RH_CONTRATO_GERADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, modelo: ctr.template_slug });
     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+}));
+
+// Aviso de e-mail possivelmente digitado errado (antes de enviar o contrato)
+router.get('/colaboradores/:id/conferir-email', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    if (!c.email) return res.json({ success: true, data: { suspeito: true, motivo: 'Colaborador sem e-mail.' } });
+    res.json({ success: true, data: { email: c.email, ...(await require('../services/rh/conferirEmail').conferirEmail(c.email)) } });
 }));
 
 router.post('/contratos/:id/enviar', soStaff, h(async (req, res) => {

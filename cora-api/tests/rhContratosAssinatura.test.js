@@ -295,3 +295,66 @@ T('candidatura excluída: sai do andamento e volta (reativada) ao mudar a etapa'
     assert.equal(r.status, 200);
 });
 
+
+T('editar a ficha antes do envio: PDF refeito, candidato corrigido junto, dados de qualificação no contrato', async () => {
+    const k = await novaContratacao({ email: 'nina@gmial.com' });
+    const antes = await db.dbGet(`SELECT pdf_arquivo_id FROM rh_contratos WHERE id = ?`, [k.ctr]);
+    let r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: {
+        email: 'nina@gmail.com', rg: '12.345.678-9', pis: '120.54321.99-1', ctps: '1234567 série 001', nacionalidade: 'brasileira',
+        estado_civil: 'solteiro(a)', endereco: 'Rua A, 10 - São Paulo/SP' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.avisos, { candidato: 'atualizado', contrato: 'regerado' });
+    assert.equal(r.body.data.rg, '12.345.678-9', 'staff vê o RG aberto');
+    const depois = await db.dbGet(`SELECT pdf_arquivo_id, situacao FROM rh_contratos WHERE id = ?`, [k.ctr]);
+    assert.notEqual(depois.pdf_arquivo_id, antes.pdf_arquivo_id);
+    assert.equal(depois.situacao, 'aguardando_aprovacao');
+    const cand = await db.dbGet(`SELECT p.email FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id WHERE c.id = ?`, [k.cand]);
+    assert.equal(cand.email, 'nina@gmail.com');
+    const row = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [k.col]);
+    assert.ok(row.rg_cifrado && !row.rg_cifrado.includes('12.345'), 'RG cifrado no banco');
+    const d = Contratos.dadosDoContrato(row);
+    assert.deepEqual([d.colaborador.rg, d.colaborador.estado_civil, d.colaborador.endereco], ['12.345.678-9', 'solteiro(a)', 'Rua A, 10 - São Paulo/SP']);
+    r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: { pis: '123' } });
+    assert.equal(r.status, 400, 'PIS com 11 dígitos');
+    r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: { estado_civil: 'enrolado' } });
+    assert.equal(r.status, 400);
+    // ficha mudou sem refazer o PDF (simulado): o envio refaz antes de mandar
+    await db.dbRun(`UPDATE rh_colaboradores SET cargo = 'Supervisor', updated_at = CURRENT_TIMESTAMP + INTERVAL '1 minute' WHERE id = ?`, [k.col]);
+    const pdfAntes = (await db.dbGet(`SELECT pdf_arquivo_id FROM rh_contratos WHERE id = ?`, [k.ctr])).pdf_arquivo_id;
+    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.notEqual(r.body.data.pdf_arquivo_id, pdfAntes, 'PDF refeito antes do envio');
+    // depois de enviado: editar avisa para reenviar; tipo de contrato não muda
+    r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: { telefone: '11999990000' } });
+    assert.equal(r.body.avisos.contrato, 'enviado');
+    r = await app.call('PATCH', `/api/rh/colaboradores/${k.col}`, { tk: tk.rh, body: { tipo_contrato: 'PJ' } });
+    assert.equal(r.status, 409);
+});
+
+T('conferir e-mail: domínio parecido com provedor comum', async () => {
+    const C = load('services/rh/conferirEmail');
+    assert.equal(C.dominioParecido('gmial.com'), 'gmail.com');
+    assert.equal(C.dominioParecido('hotmal.com'), 'hotmail.com');
+    assert.equal(C.dominioParecido('gmail.com'), null);
+    assert.equal(C.dominioParecido('renostter.com'), null);
+    const r = await C.conferirEmail('ana@outlok.com');
+    assert.equal(r.suspeito, true);
+    assert.equal(r.sugestao, 'ana@outlook.com');
+    const semDominio = await C.conferirEmail('ana@nao-existe.invalid', { resolver: {
+        resolveMx: async () => { throw Object.assign(new Error('x'), { code: 'ENOTFOUND' }); },
+        resolve4: async () => { throw Object.assign(new Error('x'), { code: 'ENOTFOUND' }); } } });
+    assert.equal(semDominio.suspeito, true);
+    const ok = await C.conferirEmail('ana@empresa.com.br', { resolver: { resolveMx: async () => [{ exchange: 'mx' }] } });
+    assert.equal(ok.suspeito, false);
+});
+
+T('modelo-base sem edição é atualizado para a versão com qualificação; editado fica como está', async () => {
+    const M = load('services/rh/modelosContrato');
+    const atual = await db.dbGet(`SELECT html_content FROM contract_templates WHERE slug = 'rh-contrato-clt'`);
+    assert.match(atual.html_content, /colaborador\.rg/);
+    await db.dbRun(`UPDATE contract_templates SET html_content = ? WHERE slug = 'rh-contrato-clt'`, [M.MODELOS.clt.anteriores[0]]);
+    await db.dbRun(`UPDATE contract_templates SET html_content = 'meu texto' WHERE slug = 'rh-contrato-pj'`);
+    await M.garantirModelos(db);
+    assert.match((await db.dbGet(`SELECT html_content FROM contract_templates WHERE slug = 'rh-contrato-clt'`)).html_content, /colaborador\.rg/);
+    assert.equal((await db.dbGet(`SELECT html_content FROM contract_templates WHERE slug = 'rh-contrato-pj'`)).html_content, 'meu texto');
+});

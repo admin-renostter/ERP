@@ -32,6 +32,8 @@ async function criarRascunho(db, { colaborador, candidaturaId, tenantId }) {
     return db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [id]);
 }
 
+const abrir = (v) => { try { return v ? decrypt(v) : ''; } catch (_) { return ''; } };
+
 function dadosDoContrato(colaborador) {
     let cpf = '';
     try { cpf = colaborador.cpf_cifrado ? decrypt(colaborador.cpf_cifrado) : ''; } catch (_) { cpf = ''; }
@@ -45,6 +47,10 @@ function dadosDoContrato(colaborador) {
             nome: esc(colaborador.nome), email: esc(colaborador.email || ''), cargo: esc(colaborador.cargo || ''), area: esc(colaborador.area || ''),
             cpf_fmt: cpf ? cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : '_______________',
             admissao_fmt: dataBr(colaborador.admissao) || '___/___/______', salario: esc(salario || 'a definir'),
+            nacionalidade: esc(colaborador.nacionalidade || 'brasileiro(a)'), estado_civil: esc(colaborador.estado_civil || '______________'),
+            endereco: esc(colaborador.endereco || '________________________________'),
+            rg: esc(abrir(colaborador.rg_cifrado) || '______________'), pis: esc(abrir(colaborador.pis_cifrado) || '______________'),
+            ctps: esc(abrir(colaborador.ctps_cifrado) || '______________'),
         },
         empresa: {
             nome: esc(process.env.COMPANY_NAME || 'Renostter'), cnpj: esc(process.env.COMPANY_CNPJ || '__.___.___/____-__'),
@@ -125,6 +131,10 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
     if (!col.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador na ficha antes de enviar o contrato para assinatura.');
     if (['admin', 'rh'].includes(col.perfil_erp) && !aprovadorEhAdmin) {
         throw new RhError('RH_SEM_PERMISSAO', 403, 'Contrato com acesso Admin ou RH ao ERP precisa ser aprovado por Admin ou Super Admin.');
+    }
+    // a ficha mudou depois do último PDF (ex.: refazer falhou): refaz antes de enviar
+    if (contrato.situacao === 'aguardando_aprovacao' && col.updated_at && contrato.updated_at && new Date(col.updated_at) > new Date(contrato.updated_at)) {
+        contrato = await gerarPdf(db, { contrato, autorId: aprovador.id });
     }
     const at = autentique();
     if (at.isMock && process.env.NODE_ENV === 'production') {
@@ -338,5 +348,52 @@ async function excluirFicha(db, { colaborador }) {
     return { arquivos: arquivos.length };
 }
 
-module.exports = { bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+/**
+ * Ficha editada com contrato ainda não assinado: rascunho/aguardando → PDF refeito (e tipo CLT/PJ atualizado);
+ * mudou para Estágio → contrato automático cancelado; enviado → avisa para usar "Corrigir e reenviar".
+ */
+async function aposEdicao(db, { contrato, campos, autorId }) {
+    if (['enviando', 'enviado'].includes(contrato.situacao)) return 'enviado';
+    if (campos.tipo_contrato) {
+        const tipo = TIPO_POR_CONTRATO[campos.tipo_contrato];
+        if (!tipo) {
+            await db.dbRun(`UPDATE rh_contratos SET situacao = 'cancelado', erro = 'Tipo de contrato mudou para Estágio: sem contrato automático.', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [contrato.id]);
+            return 'cancelado';
+        }
+        if (tipo !== contrato.tipo) {
+            await db.dbRun(`UPDATE rh_contratos SET tipo = ?, template_slug = ? WHERE id = ?`, [tipo, MODELOS[tipo].slug, contrato.id]);
+            contrato = await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]);
+        }
+    }
+    try { await gerarPdf(db, { contrato, autorId }); return 'regerado'; }
+    catch (e) {
+        await db.dbRun(`UPDATE rh_contratos SET erro = ? WHERE id = ?`, [('PDF não foi refeito: ' + e.message).slice(0, 500), contrato.id]);
+        return 'falhou';
+    }
+}
+
+/** Nome, e-mail e telefone corrigidos na ficha também no cadastro do candidato. */
+async function sincronizarCandidato(db, { colaborador, campos, tenantId }) {
+    const mapa = { nome: 'nome', email: 'email', telefone: 'telefone' };
+    const mudou = Object.keys(mapa).filter((k) => campos[k] !== undefined && (campos[k] || null) !== (colaborador[k] || null));
+    if (!mudou.length || !colaborador.candidatura_id) return null;
+    const cand = await db.dbGet(`SELECT p.id, p.anonimizado_em FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id WHERE c.id = ?`, [colaborador.candidatura_id]);
+    if (!cand || cand.anonimizado_em) return null;
+    const sets = [];
+    const vals = [];
+    for (const k of mudou) {
+        if (k === 'email') {
+            if (!campos.email) continue;
+            const outro = await db.dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ? AND id <> ?`, [tenantId, campos.email, cand.id]);
+            if (outro) return 'conflito';
+        }
+        if (k === 'nome' && !campos.nome) continue;
+        sets.push(`${mapa[k]} = ?`); vals.push(campos[k] || null);
+    }
+    if (!sets.length) return null;
+    await db.dbRun(`UPDATE rh_candidatos SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [...vals, cand.id]);
+    return 'atualizado';
+}
+
+module.exports = { aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
     enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };

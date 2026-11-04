@@ -97,6 +97,9 @@ function render() {
         linha('E-mail', esc(col.email || '—')), linha('Telefone', esc(col.telefone || '—')),
         STAFF ? linha('CPF', cpf) : '',
         STAFF ? linha('Salário / valor', esc(col.salario || '—')) : '',
+        STAFF ? linha('Nacionalidade / estado civil', esc([col.nacionalidade, col.estado_civil].filter(Boolean).join(' · ') || '—')) : '',
+        STAFF ? linha('RG / PIS / CTPS', esc([col.rg ? 'RG ' + col.rg : null, col.pis ? 'PIS ' + col.pis : null, col.ctps ? 'CTPS ' + col.ctps : null].filter(Boolean).join(' · ') || '—')) : '',
+        STAFF ? linha('Endereço', esc(col.endereco || '—')) : '',
         linha('Acesso ao ERP', col.usuario_id
             ? `${esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? PERFIL[col.perfil_erp] : 'Acesso vinculado')} · ${Number(col.usuario_ativo) === 1 ? 'ativo' : 'desativado'}`
             : esc(col.perfil_erp && col.perfil_erp !== 'nenhum' ? `${PERFIL[col.perfil_erp]} (criado ao ativar)` : 'Sem acesso')),
@@ -182,6 +185,7 @@ async function abrirEdicao() {
     v('eNome', col.nome); v('eEmail', col.email); v('eTelefone', col.telefone); v('eCargo', col.cargo); v('eArea', col.area);
     v('eTipo', col.tipo_contrato || 'CLT'); v('eAdmissao', col.admissao ? String(col.admissao).slice(0, 10) : '');
     v('eSalario', col.salario); v('eCpf', ''); v('ePerfil', col.perfil_erp || 'nenhum');
+    v('eNacionalidade', col.nacionalidade); v('eEstadoCivil', col.estado_civil || ''); v('eRg', col.rg); v('ePis', col.pis); v('eCtps', col.ctps); v('eEndereco', col.endereco);
     document.getElementById('ePerfil').disabled = !!col.usuario_id;
     document.getElementById('eEmail').disabled = !!col.usuario_id; // com acesso criado, e-mail e perfil mudam em Usuários
     await carregarGestores(col.gestor_id);
@@ -192,15 +196,25 @@ async function salvarEdicao() {
     const g = (id) => document.getElementById(id).value.trim();
     if (!g('eNome')) return toast('Informe o nome', '', 'warning');
     const corpo = { nome: g('eNome'), telefone: g('eTelefone'), cargo: g('eCargo'), area: g('eArea'),
-        tipo_contrato: g('eTipo'), admissao: g('eAdmissao'), salario: g('eSalario'), gestor_id: g('eGestor') };
+        tipo_contrato: g('eTipo'), admissao: g('eAdmissao'), salario: g('eSalario'), gestor_id: g('eGestor'),
+        nacionalidade: g('eNacionalidade'), estado_civil: g('eEstadoCivil'), rg: g('eRg'), pis: g('ePis'), ctps: g('eCtps'), endereco: g('eEndereco') };
     if (!col.usuario_id) { corpo.perfil_erp = g('ePerfil'); corpo.email = g('eEmail'); }
     if (g('eCpf')) corpo.cpf = g('eCpf');
     const btn = document.getElementById('btnSalvar');
     btn.disabled = true;
     try {
-        await api('PATCH', `/colaboradores/${encodeURIComponent(COL_ID)}`, corpo);
+        const r = await api('PATCH', `/colaboradores/${encodeURIComponent(COL_ID)}`, corpo);
         closeModal('modalEditar'); cpfVisivel = null;
-        toast('Dados salvos', '', 'success');
+        const av = r.avisos || {};
+        const extra = [
+            av.contrato === 'regerado' ? 'PDF do contrato refeito com os dados novos.' : '',
+            av.contrato === 'enviado' ? 'O contrato já foi enviado: use "Corrigir e reenviar" para mandar a versão nova.' : '',
+            av.contrato === 'cancelado' ? 'Estágio não tem contrato automático: o contrato foi cancelado.' : '',
+            av.contrato === 'falhou' ? 'Não foi possível refazer o PDF: use "Gerar de novo".' : '',
+            av.candidato === 'atualizado' ? 'Cadastro do candidato atualizado.' : '',
+            av.candidato === 'conflito' ? 'O e-mail já é de outro candidato: o cadastro do candidato não foi alterado.' : '',
+        ].filter(Boolean).join(' ');
+        toast('Dados salvos', extra, av.contrato === 'enviado' || av.contrato === 'falhou' ? 'warning' : 'success');
         await carregar();
     } catch (e) { avisarErro('Não foi possível salvar')(e); } finally { btn.disabled = false; }
 }
@@ -406,7 +420,7 @@ async function gerarContrato(id) {
 }
 
 async function enviarContrato(id) {
-    if (!window.confirm(`Enviar o contrato para assinatura de ${col.nome} (${col.email || 'sem e-mail'}) e do representante da empresa?`)) return;
+    if (!window.confirm(`Enviar o contrato para assinatura de ${col.nome} e do representante da empresa?\n\nE-mail do colaborador: ${col.email || '(sem e-mail)'}${await avisoEmail()}`)) return;
     document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
     try {
         contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/enviar`)).data;
@@ -415,8 +429,17 @@ async function enviarContrato(id) {
     } catch (e) { avisarErro('Não foi possível enviar')(e); carregarContrato(); }
 }
 
+/** Texto extra para a confirmação quando o e-mail parece digitado errado. */
+async function avisoEmail() {
+    try {
+        const r = (await api('GET', `/colaboradores/${encodeURIComponent(COL_ID)}/conferir-email`)).data;
+        if (!r || !r.suspeito) return '';
+        return `\n\n⚠ ATENÇÃO: ${r.motivo}${r.sugestao ? ` Você quis dizer ${r.sugestao}?` : ''}\nSe o e-mail estiver errado, clique em Cancelar e corrija em "Editar".`;
+    } catch (e) { return ''; }
+}
+
 async function reenviarContrato(id) {
-    if (!window.confirm(`Reenviar o contrato?\n\nO pedido atual na Autentique é cancelado, o PDF é gerado de novo com os dados da ficha e um novo pedido vai para ${col.email || '(sem e-mail)'} e para o representante. O prazo de 10 dias recomeça.`)) return;
+    if (!window.confirm(`Reenviar o contrato?\n\nO pedido atual na Autentique é cancelado, o PDF é gerado de novo com os dados da ficha e um novo pedido vai para ${col.email || '(sem e-mail)'} e para o representante. O prazo de 10 dias recomeça.${await avisoEmail()}`)) return;
     document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
     try {
         contrato = (await api('POST', `/contratos/${encodeURIComponent(id)}/reenviar`)).data;

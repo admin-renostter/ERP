@@ -195,6 +195,13 @@ const STATEMENTS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_colab_situacao ON rh_colaboradores(tenant_id, situacao)`,
     `CREATE INDEX IF NOT EXISTS idx_rh_colab_gestor ON rh_colaboradores(gestor_id)`,
+    // dados para o contrato CLT/PJ (RG, PIS e CTPS cifrados como o CPF)
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS rg_cifrado TEXT`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS pis_cifrado TEXT`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS ctps_cifrado TEXT`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS nacionalidade TEXT`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS estado_civil TEXT`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS endereco TEXT`,
     // RH Fase 4 — certificações com vencimento e marcos de alerta
     `CREATE TABLE IF NOT EXISTS rh_certificacoes (
         id TEXT PRIMARY KEY,

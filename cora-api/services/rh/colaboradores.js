@@ -13,6 +13,8 @@ const PERFIS_ERP = ['tecnico', 'financeiro', 'rh', 'admin', 'nenhum'];
 const CATEGORIAS_DOC = ['contrato', 'contrato_assinado', 'aso', 'documento_identidade', 'comprovante', 'certificado', 'outro'];
 const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ESTADOS_CIVIS = ['solteiro(a)', 'casado(a)', 'divorciado(a)', 'viúvo(a)', 'união estável', 'separado(a)'];
+const CIFRADOS_EXTRA = ['rg', 'pis', 'ctps'];
 
 const erro = (msg) => { throw new RhError('RH_COLABORADOR_INVALIDO', 400, msg); };
 const txt = (v, max) => { const s = String(v == null ? '' : v).trim(); return s ? s.slice(0, max) : null; };
@@ -65,6 +67,18 @@ function validarDadosColaborador(body, { parcial = false } = {}) {
         c.cpf_cifrado = encrypt(d);
         c.cpf_final = d.slice(-2);
     }
+    for (const [k, max] of [['nacionalidade', 60], ['endereco', 300]]) if (tem(k)) c[k] = txt(b[k], max);
+    if (tem('estado_civil')) {
+        const e = txt(b.estado_civil, 30);
+        if (e && !ESTADOS_CIVIS.includes(e)) erro('Estado civil inválido.');
+        c.estado_civil = e;
+    }
+    for (const [k, max] of [['rg', 20], ['pis', 20], ['ctps', 30]]) {
+        if (!tem(k)) continue;
+        const v = txt(b[k], max);
+        if (k === 'pis' && v && String(v).replace(/\D/g, '').length !== 11) erro('PIS/NIS deve ter 11 dígitos.');
+        c[k + '_cifrado'] = v ? encrypt(v) : null;
+    }
     if (tem('salario')) {
         const s = txt(b.salario, 80);
         c.salario_cifrado = s ? encrypt(s) : null;
@@ -75,9 +89,11 @@ function validarDadosColaborador(body, { parcial = false } = {}) {
 function colaboradorPublico(row, { verSensivel = false } = {}) {
     const out = { ...row };
     delete out.cpf_cifrado; delete out.salario_cifrado; delete out.cpf_final;
+    for (const k of CIFRADOS_EXTRA) delete out[k + '_cifrado'];
     out.cpf_mascarado = row.cpf_final ? `***.***.***-${row.cpf_final}` : null;
     if (verSensivel) {
         try { out.salario = row.salario_cifrado ? decrypt(row.salario_cifrado) : null; } catch (_) { out.salario = null; }
+        for (const k of CIFRADOS_EXTRA) { try { out[k] = row[k + '_cifrado'] ? decrypt(row[k + '_cifrado']) : null; } catch (_) { out[k] = null; } }
     }
     return out;
 }
@@ -97,7 +113,7 @@ function colaboradorLista(row) {
     const out = colaboradorPublico(row, { verSensivel: false });
     out.email = mascararEmail(row.email);
     out.telefone = mascararTelefone(row.telefone);
-    for (const k of INTERNOS) delete out[k];
+    for (const k of [...INTERNOS, 'endereco', 'estado_civil', 'nacionalidade']) delete out[k];
     return out;
 }
 
@@ -105,7 +121,7 @@ function colaboradorLista(row) {
 function fichaPara(auditInfo, row) {
     const staff = isRhStaff(auditInfo);
     const out = colaboradorPublico(row, { verSensivel: staff });
-    if (!staff) { delete out.cpf_mascarado; for (const k of INTERNOS) delete out[k]; }
+    if (!staff) { delete out.cpf_mascarado; for (const k of [...INTERNOS, 'endereco', 'estado_civil', 'nacionalidade']) delete out[k]; }
     return out;
 }
 
@@ -114,7 +130,7 @@ const podeVerColaborador = (auditInfo, col) =>
     isRhStaff(auditInfo) || !!(auditInfo && col && col.gestor_id && col.gestor_id === auditInfo.userId);
 
 const COLUNAS = ['nome', 'cpf_cifrado', 'cpf_final', 'email', 'telefone', 'cargo', 'area', 'tipo_contrato', 'admissao',
-    'gestor_id', 'perfil_erp', 'salario_cifrado'];
+    'gestor_id', 'perfil_erp', 'salario_cifrado', 'rg_cifrado', 'pis_cifrado', 'ctps_cifrado', 'nacionalidade', 'estado_civil', 'endereco'];
 const ETAPAS_CONTRATAVEIS = ['entrevista', 'teste_tecnico', 'proposta'];
 
 /** CPF já usado por outro colaborador não desligado? (CPF é cifrado com IV aleatório: compara abrindo os candidatos pelo final) */
@@ -224,6 +240,6 @@ async function ativarColaborador(db, { colaborador: c, autorId, tenantId, permit
 
 module.exports = {
     COLUNAS, ETAPAS_CONTRATAVEIS, cpfEmUso, contratar, ativarColaborador,
-    SITUACOES_COLAB, PERFIS_ERP, CATEGORIAS_DOC,
+    SITUACOES_COLAB, PERFIS_ERP, CATEGORIAS_DOC, ESTADOS_CIVIS,
     validarCpf, validarDadosColaborador, colaboradorPublico, colaboradorLista, fichaPara, podeVerSensivel, podeVerColaborador,
 };

@@ -54,16 +54,28 @@ const PJ = `${AVISO}
 <p>______________________________<br>{{empresa.nome}} — CONTRATANTE</p>
 <p>______________________________<br>{{colaborador.nome}} — CONTRATADO(A)</p>`;
 
+// Versão 1 (antes dos dados de qualificação): atualizada para a atual se ninguém a editou
+const CLT_V1 = CLT;
+const PJ_V1 = PJ;
+const CLT_V2 = CLT.replace('<p><strong>EMPREGADO(A):</strong> {{colaborador.nome}}, inscrito(a) no CPF sob o nº {{colaborador.cpf_fmt}}, e-mail {{colaborador.email}}.</p>', '<p><strong>EMPREGADO(A):</strong> {{colaborador.nome}}, {{colaborador.nacionalidade}}, {{colaborador.estado_civil}}, portador(a) do RG nº {{colaborador.rg}}, inscrito(a) no CPF sob o nº {{colaborador.cpf_fmt}}, PIS/NIS nº {{colaborador.pis}}, CTPS nº {{colaborador.ctps}}, residente em {{colaborador.endereco}}, e-mail {{colaborador.email}}.</p>');
+const PJ_V2 = PJ.replace('<p><strong>CONTRATADO(A):</strong> {{colaborador.nome}}, inscrito(a) no CPF sob o nº {{colaborador.cpf_fmt}}, e-mail {{colaborador.email}}.</p>', '<p><strong>CONTRATADO(A):</strong> {{colaborador.nome}}, {{colaborador.nacionalidade}}, {{colaborador.estado_civil}}, portador(a) do RG nº {{colaborador.rg}}, inscrito(a) no CPF sob o nº {{colaborador.cpf_fmt}}, residente em {{colaborador.endereco}}, e-mail {{colaborador.email}}.</p>');
+
 const MODELOS = {
-    clt: { slug: 'rh-contrato-clt', nome: 'Contrato de Trabalho (CLT)', html: CLT },
-    pj: { slug: 'rh-contrato-pj', nome: 'Contrato de Prestação de Serviços (PJ)', html: PJ },
+    clt: { slug: 'rh-contrato-clt', nome: 'Contrato de Trabalho (CLT)', html: CLT_V2, anteriores: [CLT_V1] },
+    pj: { slug: 'rh-contrato-pj', nome: 'Contrato de Prestação de Serviços (PJ)', html: PJ_V2, anteriores: [PJ_V1] },
 };
 
-/** Cria os dois modelos se ainda não existirem (não sobrescreve edições). */
+/** Cria os dois modelos se ainda não existirem; atualiza o modelo-base não editado (não sobrescreve edições). */
 async function garantirModelos(db) {
     for (const m of Object.values(MODELOS)) {
-        const existe = await db.dbGet(`SELECT id FROM contract_templates WHERE slug = ?`, [m.slug]);
-        if (existe) continue;
+        const existe = await db.dbGet(`SELECT id, html_content FROM contract_templates WHERE slug = ?`, [m.slug]);
+        if (existe) {
+            // modelo-base ainda sem edição: passa para a versão nova; editado por alguém, fica como está
+            if (m.anteriores.includes(existe.html_content)) {
+                await db.dbRun(`UPDATE contract_templates SET html_content = ?, versao = COALESCE(versao, 1) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [m.html, existe.id]);
+            }
+            continue;
+        }
         await db.dbRun(`INSERT INTO contract_templates (id, slug, nome, descricao, categoria, tipo_contrato, html_content, ativo, created_by)
             VALUES (?, ?, ?, ?, 'rh', ?, ?, 1, 'system')`,
             ['tpl_' + crypto.randomBytes(6).toString('hex'), m.slug, m.nome, 'Modelo-base do RH — revisar com advogado/contador.', m.slug.endsWith('clt') ? 'clt' : 'pj', m.html]);
