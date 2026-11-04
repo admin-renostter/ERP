@@ -108,7 +108,8 @@ function renderPainel() {
     document.getElementById('pNome').textContent = c.candidato.nome;
     document.getElementById('pEtapa').textContent = (ROTULO[c.etapa] || c.etapa) + (c.nota_aderencia !== null ? ` · Aderência ${c.nota_aderencia}` : '');
     const curriculo = (c.arquivos || []).filter((a) => a.categoria === 'curriculo');
-    const opcoesEtapa = ETAPAS.filter(([k]) => k !== c.etapa).map(([k, r]) => `<option value="${k}">${esc(r)}</option>`).join('');
+    // a lista mostra a etapa atual; escolher outra já move (sem botão extra)
+    const opcoesEtapa = ETAPAS.map(([k, r]) => `<option value="${k}"${k === c.etapa ? ' selected' : ''}>${esc(r)}${k === c.etapa ? ' (atual)' : ''}</option>`).join('');
     const opcoesEquipe = '<option value="">—</option>' + equipe.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
     const eventos = (c.eventos || []).slice().reverse().map((e) => `<li><time>${esc(dataHora(e.created_at))}${e.autor_nome ? ' · ' + esc(e.autor_nome) : ''}</time>
         ${esc((TIPO_EVENTO[e.tipo] || (() => e.tipo))(e))}${e.texto ? `<div class="td-muted">${esc(e.texto)}</div>` : ''}</li>`).join('');
@@ -123,8 +124,8 @@ function renderPainel() {
         ? curriculo.map((a) => `<button class="btn btn-ghost btn-sm" data-on-click="baixarCurriculo('${a.id}')">Baixar ${esc(a.nome_original || 'currículo')}</button>`).join(' ')
         : '<span class="td-muted">Sem currículo anexado.</span>'}</div>
       <div class="bloco"><h5>Etapa</h5><div class="acoes-linha">
-        <select class="form-input" id="pMoverPara" style="max-width:220px" aria-label="Mover para">${opcoesEtapa}</select>
-        <button class="btn btn-primary btn-sm" data-on-click="moverSelecionado()">Mover</button></div>
+        <select class="form-input" id="pMoverPara" style="max-width:240px" aria-label="Etapa da candidatura" data-on-change="moverSelecionado()"${STAFF && c.etapa !== 'contratado' ? '' : ' disabled'}>${opcoesEtapa}</select></div>
+        <small class="td-muted">Escolha a etapa para mover na hora (ou arraste o cartão no quadro).</small>
         ${c.etapa === 'reprovado' && c.motivo_reprovacao ? `<p class="td-muted" style="margin:8px 0 0">Motivo: ${esc(c.motivo_reprovacao)}</p>` : ''}</div>
       <div class="bloco"><h5>Agendar entrevista</h5>
         <div class="form-row">
@@ -161,20 +162,36 @@ async function recarregarAtual() {
 }
 
 async function moverSelecionado() {
-    const para = document.getElementById('pMoverPara').value;
+    const sel = document.getElementById('pMoverPara');
+    const para = sel.value;
+    // a lista volta para a etapa atual; ela muda sozinha quando a mudança for gravada
+    sel.value = atual.etapa;
+    if (para === atual.etapa) return;
+    if (['reprovado', 'desistiu'].includes(atual.etapa) && !['triagem', 'excluido'].includes(para)) {
+        return toast('Candidatura encerrada', 'Só é possível reabrir para Triagem (ou mover para Excluídos).', 'warning');
+    }
+    if (atual.etapa === 'excluido' && !ATIVAS.includes(para)) {
+        return toast('Candidatura excluída', 'Para reativar, escolha uma etapa de Recebido a Proposta.', 'warning');
+    }
     if (para === 'reprovado') {
         document.getElementById('rMotivo').value = '';
         document.getElementById('rEnviarRetorno').checked = false;
         openModal('modalReprovar');
         return;
     }
-    if (para === 'contratado') return abrirContratar();
+    if (para === 'contratado') {
+        if (!['entrevista', 'teste_tecnico', 'proposta'].includes(atual.etapa)) {
+            return toast('Ainda não dá para contratar', 'Leve o candidato até Entrevista, Teste técnico ou Proposta antes.', 'warning');
+        }
+        return abrirContratar();
+    }
     if (para === 'excluido' && !confirmarExclusao(atual.candidato.nome)) return;
+    sel.disabled = true;
     try {
         await api('POST', `/candidaturas/${atual.id}/etapa`, { para });
         toast(atual.etapa === 'excluido' ? 'Candidatura reativada' : 'Etapa atualizada', `${atual.candidato.nome} → ${ROTULO[para]}`, 'success');
         await recarregarAtual();
-    } catch (e) { avisarErro('Não foi possível mover')(e); }
+    } catch (e) { avisarErro('Não foi possível mover')(e); sel.disabled = false; }
 }
 
 function abrirContratar() {
