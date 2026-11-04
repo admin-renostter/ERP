@@ -645,7 +645,7 @@ router.post('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
     const aberto = await dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')`, [c.id]);
     if (aberto) throw new RhError('RH_CONTRATO_EXISTENTE', 409, 'Já existe um contrato em andamento para este colaborador.');
     const ctr = await Contratos.criarRascunho(db, { colaborador: c, candidaturaId: c.candidatura_id, tenantId: tenantOf(req) });
-    if (!ctr) throw new RhError('RH_CONTRATO_SEM_MODELO', 400, 'Não há modelo automático para este tipo de contrato (Estágio).');
+    if (!ctr) throw new RhError('RH_CONTRATO_SEM_MODELO', 400, 'Não há modelo automático para este tipo de contrato.');
     res.status(201).json({ success: true, data: ctr });
 }));
 

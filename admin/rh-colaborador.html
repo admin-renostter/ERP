@@ -157,7 +157,7 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label" for="eTipo">Tipo de contrato</label>
-                        <select class="form-input" id="eTipo"><option value="CLT">CLT</option><option value="PJ">PJ</option><option value="Estagio">Estágio</option><option value="Freelancer">Freelancer</option></select></div>
+                        <select class="form-input" id="eTipo" data-on-change="mostrarExtras()"><option value="CLT">CLT</option><option value="PJ">PJ</option><option value="Estagio">Estágio</option><option value="Freelancer">Freelancer</option></select></div>
                     <div class="form-group"><label class="form-label" for="eAdmissao">Admissão</label><input class="form-input" id="eAdmissao" type="date" /></div>
                 </div>
                 <div class="form-row">
@@ -178,6 +178,7 @@
                     <div class="form-group"></div>
                 </div>
                 <div class="form-group"><label class="form-label" for="eEndereco">Endereço completo</label><input class="form-input" id="eEndereco" maxlength="300" placeholder="Rua, número, complemento, bairro, cidade/UF, CEP" /></div>
+                <div id="eExtras"></div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label" for="eGestor">Gestor</label><select class="form-input" id="eGestor"><option value="">— Sem gestor —</option></select></div>
                     <div class="form-group"><label class="form-label" for="ePerfil">Acesso ao ERP</label>
@@ -256,7 +257,7 @@
     <script src="../js/storage.js"></script>
     <script src="../js/auth.js"></script>
     <script src="../js/utils.js"></script>
-    <script src="../js/pages/admin__rh-colaborador.js?v=20261104c"></script>
+    <script src="../js/pages/admin__rh-colaborador.js?v=20261104d"></script>
 </body>
 
 </html>

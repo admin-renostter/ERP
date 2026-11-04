@@ -358,3 +358,17 @@ T('modelo-base sem edição é atualizado para a versão com qualificação; edi
     assert.match((await db.dbGet(`SELECT html_content FROM contract_templates WHERE slug = 'rh-contrato-clt'`)).html_content, /colaborador\.rg/);
     assert.equal((await db.dbGet(`SELECT html_content FROM contract_templates WHERE slug = 'rh-contrato-pj'`)).html_content, 'meu texto');
 });
+
+T('termo de estágio vai para a Autentique com a instituição de ensino como signatária', async () => {
+    seq++;
+    await db.dbRun(`INSERT INTO rh_candidatos (id, nome, email) VALUES (?, 'Est', 'est@x.com')`, [`c_${seq}`]);
+    await db.dbRun(`INSERT INTO rh_candidaturas (id, vaga_id, candidato_id, etapa) VALUES (?, 'vag_a', ?, 'proposta')`, [`d_${seq}`, `c_${seq}`]);
+    let r = await app.call('POST', `/api/rh/candidaturas/d_${seq}/contratar`, { tk: tk.rh, body: { ...CONTRATO, tipo_contrato: 'Estagio', email: 'est@x.com', perfil_erp: 'nenhum' } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const ctr = r.body.data.contrato_id; const col = r.body.data.colaborador.id;
+    r = await app.call('PATCH', `/api/rh/colaboradores/${col}`, { tk: tk.rh, body: { contrato_extras: { instituicao_nome: 'Fac X', instituicao_representante: 'Coord. Ana', instituicao_email: 'estagio@facx.edu.br' } } });
+    assert.equal(r.body.avisos.contrato, 'regerado');
+    r = await app.call('POST', `/api/rh/contratos/${ctr}/enviar`, { tk: tk.rh });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(fake.enviados.at(-1).signers.map((s) => s.email), ['est@x.com', 'diretor@renostter.com', 'estagio@facx.edu.br']);
+});

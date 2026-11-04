@@ -41,7 +41,7 @@ before(async () => {
 });
 after(async () => { if (app) await app.close(); if (banco) await banco.descartar(); });
 
-T('contratar CLT cria contrato rascunho e evento; Estágio não', async () => {
+T('contratar CLT cria contrato rascunho e evento; Estágio cria termo de estágio', async () => {
     let r = await app.call('POST', '/api/rh/candidaturas/d_x1/contratar', { tk: tk.rh, body: CONTRATO });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.match(r.body.data.contrato_id, /^ctr_/);
@@ -49,7 +49,8 @@ T('contratar CLT cria contrato rascunho e evento; Estágio não', async () => {
     assert.equal(JSON.parse(ev.payload_json).contrato_id, r.body.data.contrato_id);
     r = await app.call('POST', '/api/rh/candidaturas/d_x2/contratar', { tk: tk.rh, body: { ...CONTRATO, tipo_contrato: 'Estagio', cpf: '' } });
     assert.equal(r.status, 201);
-    assert.equal(r.body.data.contrato_id, null);
+    const termo = await db.dbGet(`SELECT tipo, template_slug FROM rh_contratos WHERE id = ?`, [r.body.data.contrato_id]);
+    assert.deepEqual([termo.tipo, termo.template_slug], ['estagio', 'rh-termo-estagio']);
 });
 
 T('gerar: PDF na ficha, aguardando aprovação, dados preenchidos', async () => {
@@ -72,8 +73,33 @@ T('gerar: PDF na ficha, aguardando aprovação, dados preenchidos', async () => 
     assert.equal(d.colaborador.admissao_fmt, '20/11/2026');
     assert.equal(d.empresa.nome, 'Renostter Teste');
     const modelos = await db.dbAll(`SELECT slug FROM contract_templates WHERE categoria = 'rh' ORDER BY slug`);
-    assert.deepEqual(modelos.map((m) => m.slug), ['rh-contrato-clt', 'rh-contrato-pj']);
+    assert.deepEqual(modelos.map((m) => m.slug), ['rh-contrato-clt', 'rh-contrato-freelancer', 'rh-contrato-pj', 'rh-termo-estagio']);
     r = await app.call('POST', `/api/rh/contratos/${ctr.id}/gerar`, { tk: tk.rh });
     assert.equal(r.status, 200, 'pode gerar de novo enquanto aguarda aprovação');
-    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM contract_templates WHERE categoria = 'rh'`)).n), 2, 'modelos criados uma vez');
+    assert.equal(Number((await db.dbGet(`SELECT COUNT(*) AS n FROM contract_templates WHERE categoria = 'rh'`)).n), 4, 'modelos criados uma vez');
 });
+
+T('termo de estágio: dados da instituição no texto e validações da Lei 11.788', async () => {
+    const col = await db.dbGet(`SELECT id FROM rh_colaboradores WHERE candidatura_id = 'd_x2'`);
+    let r = await app.call('PATCH', `/api/rh/colaboradores/${col.id}`, { tk: tk.rh, body: { contrato_extras: { jornada_diaria: '8' } } });
+    assert.equal(r.status, 400, 'estágio até 6 h/dia');
+    r = await app.call('PATCH', `/api/rh/colaboradores/${col.id}`, { tk: tk.rh, body: { contrato_extras: {
+        curso: 'Engenharia Mecânica', periodo: '6º semestre', instituicao_nome: 'Faculdade X', instituicao_email: 'estagios@facx.edu.br',
+        jornada_diaria: '6', vigencia_fim: '2027-11-30', seguradora: 'Seguradora Y', apolice: 'AP-123', atividades: 'Apoio em PMOC <script>' } } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.contrato_extras.curso, 'Engenharia Mecânica');
+    const Contratos = require('../services/rh/contratos');
+    const row = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [col.id]);
+    const d = Contratos.dadosDoContrato(row, { gestorNome: 'Carlos' });
+    assert.equal(d.contrato.vigencia_fim, '30/11/2027');
+    assert.equal(d.contrato.supervisor, 'Carlos', 'supervisor = gestor por padrão');
+    assert.equal(d.contrato.modalidade, 'não obrigatório');
+    assert.match(d.contrato.atividades, /&lt;script&gt;/);
+    const M = require('../services/rh/modelosContrato');
+    const html = Contratos.preencher(M.MODELOS.estagio.html, d);
+    assert.match(html, /Faculdade X/);
+    assert.match(html, /Lei nº 11\.788\/2008/);
+    assert.ok(!/\{\{/.test(html), 'nenhuma variável sobrando');
+    for (const k of ['clt', 'pj', 'freelancer']) assert.ok(!/\{\{/.test(Contratos.preencher(M.MODELOS[k].html, d)), k);
+});
+

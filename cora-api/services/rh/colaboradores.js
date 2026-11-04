@@ -15,6 +15,13 @@ const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ESTADOS_CIVIS = ['solteiro(a)', 'casado(a)', 'divorciado(a)', 'viúvo(a)', 'união estável', 'separado(a)'];
 const CIFRADOS_EXTRA = ['rg', 'pis', 'ctps'];
+// campos do contrato por tipo (texto livre, com limite) — guardados em contrato_extras (JSON)
+const EXTRAS_CONTRATO = {
+    escopo: 1500, prazo: 60, forma_pagamento: 120, cnpj_contratada: 20,
+    modalidade: 20, curso: 120, periodo: 60, matricula: 40, instituicao_nome: 150, instituicao_cnpj: 20, instituicao_endereco: 300,
+    instituicao_representante: 150, instituicao_email: 200, orientador: 150, supervisor: 150, jornada_diaria: 2, horario: 80,
+    vigencia_fim: 10, auxilio_transporte: 80, seguradora: 120, apolice: 60, atividades: 2000,
+};
 
 const erro = (msg) => { throw new RhError('RH_COLABORADOR_INVALIDO', 400, msg); };
 const txt = (v, max) => { const s = String(v == null ? '' : v).trim(); return s ? s.slice(0, max) : null; };
@@ -79,6 +86,16 @@ function validarDadosColaborador(body, { parcial = false } = {}) {
         if (k === 'pis' && v && String(v).replace(/\D/g, '').length !== 11) erro('PIS/NIS deve ter 11 dígitos.');
         c[k + '_cifrado'] = v ? encrypt(v) : null;
     }
+    if (tem('contrato_extras')) {
+        const x = b.contrato_extras && typeof b.contrato_extras === 'object' ? b.contrato_extras : {};
+        const out = {};
+        for (const [k, max] of Object.entries(EXTRAS_CONTRATO)) { const v = txt(x[k], max); if (v) out[k] = v; }
+        if (out.instituicao_email && !EMAIL_RE.test(out.instituicao_email)) erro('E-mail da instituição de ensino inválido.');
+        if (out.vigencia_fim) out.vigencia_fim = data(out.vigencia_fim, 'Data final do estágio');
+        if (out.jornada_diaria && !/^[1-6]$/.test(out.jornada_diaria)) erro('Jornada do estágio: de 1 a 6 horas por dia (Lei 11.788, art. 10).');
+        if (out.modalidade && !['obrigatório', 'não obrigatório'].includes(out.modalidade)) erro('Modalidade do estágio inválida.');
+        c.contrato_extras = Object.keys(out).length ? JSON.stringify(out) : null;
+    }
     if (tem('salario')) {
         const s = txt(b.salario, 80);
         c.salario_cifrado = s ? encrypt(s) : null;
@@ -90,10 +107,12 @@ function colaboradorPublico(row, { verSensivel = false } = {}) {
     const out = { ...row };
     delete out.cpf_cifrado; delete out.salario_cifrado; delete out.cpf_final;
     for (const k of CIFRADOS_EXTRA) delete out[k + '_cifrado'];
+    if (!verSensivel) delete out.contrato_extras;
     out.cpf_mascarado = row.cpf_final ? `***.***.***-${row.cpf_final}` : null;
     if (verSensivel) {
         try { out.salario = row.salario_cifrado ? decrypt(row.salario_cifrado) : null; } catch (_) { out.salario = null; }
         for (const k of CIFRADOS_EXTRA) { try { out[k] = row[k + '_cifrado'] ? decrypt(row[k + '_cifrado']) : null; } catch (_) { out[k] = null; } }
+        try { out.contrato_extras = row.contrato_extras ? JSON.parse(row.contrato_extras) : {}; } catch (_) { out.contrato_extras = {}; }
     }
     return out;
 }
@@ -130,7 +149,7 @@ const podeVerColaborador = (auditInfo, col) =>
     isRhStaff(auditInfo) || !!(auditInfo && col && col.gestor_id && col.gestor_id === auditInfo.userId);
 
 const COLUNAS = ['nome', 'cpf_cifrado', 'cpf_final', 'email', 'telefone', 'cargo', 'area', 'tipo_contrato', 'admissao',
-    'gestor_id', 'perfil_erp', 'salario_cifrado', 'rg_cifrado', 'pis_cifrado', 'ctps_cifrado', 'nacionalidade', 'estado_civil', 'endereco'];
+    'gestor_id', 'perfil_erp', 'salario_cifrado', 'rg_cifrado', 'pis_cifrado', 'ctps_cifrado', 'nacionalidade', 'estado_civil', 'endereco', 'contrato_extras'];
 const ETAPAS_CONTRATAVEIS = ['entrevista', 'teste_tecnico', 'proposta'];
 
 /** CPF já usado por outro colaborador não desligado? (CPF é cifrado com IV aleatório: compara abrindo os candidatos pelo final) */
@@ -240,6 +259,6 @@ async function ativarColaborador(db, { colaborador: c, autorId, tenantId, permit
 
 module.exports = {
     COLUNAS, ETAPAS_CONTRATAVEIS, cpfEmUso, contratar, ativarColaborador,
-    SITUACOES_COLAB, PERFIS_ERP, CATEGORIAS_DOC, ESTADOS_CIVIS,
+    SITUACOES_COLAB, PERFIS_ERP, CATEGORIAS_DOC, ESTADOS_CIVIS, EXTRAS_CONTRATO,
     validarCpf, validarDadosColaborador, colaboradorPublico, colaboradorLista, fichaPara, podeVerSensivel, podeVerColaborador,
 };

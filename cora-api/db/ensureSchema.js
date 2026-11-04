@@ -202,6 +202,8 @@ const STATEMENTS = [
     `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS nacionalidade TEXT`,
     `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS estado_civil TEXT`,
     `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS endereco TEXT`,
+    // dados específicos do tipo de contrato (estágio: instituição, curso, seguro…; PJ/Freelancer: escopo, prazo…), JSON
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS contrato_extras TEXT`,
     // RH Fase 4 — certificações com vencimento e marcos de alerta
     `CREATE TABLE IF NOT EXISTS rh_certificacoes (
         id TEXT PRIMARY KEY,

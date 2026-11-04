@@ -17,6 +17,16 @@
 `Contratos → Modelos` passa a ter **Contrato de Trabalho (CLT)** e **Contrato de Prestação de Serviços (PJ)** (slugs `rh-contrato-clt`, `rh-contrato-pj`), criados no primeiro uso. São **modelos-base: revise com advogado/contador** antes do primeiro envio real e apague a linha de aviso do topo.
 Variáveis: `{{colaborador.nome|cpf_fmt|email|cargo|area|admissao_fmt|salario}}`, `{{empresa.nome|cnpj|endereco|cidade|estado}}` (do `.env`: `COMPANY_*`), `{{hoje_extenso}}`.
 
+## Modelos (versão de nov/2026)
+| Tipo na ficha | Modelo | Base legal citada no texto |
+|---|---|---|
+| CLT | Contrato individual por prazo indeterminado com experiência (45+45 dias) | CLT arts. 445, 451, 456, 459, 462, 468, 71, 158; CF art. 7º XIII com a **EC 141/2026** (42 h semanais a partir de 16/12/2026, 40 h a partir de 16/12/2027, 2 dias de descanso, sem redução salarial); Lei 14.611/2023 (igualdade salarial); NR-1 (riscos psicossociais, vigente desde 26/05/2026); Lei 14.457/2022 (canal de denúncia de assédio); LGPD |
+| PJ | Prestação de serviços por pessoa jurídica | Código Civil arts. 593–609; cláusula de autonomia e de inexistência de vínculo |
+| Freelancer | Serviços autônomos, por entrega/prazo, com RPA ou nota | Código Civil arts. 593–609; CLT art. 442-B |
+| Estágio | Termo de Compromisso de Estágio tripartite | Lei 11.788/2008: arts. 3º, 7º, 9º, 10 (até 6 h/dia e 30 h/semana; metade em provas), 11 (máx. 2 anos), 12 (bolsa e auxílio-transporte), 13 (recesso de 30 dias), 14 |
+
+Dados específicos de cada tipo ficam em **Editar → Dados do contrato** (estágio: instituição, curso, orientador, seguro, plano de atividades, fim do estágio; PJ/Freelancer: escopo, prazo, forma de pagamento). No estágio, com o e-mail da instituição preenchido, ela entra como terceira signatária na Autentique. Modelos-base não editados são atualizados automaticamente para a versão nova; os editados em Contratos → Modelos ficam como estão. **Revisar com advogado/contador antes do primeiro uso.**
+
 ## Variáveis novas (`/opt/renostter-erp/.env`)
 | Variável | Para quê |
 |---|---|

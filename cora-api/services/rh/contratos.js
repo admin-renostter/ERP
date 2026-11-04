@@ -12,11 +12,11 @@ const { htmlParaPdf } = require('./contratoPdf');
 const { isoData } = require('./certificacoes');
 const Colab = require('./colaboradores');
 
-const TIPO_POR_CONTRATO = { CLT: 'clt', PJ: 'pj', Freelancer: 'pj' };
+const TIPO_POR_CONTRATO = { CLT: 'clt', PJ: 'pj', Freelancer: 'freelancer', Estagio: 'estagio' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dataBr = (d) => { const s = isoData(d); return s ? s.split('-').reverse().join('/') : ''; };
 
-/** Contrato rascunho para CLT/PJ (Estágio fica de fora). Devolve o contrato ou null. */
+/** Contrato rascunho conforme o tipo (CLT, PJ, Freelancer, Estágio). Devolve o contrato ou null. */
 async function criarRascunho(db, { colaborador, candidaturaId, tenantId }) {
     const tipo = TIPO_POR_CONTRATO[colaborador.tipo_contrato];
     if (!tipo) return null;
@@ -32,9 +32,27 @@ async function criarRascunho(db, { colaborador, candidaturaId, tenantId }) {
     return db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [id]);
 }
 
+
+const LINHA = '______________________';
+function extrasDoContrato(colaborador, gestorNome) {
+    let x = {};
+    try { x = colaborador.contrato_extras ? JSON.parse(colaborador.contrato_extras) : {}; } catch (_) { x = {}; }
+    const padrao = { modalidade: 'não obrigatório', supervisor: gestorNome, forma_pagamento: 'valor mensal', jornada_diaria: '6' };
+    const out = {};
+    const chaves = ['escopo', 'prazo', 'forma_pagamento', 'cnpj_contratada', 'modalidade', 'curso', 'periodo', 'matricula', 'instituicao_nome',
+        'instituicao_cnpj', 'instituicao_endereco', 'instituicao_representante', 'instituicao_email', 'orientador', 'supervisor', 'jornada_diaria',
+        'horario', 'vigencia_fim', 'auxilio_transporte', 'seguradora', 'apolice', 'atividades'];
+    for (const k of chaves) {
+        let v = x[k] || padrao[k] || '';
+        if (k === 'vigencia_fim' && v) v = dataBr(v);
+        out[k] = esc(v || LINHA);
+    }
+    return out;
+}
+
 const abrir = (v) => { try { return v ? decrypt(v) : ''; } catch (_) { return ''; } };
 
-function dadosDoContrato(colaborador) {
+function dadosDoContrato(colaborador, { gestorNome = '' } = {}) {
     let cpf = '';
     try { cpf = colaborador.cpf_cifrado ? decrypt(colaborador.cpf_cifrado) : ''; } catch (_) { cpf = ''; }
     let salario = '';
@@ -56,6 +74,7 @@ function dadosDoContrato(colaborador) {
             nome: esc(process.env.COMPANY_NAME || 'Renostter'), cnpj: esc(process.env.COMPANY_CNPJ || '__.___.___/____-__'),
             endereco: esc(process.env.COMPANY_ADDRESS || ''), cidade: esc(process.env.COMPANY_CITY || 'São Paulo'), estado: esc(process.env.COMPANY_STATE || 'SP'),
         },
+        contrato: extrasDoContrato(colaborador, gestorNome),
         hoje_extenso: `${hoje.getDate()} de ${meses[hoje.getMonth()]} de ${hoje.getFullYear()}`,
     };
 }
@@ -77,7 +96,8 @@ async function gerarPdf(db, { contrato, autorId }) {
     const modelo = await db.dbGet(`SELECT nome, html_content, ativo FROM contract_templates WHERE slug = ?`, [contrato.template_slug]);
     if (!modelo || Number(modelo.ativo) === 0) throw new RhError('RH_MODELO_INDISPONIVEL', 409, 'Modelo de contrato inativo ou removido.');
     const colaborador = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
-    const pdf = await htmlParaPdf(preencher(modelo.html_content, dadosDoContrato(colaborador)), { titulo: `${modelo.nome} — ${colaborador.nome}` });
+    const gestor = colaborador.gestor_id ? await db.dbGet(`SELECT COALESCE(name, nome) AS nome FROM usuarios WHERE id = ?`, [colaborador.gestor_id]) : null;
+    const pdf = await htmlParaPdf(preencher(modelo.html_content, dadosDoContrato(colaborador, { gestorNome: gestor ? gestor.nome : '' })), { titulo: `${modelo.nome} — ${colaborador.nome}` });
     const arq = await Storage.salvarArquivo(db, {
         buffer: pdf, nomeOriginal: `${modelo.nome} - ${colaborador.nome}.pdf`, categoria: 'contrato', donoTipo: 'colaborador',
         donoId: colaborador.id, tenantId: contrato.tenant_id, enviadoPor: autorId, limiteBytes: Storage.LIMITE_DOCUMENTO,
@@ -145,6 +165,14 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
     if (!repEmail) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Defina o representante da empresa (RH_REPRESENTANTE_EMAIL) ou cadastre seu e-mail.');
     const signers = [{ name: col.nome, email: col.email }];
     if (String(repEmail).toLowerCase() !== String(col.email).toLowerCase()) signers.push({ name: repNome, email: repEmail });
+    if (contrato.tipo === 'estagio') {
+        let x = {};
+        try { x = col.contrato_extras ? JSON.parse(col.contrato_extras) : {}; } catch (_) { x = {}; }
+        // termo de estágio é tripartite: a instituição de ensino assina quando o e-mail dela estiver na ficha
+        if (x.instituicao_email && !signers.some((s) => s.email.toLowerCase() === x.instituicao_email.toLowerCase())) {
+            signers.push({ name: x.instituicao_representante || x.instituicao_nome || 'Instituição de ensino', email: x.instituicao_email });
+        }
+    }
     // reserva: dois cliques (ou duas abas) não criam dois documentos na Autentique
     const agora = new Date();
     const reserva = await db.dbRun(`UPDATE rh_contratos SET situacao = 'enviando', updated_at = ? WHERE id = ?

@@ -29,6 +29,7 @@
   def('copiarLinkContrato', function () { return typeof copiarLinkContrato !== 'undefined' ? copiarLinkContrato : undefined; }, function (v) { copiarLinkContrato = v; });
   def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
   def('excluirFicha', function () { return typeof excluirFicha !== 'undefined' ? excluirFicha : undefined; }, function (v) { excluirFicha = v; });
+  def('mostrarExtras', function () { return typeof mostrarExtras !== 'undefined' ? mostrarExtras : undefined; }, function (v) { mostrarExtras = v; });
 })();
 /* ── fim do bloco de escopo ── */
 
@@ -189,7 +190,51 @@ async function abrirEdicao() {
     document.getElementById('ePerfil').disabled = !!col.usuario_id;
     document.getElementById('eEmail').disabled = !!col.usuario_id; // com acesso criado, e-mail e perfil mudam em Usuários
     await carregarGestores(col.gestor_id);
+    mostrarExtras();
     openModal('modalEditar');
+}
+
+/* Campos do contrato por tipo (vão para o texto do contrato). */
+const EXTRAS = {
+    PJ: [['cnpj_contratada', 'CNPJ da empresa contratada', 'text', 20], ['forma_pagamento', 'Forma de pagamento (ex.: mensal, por chamado)', 'text', 120],
+        ['escopo', 'Escopo dos serviços', 'area', 1500]],
+    Freelancer: [['prazo', 'Prazo de entrega (ex.: 30/12/2026)', 'text', 60], ['forma_pagamento', 'Forma de pagamento (ex.: por entrega, por hora)', 'text', 120],
+        ['escopo', 'Serviços a entregar', 'area', 1500]],
+    Estagio: [['modalidade', 'Modalidade', 'sel:não obrigatório|obrigatório'], ['vigencia_fim', 'Fim do estágio (máx. 2 anos)', 'date'],
+        ['curso', 'Curso', 'text', 120], ['periodo', 'Período/semestre', 'text', 60], ['matricula', 'Matrícula', 'text', 40],
+        ['jornada_diaria', 'Horas por dia (até 6)', 'sel:6|5|4|3|2|1'], ['horario', 'Horário (ex.: 13h às 19h, seg. a sex.)', 'text', 80],
+        ['auxilio_transporte', 'Auxílio-transporte (valor)', 'text', 80], ['instituicao_nome', 'Instituição de ensino', 'text', 150],
+        ['instituicao_cnpj', 'CNPJ da instituição', 'text', 20], ['instituicao_representante', 'Representante da instituição', 'text', 150],
+        ['instituicao_email', 'E-mail da instituição (assina o termo)', 'email', 200], ['instituicao_endereco', 'Endereço da instituição', 'text', 300],
+        ['orientador', 'Professor(a) orientador(a)', 'text', 150], ['supervisor', 'Supervisor(a) na empresa (vazio = gestor)', 'text', 150],
+        ['seguradora', 'Seguradora (acidentes pessoais)', 'text', 120], ['apolice', 'Nº da apólice', 'text', 60],
+        ['atividades', 'Plano de atividades', 'area', 2000]],
+};
+function mostrarExtras() {
+    const tipo = document.getElementById('eTipo').value;
+    const campos = EXTRAS[tipo] || [];
+    const atual = (col && col.contrato_extras) || {};
+    const box = document.getElementById('eExtras');
+    if (!campos.length) { box.innerHTML = ''; return; }
+    const input = ([k, rot, t, max]) => {
+        const v = esc(atual[k] || '');
+        if (t === 'area') return `<div class="form-group"><label class="form-label" for="ex_${k}">${esc(rot)}</label><textarea class="form-input form-textarea" id="ex_${k}" rows="3" maxlength="${max}">${v}</textarea></div>`;
+        if (t.startsWith('sel:')) return `<div class="form-group"><label class="form-label" for="ex_${k}">${esc(rot)}</label><select class="form-input" id="ex_${k}">${t.slice(4).split('|').map((o) => `<option${(atual[k] || '') === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
+        return `<div class="form-group"><label class="form-label" for="ex_${k}">${esc(rot)}</label><input class="form-input" id="ex_${k}" type="${t}" ${max ? `maxlength="${max}"` : ''} value="${v}" /></div>`;
+    };
+    const curtos = campos.filter((c) => c[2] !== 'area');
+    const linhas = [];
+    for (let i = 0; i < curtos.length; i += 2) linhas.push(`<div class="form-row">${input(curtos[i])}${curtos[i + 1] ? input(curtos[i + 1]) : '<div class="form-group"></div>'}</div>`);
+    box.innerHTML = `<p class="td-muted" style="margin:4px 0 8px;font-size:.8rem">Dados do contrato de ${esc(TIPO[tipo] || tipo)} (entram no texto do contrato).</p>`
+        + linhas.join('') + campos.filter((c) => c[2] === 'area').map(input).join('');
+}
+function lerExtras() {
+    const out = {};
+    for (const [k] of EXTRAS[document.getElementById('eTipo').value] || []) {
+        const el = document.getElementById('ex_' + k);
+        if (el) out[k] = el.value.trim();
+    }
+    return out;
 }
 
 async function salvarEdicao() {
@@ -198,6 +243,7 @@ async function salvarEdicao() {
     const corpo = { nome: g('eNome'), telefone: g('eTelefone'), cargo: g('eCargo'), area: g('eArea'),
         tipo_contrato: g('eTipo'), admissao: g('eAdmissao'), salario: g('eSalario'), gestor_id: g('eGestor'),
         nacionalidade: g('eNacionalidade'), estado_civil: g('eEstadoCivil'), rg: g('eRg'), pis: g('ePis'), ctps: g('eCtps'), endereco: g('eEndereco') };
+    if (EXTRAS[g('eTipo')]) corpo.contrato_extras = lerExtras();
     if (!col.usuario_id) { corpo.perfil_erp = g('ePerfil'); corpo.email = g('eEmail'); }
     if (g('eCpf')) corpo.cpf = g('eCpf');
     const btn = document.getElementById('btnSalvar');
@@ -209,7 +255,7 @@ async function salvarEdicao() {
         const extra = [
             av.contrato === 'regerado' ? 'PDF do contrato refeito com os dados novos.' : '',
             av.contrato === 'enviado' ? 'O contrato já foi enviado: use "Corrigir e reenviar" para mandar a versão nova.' : '',
-            av.contrato === 'cancelado' ? 'Estágio não tem contrato automático: o contrato foi cancelado.' : '',
+            av.contrato === 'cancelado' ? 'O contrato automático foi cancelado.' : '',
             av.contrato === 'falhou' ? 'Não foi possível refazer o PDF: use "Gerar de novo".' : '',
             av.candidato === 'atualizado' ? 'Cadastro do candidato atualizado.' : '',
             av.candidato === 'conflito' ? 'O e-mail já é de outro candidato: o cadastro do candidato não foi alterado.' : '',
@@ -370,15 +416,16 @@ function renderContrato() {
     const c = contrato;
     if (!c) {
         badge.textContent = ''; badge.className = 'badge';
-        const pode = col.situacao === 'em_admissao' && ['CLT', 'PJ', 'Freelancer'].includes(col.tipo_contrato);
+        const pode = col.situacao === 'em_admissao' && ['CLT', 'PJ', 'Freelancer', 'Estagio'].includes(col.tipo_contrato);
         box.innerHTML = pode
             ? '<p class="td-muted">Nenhum contrato gerado.</p><button class="btn btn-primary btn-sm" data-on-click="criarContrato()">Criar contrato</button>'
-            : `<p class="td-muted">${col.tipo_contrato === 'Estagio' ? 'Estágio não tem contrato automático: envie o termo em Documentos.' : 'Sem contrato automático.'}</p>`;
+            : '<p class="td-muted">Sem contrato automático.</p>';
         return;
     }
     const [rot, cls] = SITUACAO_CONTRATO[c.situacao] || [c.situacao, 'badge-gray'];
     badge.textContent = rot; badge.className = 'badge ' + cls;
-    const linhas = [`<p><small>Modelo ${esc(c.tipo === 'pj' ? 'PJ' : 'CLT')} · criado em ${esc(dataHora(c.created_at))}</small></p>`];
+    const MOD = { clt: 'CLT', pj: 'PJ', freelancer: 'Freelancer', estagio: 'Termo de estágio' };
+    const linhas = [`<p><small>Modelo ${esc(MOD[c.tipo] || c.tipo)} · criado em ${esc(dataHora(c.created_at))}</small></p>`];
     if (c.erro) linhas.push(`<p class="alerta-erro" role="alert">${esc(c.erro)}</p>`);
     const botoes = [];
     if (c.pdf_arquivo_id) botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="baixarDocumento('${c.pdf_arquivo_id}')">Baixar PDF</button>`);
