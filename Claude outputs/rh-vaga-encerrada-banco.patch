@@ -1,0 +1,178 @@
+From e9cd28b702695b03287f0513570c9f260dc770a7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 13 Nov 2026 21:39:06 +0000
+Subject: [PATCH] =?UTF-8?q?feat(rh):=20candidatura=20do=20site=20em=20vaga?=
+ =?UTF-8?q?=20encerrada=20vai=20para=20o=20banco=20de=20talentos=20quando?=
+ =?UTF-8?q?=20h=C3=A1=20consentimento?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KS2TuKhGRwEzcUsRg73or4
+---
+ cora-api/routes/rh-integracao.js              | 11 +++++-----
+ cora-api/services/rh/candidaturas.js          | 22 +++++++++++--------
+ cora-api/services/rh/emails.js                | 13 ++++++++++-
+ .../tests/rhIntegracaoCandidaturas.test.js    | 17 +++++++++++---
+ 4 files changed, 45 insertions(+), 18 deletions(-)
+
+diff --git a/cora-api/routes/rh-integracao.js b/cora-api/routes/rh-integracao.js
+index 345dce4..8f164e9 100644
+--- a/cora-api/routes/rh-integracao.js
++++ b/cora-api/routes/rh-integracao.js
+@@ -131,21 +131,22 @@ router.post('/candidaturas', exigirChave, cabecalhosOk, Storage.uploadCurriculo,
+     try {
+         r = await Cand.criarComCurriculo(db, {
+             tenantId: TENANT, vaga, dados, arquivo: req.file || null, origem: 'site', autorId: null,
+-            idempotencyKey: req.rhChave, origemRef: dados.origem_ref,
++            idempotencyKey: req.rhChave, origemRef: dados.origem_ref, fechadaVaiProBanco: true,
+         });
+     } catch (e) {
+         // dois reenvios simultâneos com a mesma chave: o segundo devolve o id do primeiro
+         if (e instanceof RhError && e.code === 'RH_CANDIDATURA_DUPLICADA' && await respostaRepetida(req, res)) return;
+         throw e;
+     }
+-    const { candidatura: cdt, candidato } = r;
++    const { candidatura: cdt, candidato, soBancoTalentos } = r;
+     // migração (exportar_para_erp) manda enviar_email:false: o candidato já recebeu a confirmação do site
+     if (dados.enviar_email !== false) try {
+-        const m = await Emails.candidaturaRecebida(candidato, vaga);
++        const m = soBancoTalentos ? await Emails.bancoTalentosVagaEncerrada(candidato, vaga) : await Emails.candidaturaRecebida(candidato, vaga);
+         await Cand.inserirEvento(db, TENANT, cdt.id, { tipo: 'email_enviado', texto: `Confirmação de recebimento (${m.mode})`, autor_id: null });
+     } catch (e) { console.warn('[rh-integracao] e-mail de recebimento falhou:', e.message); }
+-    await auditar(req, 'RH_CANDIDATO_CRIADO', 'rh_candidaturas', cdt.id, { vaga: vaga.id, candidato: candidato.id, origem: 'site', origem_ref: cdt.origem_ref || undefined });
+-    res.status(201).json({ success: true, data: { id: cdt.id } });
++    await auditar(req, 'RH_CANDIDATO_CRIADO', 'rh_candidaturas', cdt.id, { vaga: vaga.id, candidato: candidato.id, origem: 'site', origem_ref: cdt.origem_ref || undefined,
++        so_banco_talentos: soBancoTalentos || undefined });
++    res.status(201).json({ success: true, data: { id: cdt.id, banco_talentos: soBancoTalentos || undefined } });
+ }));
+ 
+ // Painel RH do site: mesmas rotas de vaga da Fase 1, agindo como o usuário do ERP.
+diff --git a/cora-api/services/rh/candidaturas.js b/cora-api/services/rh/candidaturas.js
+index d74c1e6..e20932a 100644
+--- a/cora-api/services/rh/candidaturas.js
++++ b/cora-api/services/rh/candidaturas.js
+@@ -79,8 +79,8 @@ async function inserirEvento(db, tenantId, candidaturaId, ev) {
+     return db.dbGet(`SELECT * FROM rh_eventos WHERE id = ?`, [id]);
+ }
+ 
+-async function criarCandidatura(db, { tenantId, vaga, candidato, mensagem, origem, curriculoArquivoId, curriculoTexto, autorId, idempotencyKey, origemRef }) {
+-    if (!vaga || vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
++async function criarCandidatura(db, { tenantId, vaga, candidato, mensagem, origem, curriculoArquivoId, curriculoTexto, autorId, idempotencyKey, origemRef, soBancoTalentos = false }) {
++    if (!vaga || (vaga.situacao !== 'aberta' && !soBancoTalentos)) throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+     const o = ORIGENS.includes(origem) ? origem : 'manual';
+     const dup = await db.dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, candidato.id]);
+     if (dup) throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
+@@ -89,15 +89,17 @@ async function criarCandidatura(db, { tenantId, vaga, candidato, mensagem, orige
+     try {
+         await db.dbRun(
+             `INSERT INTO rh_candidaturas (id, tenant_id, vaga_id, candidato_id, etapa, nota_aderencia, mensagem, curriculo_arquivo_id, curriculo_texto, origem, origem_ref, idempotency_key)
+-             VALUES (?, ?, ?, ?, 'recebido', ?, ?, ?, ?, ?, ?, ?)`,
+-            [id, tenantId, vaga.id, candidato.id, notaAderencia(vaga.requisitos, texto), txt(mensagem, 5000),
++             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
++            [id, tenantId, vaga.id, candidato.id, soBancoTalentos ? 'excluido' : 'recebido', notaAderencia(vaga.requisitos, texto), txt(mensagem, 5000),
+                 curriculoArquivoId || null, texto, o, txt(origemRef, 100), txt(idempotencyKey, 100)]
+         );
+     } catch (e) {
+         if (e && e.code === '23505') throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
+         throw e;
+     }
+-    await inserirEvento(db, tenantId, id, { tipo: 'etapa', etapa_para: 'recebido', autor_id: autorId });
++    await inserirEvento(db, tenantId, id, soBancoTalentos
++        ? { tipo: 'etapa', etapa_para: 'excluido', texto: 'Vaga já encerrada quando a candidatura chegou: foi para o banco de talentos', autor_id: autorId }
++        : { tipo: 'etapa', etapa_para: 'recebido', autor_id: autorId });
+     return db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [id]);
+ }
+ 
+@@ -160,11 +162,13 @@ async function registrarEvento(db, { candidaturaId, tenantId, tipo, texto, nota,
+  * valida o arquivo e a vaga antes de gravar, recusa duplicata antes de tocar no cadastro
+  * existente e desfaz candidatura/candidato se o arquivo falhar. Usado pela tela do ERP e pelo site.
+  */
+-async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, autorId, idempotencyKey, origemRef }) {
++async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, autorId, idempotencyKey, origemRef, fechadaVaiProBanco = false }) {
+     const Storage = require('./storage');
+     const b = dados || {};
+     if (arquivo) Storage.validarArquivo(arquivo.buffer, 'curriculo');
+-    if (!vaga || vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
++    // vaga encerrada enquanto a pessoa se candidatava (site): com consentimento, fica no banco de talentos (etapa Excluídos)
++    const soBancoTalentos = !!(vaga && vaga.situacao !== 'aberta' && fechadaVaiProBanco && b.banco_talentos);
++    if (!vaga || (vaga.situacao !== 'aberta' && !soBancoTalentos)) throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+     const email = normalizarEmail(b.email);
+     const existente = await db.dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantId, email]);
+     if (existente && await db.dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, existente.id])) {
+@@ -178,7 +182,7 @@ async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, a
+     try {
+         cdt = await criarCandidatura(db, {
+             tenantId, vaga, candidato, mensagem: b.mensagem, origem, autorId,
+-            curriculoTexto: b.curriculo_texto, idempotencyKey, origemRef,
++            curriculoTexto: b.curriculo_texto, idempotencyKey, origemRef, soBancoTalentos,
+         });
+     } catch (e) {
+         // só apaga a pessoa se foi ESTA chamada que a criou (outra requisição pode estar usando o cadastro)
+@@ -199,7 +203,7 @@ async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, a
+         }
+         cdt = await db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [cdt.id]);
+     }
+-    return { candidatura: cdt, candidato };
++    return { candidatura: cdt, candidato, soBancoTalentos };
+ }
+ 
+ module.exports = {
+diff --git a/cora-api/services/rh/emails.js b/cora-api/services/rh/emails.js
+index bba3139..5c11da1 100644
+--- a/cora-api/services/rh/emails.js
++++ b/cora-api/services/rh/emails.js
+@@ -33,7 +33,18 @@ function montarRetorno(candidato, vaga) {
+     return { subject, html, text };
+ }
+ 
++function montarBancoVagaEncerrada(candidato, vaga) {
++    const subject = `Sua candidatura para ${vaga.titulo}`;
++    const html = moldura(`<p style="margin:0 0 14px">Olá, <strong>${esc(primeiroNome(candidato.nome))}</strong>.</p>
++    <p style="margin:0 0 14px">A vaga <strong>${esc(vaga.titulo)}</strong> foi encerrada pouco antes de recebermos sua candidatura.</p>
++    <p style="margin:0 0 14px">Como você autorizou, seu currículo ficou no nosso <strong>banco de talentos</strong> por até 6 meses, e podemos convidá-lo(a) para novas vagas.</p>
++    <p style="margin:0;font-size:13px;color:#8B949E">Você pode pedir a exclusão dos seus dados a qualquer momento.</p>`);
++    const text = `Olá, ${primeiroNome(candidato.nome)}.\nA vaga ${vaga.titulo} foi encerrada pouco antes de recebermos sua candidatura. Como você autorizou, seu currículo ficou no nosso banco de talentos por até 6 meses.`;
++    return { subject, html, text };
++}
++
++const bancoTalentosVagaEncerrada = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarBancoVagaEncerrada(candidato, vaga) });
+ const candidaturaRecebida = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarRecebida(candidato, vaga) });
+ const retornoCandidato = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarRetorno(candidato, vaga) });
+ 
+-module.exports = { montarRecebida, montarRetorno, candidaturaRecebida, retornoCandidato, moldura, esc, primeiroNome };
++module.exports = { montarBancoVagaEncerrada, bancoTalentosVagaEncerrada, montarRecebida, montarRetorno, candidaturaRecebida, retornoCandidato, moldura, esc, primeiroNome };
+diff --git a/cora-api/tests/rhIntegracaoCandidaturas.test.js b/cora-api/tests/rhIntegracaoCandidaturas.test.js
+index ff9e52b..a03370e 100644
+--- a/cora-api/tests/rhIntegracaoCandidaturas.test.js
++++ b/cora-api/tests/rhIntegracaoCandidaturas.test.js
+@@ -84,11 +84,22 @@ T('3 envios com a mesma chave → 1 candidatura, mesmo id', async () => {
+     assert.equal(r.body.data.find((x) => x.id === cdt.id).origem, 'site');
+ });
+ 
+-T('vaga pausada ou vencida → 409 RH_VAGA_FECHADA; inexistente → 404', async () => {
+-    let r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'p@exemplo.com' });
++T('vaga pausada ou vencida sem banco de talentos → 409 RH_VAGA_FECHADA; com consentimento → banco de talentos; inexistente → 404', async () => {
++    let r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'p@exemplo.com', banco_talentos: false });
+     assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_VAGA_FECHADA');
+-    r = await enviar({ ...DADOS, vaga_id: 'vag_v', email: 'v@exemplo.com' });
++    r = await enviar({ ...DADOS, vaga_id: 'vag_v', email: 'v@exemplo.com', banco_talentos: false });
+     assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_VAGA_FECHADA');
++    assert.equal(await db.dbGet(`SELECT id FROM rh_candidatos WHERE email IN ('p@exemplo.com', 'v@exemplo.com')`), undefined, 'nada gravado sem consentimento');
++    // com consentimento: guarda currículo e cadastro no banco de talentos (etapa Excluídos na vaga encerrada)
++    r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'banco@exemplo.com' });
++    assert.equal(r.status, 201, JSON.stringify(r.body));
++    assert.equal(r.body.data.banco_talentos, true);
++    const c = await db.dbGet(`SELECT c.etapa, c.curriculo_arquivo_id, p.banco_talentos FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id WHERE c.id = ?`, [r.body.data.id]);
++    assert.equal(c.etapa, 'excluido');
++    assert.ok(c.curriculo_arquivo_id, 'currículo guardado');
++    assert.equal(Number(c.banco_talentos), 1);
++    const ev = await db.dbGet(`SELECT texto FROM rh_eventos WHERE candidatura_id = ? AND etapa_para = 'excluido'`, [r.body.data.id]);
++    assert.match(ev.texto, /banco de talentos/);
+     r = await enviar({ ...DADOS, vaga_id: 'vag_nao', email: 'n@exemplo.com' });
+     assert.equal(r.status, 404);
+ });
+-- 
+2.43.0
+
