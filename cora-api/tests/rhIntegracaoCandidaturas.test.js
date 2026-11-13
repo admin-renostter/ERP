@@ -84,11 +84,22 @@ T('3 envios com a mesma chave → 1 candidatura, mesmo id', async () => {
     assert.equal(r.body.data.find((x) => x.id === cdt.id).origem, 'site');
 });
 
-T('vaga pausada ou vencida → 409 RH_VAGA_FECHADA; inexistente → 404', async () => {
-    let r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'p@exemplo.com' });
+T('vaga pausada ou vencida sem banco de talentos → 409 RH_VAGA_FECHADA; com consentimento → banco de talentos; inexistente → 404', async () => {
+    let r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'p@exemplo.com', banco_talentos: false });
     assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_VAGA_FECHADA');
-    r = await enviar({ ...DADOS, vaga_id: 'vag_v', email: 'v@exemplo.com' });
+    r = await enviar({ ...DADOS, vaga_id: 'vag_v', email: 'v@exemplo.com', banco_talentos: false });
     assert.equal(r.status, 409); assert.equal(r.body.code, 'RH_VAGA_FECHADA');
+    assert.equal(await db.dbGet(`SELECT id FROM rh_candidatos WHERE email IN ('p@exemplo.com', 'v@exemplo.com')`), undefined, 'nada gravado sem consentimento');
+    // com consentimento: guarda currículo e cadastro no banco de talentos (etapa Excluídos na vaga encerrada)
+    r = await enviar({ ...DADOS, vaga_id: 'vag_p', email: 'banco@exemplo.com' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.data.banco_talentos, true);
+    const c = await db.dbGet(`SELECT c.etapa, c.curriculo_arquivo_id, p.banco_talentos FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id WHERE c.id = ?`, [r.body.data.id]);
+    assert.equal(c.etapa, 'excluido');
+    assert.ok(c.curriculo_arquivo_id, 'currículo guardado');
+    assert.equal(Number(c.banco_talentos), 1);
+    const ev = await db.dbGet(`SELECT texto FROM rh_eventos WHERE candidatura_id = ? AND etapa_para = 'excluido'`, [r.body.data.id]);
+    assert.match(ev.texto, /banco de talentos/);
     r = await enviar({ ...DADOS, vaga_id: 'vag_nao', email: 'n@exemplo.com' });
     assert.equal(r.status, 404);
 });

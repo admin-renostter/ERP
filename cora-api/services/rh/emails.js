@@ -33,7 +33,18 @@ function montarRetorno(candidato, vaga) {
     return { subject, html, text };
 }
 
+function montarBancoVagaEncerrada(candidato, vaga) {
+    const subject = `Sua candidatura para ${vaga.titulo}`;
+    const html = moldura(`<p style="margin:0 0 14px">Olá, <strong>${esc(primeiroNome(candidato.nome))}</strong>.</p>
+    <p style="margin:0 0 14px">A vaga <strong>${esc(vaga.titulo)}</strong> foi encerrada pouco antes de recebermos sua candidatura.</p>
+    <p style="margin:0 0 14px">Como você autorizou, seu currículo ficou no nosso <strong>banco de talentos</strong> por até 6 meses, e podemos convidá-lo(a) para novas vagas.</p>
+    <p style="margin:0;font-size:13px;color:#8B949E">Você pode pedir a exclusão dos seus dados a qualquer momento.</p>`);
+    const text = `Olá, ${primeiroNome(candidato.nome)}.\nA vaga ${vaga.titulo} foi encerrada pouco antes de recebermos sua candidatura. Como você autorizou, seu currículo ficou no nosso banco de talentos por até 6 meses.`;
+    return { subject, html, text };
+}
+
+const bancoTalentosVagaEncerrada = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarBancoVagaEncerrada(candidato, vaga) });
 const candidaturaRecebida = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarRecebida(candidato, vaga) });
 const retornoCandidato = (candidato, vaga) => enviarEmail({ to: candidato.email, ...montarRetorno(candidato, vaga) });
 
-module.exports = { montarRecebida, montarRetorno, candidaturaRecebida, retornoCandidato, moldura, esc, primeiroNome };
+module.exports = { montarBancoVagaEncerrada, bancoTalentosVagaEncerrada, montarRecebida, montarRetorno, candidaturaRecebida, retornoCandidato, moldura, esc, primeiroNome };

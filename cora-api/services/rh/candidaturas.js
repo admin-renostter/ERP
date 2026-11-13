@@ -79,8 +79,8 @@ async function inserirEvento(db, tenantId, candidaturaId, ev) {
     return db.dbGet(`SELECT * FROM rh_eventos WHERE id = ?`, [id]);
 }
 
-async function criarCandidatura(db, { tenantId, vaga, candidato, mensagem, origem, curriculoArquivoId, curriculoTexto, autorId, idempotencyKey, origemRef }) {
-    if (!vaga || vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+async function criarCandidatura(db, { tenantId, vaga, candidato, mensagem, origem, curriculoArquivoId, curriculoTexto, autorId, idempotencyKey, origemRef, soBancoTalentos = false }) {
+    if (!vaga || (vaga.situacao !== 'aberta' && !soBancoTalentos)) throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
     const o = ORIGENS.includes(origem) ? origem : 'manual';
     const dup = await db.dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, candidato.id]);
     if (dup) throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
@@ -89,15 +89,17 @@ async function criarCandidatura(db, { tenantId, vaga, candidato, mensagem, orige
     try {
         await db.dbRun(
             `INSERT INTO rh_candidaturas (id, tenant_id, vaga_id, candidato_id, etapa, nota_aderencia, mensagem, curriculo_arquivo_id, curriculo_texto, origem, origem_ref, idempotency_key)
-             VALUES (?, ?, ?, ?, 'recebido', ?, ?, ?, ?, ?, ?, ?)`,
-            [id, tenantId, vaga.id, candidato.id, notaAderencia(vaga.requisitos, texto), txt(mensagem, 5000),
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, tenantId, vaga.id, candidato.id, soBancoTalentos ? 'excluido' : 'recebido', notaAderencia(vaga.requisitos, texto), txt(mensagem, 5000),
                 curriculoArquivoId || null, texto, o, txt(origemRef, 100), txt(idempotencyKey, 100)]
         );
     } catch (e) {
         if (e && e.code === '23505') throw new RhError('RH_CANDIDATURA_DUPLICADA', 409, 'Este candidato já está nesta vaga.');
         throw e;
     }
-    await inserirEvento(db, tenantId, id, { tipo: 'etapa', etapa_para: 'recebido', autor_id: autorId });
+    await inserirEvento(db, tenantId, id, soBancoTalentos
+        ? { tipo: 'etapa', etapa_para: 'excluido', texto: 'Vaga já encerrada quando a candidatura chegou: foi para o banco de talentos', autor_id: autorId }
+        : { tipo: 'etapa', etapa_para: 'recebido', autor_id: autorId });
     return db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [id]);
 }
 
@@ -160,11 +162,13 @@ async function registrarEvento(db, { candidaturaId, tenantId, tipo, texto, nota,
  * valida o arquivo e a vaga antes de gravar, recusa duplicata antes de tocar no cadastro
  * existente e desfaz candidatura/candidato se o arquivo falhar. Usado pela tela do ERP e pelo site.
  */
-async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, autorId, idempotencyKey, origemRef }) {
+async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, autorId, idempotencyKey, origemRef, fechadaVaiProBanco = false }) {
     const Storage = require('./storage');
     const b = dados || {};
     if (arquivo) Storage.validarArquivo(arquivo.buffer, 'curriculo');
-    if (!vaga || vaga.situacao !== 'aberta') throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
+    // vaga encerrada enquanto a pessoa se candidatava (site): com consentimento, fica no banco de talentos (etapa Excluídos)
+    const soBancoTalentos = !!(vaga && vaga.situacao !== 'aberta' && fechadaVaiProBanco && b.banco_talentos);
+    if (!vaga || (vaga.situacao !== 'aberta' && !soBancoTalentos)) throw new RhError('RH_VAGA_FECHADA', 409, 'Esta vaga não está aberta para candidaturas.');
     const email = normalizarEmail(b.email);
     const existente = await db.dbGet(`SELECT id FROM rh_candidatos WHERE tenant_id = ? AND email = ?`, [tenantId, email]);
     if (existente && await db.dbGet(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND candidato_id = ?`, [vaga.id, existente.id])) {
@@ -178,7 +182,7 @@ async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, a
     try {
         cdt = await criarCandidatura(db, {
             tenantId, vaga, candidato, mensagem: b.mensagem, origem, autorId,
-            curriculoTexto: b.curriculo_texto, idempotencyKey, origemRef,
+            curriculoTexto: b.curriculo_texto, idempotencyKey, origemRef, soBancoTalentos,
         });
     } catch (e) {
         // só apaga a pessoa se foi ESTA chamada que a criou (outra requisição pode estar usando o cadastro)
@@ -199,7 +203,7 @@ async function criarComCurriculo(db, { tenantId, vaga, dados, arquivo, origem, a
         }
         cdt = await db.dbGet(`SELECT * FROM rh_candidaturas WHERE id = ?`, [cdt.id]);
     }
-    return { candidatura: cdt, candidato };
+    return { candidatura: cdt, candidato, soBancoTalentos };
 }
 
 module.exports = {

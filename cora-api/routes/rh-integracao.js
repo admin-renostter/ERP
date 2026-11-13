@@ -131,21 +131,22 @@ router.post('/candidaturas', exigirChave, cabecalhosOk, Storage.uploadCurriculo,
     try {
         r = await Cand.criarComCurriculo(db, {
             tenantId: TENANT, vaga, dados, arquivo: req.file || null, origem: 'site', autorId: null,
-            idempotencyKey: req.rhChave, origemRef: dados.origem_ref,
+            idempotencyKey: req.rhChave, origemRef: dados.origem_ref, fechadaVaiProBanco: true,
         });
     } catch (e) {
         // dois reenvios simultâneos com a mesma chave: o segundo devolve o id do primeiro
         if (e instanceof RhError && e.code === 'RH_CANDIDATURA_DUPLICADA' && await respostaRepetida(req, res)) return;
         throw e;
     }
-    const { candidatura: cdt, candidato } = r;
+    const { candidatura: cdt, candidato, soBancoTalentos } = r;
     // migração (exportar_para_erp) manda enviar_email:false: o candidato já recebeu a confirmação do site
     if (dados.enviar_email !== false) try {
-        const m = await Emails.candidaturaRecebida(candidato, vaga);
+        const m = soBancoTalentos ? await Emails.bancoTalentosVagaEncerrada(candidato, vaga) : await Emails.candidaturaRecebida(candidato, vaga);
         await Cand.inserirEvento(db, TENANT, cdt.id, { tipo: 'email_enviado', texto: `Confirmação de recebimento (${m.mode})`, autor_id: null });
     } catch (e) { console.warn('[rh-integracao] e-mail de recebimento falhou:', e.message); }
-    await auditar(req, 'RH_CANDIDATO_CRIADO', 'rh_candidaturas', cdt.id, { vaga: vaga.id, candidato: candidato.id, origem: 'site', origem_ref: cdt.origem_ref || undefined });
-    res.status(201).json({ success: true, data: { id: cdt.id } });
+    await auditar(req, 'RH_CANDIDATO_CRIADO', 'rh_candidaturas', cdt.id, { vaga: vaga.id, candidato: candidato.id, origem: 'site', origem_ref: cdt.origem_ref || undefined,
+        so_banco_talentos: soBancoTalentos || undefined });
+    res.status(201).json({ success: true, data: { id: cdt.id, banco_talentos: soBancoTalentos || undefined } });
 }));
 
 // Painel RH do site: mesmas rotas de vaga da Fase 1, agindo como o usuário do ERP.
