@@ -21,7 +21,17 @@
  *   // API idêntica ao SQLite
  */
 
-const { Pool } = require('pg');
+const pg = require('pg');
+const { Pool } = pg;
+
+// Horários: as colunas TIMESTAMP (sem fuso) guardam a hora UTC (CURRENT_TIMESTAMP/NOW() com o banco em UTC).
+// O app roda em America/Sao_Paulo; sem isto, o node-pg lia essas horas como se fossem de Brasília
+// (tudo aparecia 3 h adiantado) e gravava Date de JS na hora de Brasília. Agora lê e grava sempre em UTC.
+// DATE (dia, sem hora) não muda. Para voltar ao comportamento antigo: DB_TIMESTAMP_UTC=false.
+if (process.env.DB_TIMESTAMP_UTC !== 'false') {
+    pg.types.setTypeParser(1114, (s) => (s == null ? null : new Date(s.replace(' ', 'T') + 'Z')));
+    pg.defaults.parseInputDatesAsUTC = true;
+}
 const path = require('path');
 
 // Carrega .env do cora-api (silencioso se não tiver)
