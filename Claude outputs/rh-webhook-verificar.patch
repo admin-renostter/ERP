@@ -1,0 +1,359 @@
+From 957517fc94ea5c893c50abb64b59508fcde5239c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 16 Nov 2026 15:35:11 +0000
+Subject: [PATCH] =?UTF-8?q?fix(rh):=20webhook=20da=20Autentique=20no=20for?=
+ =?UTF-8?q?mato=20atual=20(data.object=20=C3=A9=20texto)=20e=20verifica?=
+ =?UTF-8?q?=C3=A7=C3=A3o=20de=20assinaturas=20direto=20na=20Autentique?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KS2TuKhGRwEzcUsRg73or4
+---
+ admin/rh-candidatos.html                     |  2 +-
+ admin/rh-colaborador.html                    |  2 +-
+ admin/rh-colaboradores.html                  |  2 +-
+ admin/rh-vaga.html                           |  2 +-
+ admin/rh-vagas.html                          |  2 +-
+ cora-api/routes/rh-autentique-webhook.js     | 15 ++++--
+ cora-api/routes/rh.js                        |  7 +++
+ cora-api/server.js                           |  8 +++
+ cora-api/services/rh/contratos.js            | 36 ++++++++++++-
+ cora-api/tests/rhContratosAssinatura.test.js | 57 +++++++++++++++++++-
+ cora-api/tests/rhTelas.test.js               |  2 +-
+ js/pages/admin__rh-colaborador.js            | 13 +++++
+ 12 files changed, 134 insertions(+), 14 deletions(-)
+
+diff --git a/admin/rh-candidatos.html b/admin/rh-candidatos.html
+index 2691ede..f57ca0b 100644
+--- a/admin/rh-candidatos.html
++++ b/admin/rh-candidatos.html
+@@ -116,7 +116,7 @@
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+-    <script src="../js/pages/admin__rh-candidatos.js?v=20261104d"></script>
++    <script src="../js/pages/admin__rh-candidatos.js?v=20261116"></script>
+ </body>
+ 
+ </html>
+diff --git a/admin/rh-colaborador.html b/admin/rh-colaborador.html
+index cb7958f..988a696 100644
+--- a/admin/rh-colaborador.html
++++ b/admin/rh-colaborador.html
+@@ -257,7 +257,7 @@
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+-    <script src="../js/pages/admin__rh-colaborador.js?v=20261104d"></script>
++    <script src="../js/pages/admin__rh-colaborador.js?v=20261116"></script>
+ </body>
+ 
+ </html>
+diff --git a/admin/rh-colaboradores.html b/admin/rh-colaboradores.html
+index 5c05ebd..598d876 100644
+--- a/admin/rh-colaboradores.html
++++ b/admin/rh-colaboradores.html
+@@ -94,7 +94,7 @@
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+-    <script src="../js/pages/admin__rh-colaboradores.js?v=20261104d"></script>
++    <script src="../js/pages/admin__rh-colaboradores.js?v=20261116"></script>
+ </body>
+ 
+ </html>
+diff --git a/admin/rh-vaga.html b/admin/rh-vaga.html
+index 781b50b..13443a5 100644
+--- a/admin/rh-vaga.html
++++ b/admin/rh-vaga.html
+@@ -216,7 +216,7 @@
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+-    <script src="../js/pages/admin__rh-vaga.js?v=20261104d"></script>
++    <script src="../js/pages/admin__rh-vaga.js?v=20261116"></script>
+ </body>
+ 
+ </html>
+diff --git a/admin/rh-vagas.html b/admin/rh-vagas.html
+index de2e008..1e3036a 100644
+--- a/admin/rh-vagas.html
++++ b/admin/rh-vagas.html
+@@ -195,7 +195,7 @@
+     <script src="../js/storage.js"></script>
+     <script src="../js/auth.js"></script>
+     <script src="../js/utils.js"></script>
+-    <script src="../js/pages/admin__rh-vagas.js?v=20261104d"></script>
++    <script src="../js/pages/admin__rh-vagas.js?v=20261116"></script>
+ </body>
+ 
+ </html>
+diff --git a/cora-api/routes/rh-autentique-webhook.js b/cora-api/routes/rh-autentique-webhook.js
+index 5587108..06796f0 100644
+--- a/cora-api/routes/rh-autentique-webhook.js
++++ b/cora-api/routes/rh-autentique-webhook.js
+@@ -29,7 +29,10 @@ function lerEvento(req) {
+     const body = req.body || {};
+     const novo = body.event && typeof body.event === 'object';
+     const tipo = String(novo ? body.event.type : (req.headers['x-autentique-event'] || body.event || body.type || '')).toLowerCase();
+-    const obj = novo ? ((body.event.data && (body.event.data.object || body.event.data)) || {}) : (body.document || body.data || body);
++    // formato atual da Autentique: event.data É o objeto (com data.object = "signature"/"document", uma string);
++    // aceita também data.object como objeto aninhado e o formato antigo
++    const d = novo ? (body.event.data || {}) : null;
++    const obj = novo ? ((d.object && typeof d.object === 'object') ? d.object : d) : (body.document || body.data || body);
+     const candidatos = [obj.document && obj.document.id, typeof obj.document === 'string' ? obj.document : null, obj.document_id, obj.id]
+         .filter((x) => x != null && x !== '').map(String);
+     const urlAssinado = obj.files && typeof obj.files.signed === 'string' ? obj.files.signed : null;
+@@ -47,7 +50,11 @@ router.post('/', async (req, res, next) => {
+             contrato = await db.dbGet(`SELECT * FROM rh_contratos WHERE autentique_id = ?`, [id]);
+             if (contrato) break;
+         }
+-        if (!contrato) return next(); // não é do RH: fluxo antigo (contratos_gerados / ContractAutomation)
++        if (!contrato) {
++            if (/^(signature|document)\./.test(tipo)) console.log(`[rh] webhook Autentique ${tipo} sem contrato do RH (ids: ${candidatos.join(', ') || 'nenhum'})`);
++            return next(); // não é do RH: fluxo antigo (contratos_gerados / ContractAutomation)
++        }
++        console.log(`[rh] webhook Autentique ${tipo} → contrato ${contrato.id}`);
+         const raw = req.rawBody != null ? req.rawBody : JSON.stringify(req.body || {});
+         if (!assinaturaValida(raw, req.headers['x-autentique-signature'] || req.headers['x-signature'])) {
+             return res.status(401).json({ success: false, error: 'Assinatura inválida', code: 'INVALID_SIGNATURE' });
+@@ -57,9 +64,7 @@ router.post('/', async (req, res, next) => {
+             r = await Contratos.concluirAssinatura(db, { contrato, urlAssinado });
+         } else if (tipo === 'signature.accepted') {
+             // última assinatura aceita = documento concluído (caso o "finished" não venha)
+-            const info = await Contratos._autentique().getDocumentFiles(contrato.autentique_id);
+-            const pendentes = (info.signatures || []).filter((s) => s.acao === 'SIGN' && !s.assinou);
+-            if (info.signatures && info.signatures.length && !pendentes.length) r = await Contratos.concluirAssinatura(db, { contrato, urlAssinado: info.signed });
++            r = await Contratos.verificarNaAutentique(db, { contrato });
+         } else if (RECUSADO.includes(tipo)) {
+             r = await Contratos.desfazer(db, { contrato, situacao: 'recusado' });
+         }
+diff --git a/cora-api/routes/rh.js b/cora-api/routes/rh.js
+index 30efaa4..e19d7d1 100644
+--- a/cora-api/routes/rh.js
++++ b/cora-api/routes/rh.js
+@@ -680,6 +680,13 @@ router.post('/contratos/:id/reenviar', soStaff, h(async (req, res) => {
+     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+ }));
+ 
++// Conferir na Autentique (ex.: as duas pessoas assinaram e o aviso não chegou)
++router.post('/contratos/:id/verificar', soStaff, h(async (req, res) => {
++    const ctr = await carregarContrato(req, req.params.id);
++    const r = await Contratos.verificarNaAutentique(db, { contrato: ctr });
++    res.json({ success: true, data: { ...r, contrato: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) } });
++}));
++
+ // Cancelar (antes de assinar): desfaz a contratação como na recusa, sem evento para o n8n
+ router.post('/contratos/:id/cancelar', soStaff, h(async (req, res) => {
+     const ctr = await carregarContrato(req, req.params.id);
+diff --git a/cora-api/server.js b/cora-api/server.js
+index de44b49..bb256fe 100644
+--- a/cora-api/server.js
++++ b/cora-api/server.js
+@@ -517,6 +517,14 @@ cron.schedule('* * * * *', async () => {
+     catch (e) { console.error('[rh] entrega de eventos falhou:', e.message); }
+ });
+ 
++// RH Fase 3b: rede de segurança — confere na Autentique os contratos enviados (webhook perdido)
++cron.schedule('17 * * * *', async () => {
++    try {
++        const r = await require('./services/rh/contratos').verificarEnviados(require('./database'));
++        if (r.concluidos) console.log(`[rh] contratos concluídos pela verificação na Autentique: ${r.concluidos}`);
++    } catch (e) { console.error('[rh] verificação de contratos falhou:', e.message); }
++});
++
+ // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
+ if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
+     cron.schedule('0 6 * * *', async () => {
+diff --git a/cora-api/services/rh/contratos.js b/cora-api/services/rh/contratos.js
+index bf8b770..510916b 100644
+--- a/cora-api/services/rh/contratos.js
++++ b/cora-api/services/rh/contratos.js
+@@ -341,7 +341,12 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
+     const lista = await db.dbAll(`SELECT * FROM rh_contratos WHERE situacao = 'enviado' AND enviado_em < ?`, [limite]);
+     let expirados = 0;
+     for (const c of lista) {
+-        try { if ((await desfazer(db, { contrato: c, situacao: 'expirado' })).resultado === 'expirado') expirados++; }
++        try {
++            // antes de expirar, confere na Autentique: se assinaram e o aviso se perdeu, conclui em vez de desfazer
++            const v = await verificarNaAutentique(db, { contrato: c });
++            if (v.resultado !== 'pendente') continue;
++            if ((await desfazer(db, { contrato: c, situacao: 'expirado' })).resultado === 'expirado') expirados++;
++        }
+         catch (e) { console.warn('[rh] expiração do contrato', c.id, 'falhou:', e.message); }
+     }
+     return { avaliados: lista.length, expirados };
+@@ -423,5 +428,32 @@ async function sincronizarCandidato(db, { colaborador, campos, tenantId }) {
+     return 'atualizado';
+ }
+ 
+-module.exports = { aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
++/**
++ * Confere o documento direto na Autentique (rede de segurança se um webhook se perder):
++ * todos assinaram → conclui; alguém recusou → desfaz; senão segue pendente.
++ */
++async function verificarNaAutentique(db, { contrato }) {
++    if (contrato.situacao !== 'enviado' || !contrato.autentique_id) return { resultado: 'ignorado', situacao: contrato.situacao };
++    const info = await autentique().getDocumentFiles(contrato.autentique_id);
++    const sigs = (info.signatures || []).filter((s) => !s.acao || s.acao === 'SIGN');
++    if (sigs.some((s) => s.recusou)) return desfazer(db, { contrato, situacao: 'recusado' });
++    if (sigs.length && sigs.every((s) => s.assinou)) {
++        if (!info.signed) return { resultado: 'pendente', motivo: 'Todos assinaram; a Autentique ainda está gerando o PDF assinado.' };
++        return concluirAssinatura(db, { contrato, urlAssinado: info.signed });
++    }
++    return { resultado: 'pendente', assinaram: sigs.filter((s) => s.assinou).length, total: sigs.length };
++}
++
++/** Rotina (a cada hora): confere na Autentique os contratos enviados, caso algum webhook não tenha chegado. */
++async function verificarEnviados(db, { limite = 30 } = {}) {
++    const lista = await db.dbAll(`SELECT * FROM rh_contratos WHERE situacao = 'enviado' AND autentique_id IS NOT NULL ORDER BY enviado_em LIMIT ${Number(limite) | 0}`);
++    const out = { avaliados: lista.length, concluidos: 0 };
++    for (const c of lista) {
++        try { const r = await verificarNaAutentique(db, { contrato: c }); if (['assinado', 'recusado'].includes(r.resultado)) out.concluidos++; }
++        catch (e) { console.warn('[rh] verificação do contrato', c.id, 'na Autentique falhou:', e.message); }
++    }
++    return out;
++}
++
++module.exports = { verificarNaAutentique, verificarEnviados, aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+     enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };
+diff --git a/cora-api/tests/rhContratosAssinatura.test.js b/cora-api/tests/rhContratosAssinatura.test.js
+index 1aadf5c..dae5216 100644
+--- a/cora-api/tests/rhContratosAssinatura.test.js
++++ b/cora-api/tests/rhContratosAssinatura.test.js
+@@ -24,7 +24,13 @@ const fake = { isMock: false, enviados: [], falhar: false, n: 0, excluidos: [],
+         this.enviados.push(a); this.n++;
+         return { id: 'doc-' + this.n, signatures: a.signers.map((s, i) => ({ email: s.email, link: `https://assina.test/${this.n}/${i}` })) };
+     },
+-    async getDocumentFiles() { return { signed: 'https://arquivos.test/assinado.pdf', signatures: [{ email: 'a', assinou: true, acao: 'SIGN' }] }; },
++    estado: 'assinado',
++    async getDocumentFiles() {
++        if (this.erroConsulta) throw new Error('Autentique fora do ar');
++        const assinou = this.estado === 'assinado';
++        return { signed: assinou ? 'https://arquivos.test/assinado.pdf' : null,
++            signatures: [{ email: 'a', assinou, recusou: this.estado === 'recusado', acao: 'SIGN' }, { email: 'b', assinou, acao: 'SIGN' }] };
++    },
+     async baixarArquivo() { return PDF_ASSINADO; },
+ };
+ const CONTRATO = { cargo: 'Técnico', area: 'Operação', tipo_contrato: 'CLT', admissao: '2026-11-20', cpf: '', perfil_erp: 'tecnico' };
+@@ -168,11 +174,15 @@ T('expiração: enviado há 11 dias → expirado; há 9 dias continua', async ()
+     for (const k of [a, b]) await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
+     await db.dbRun(`UPDATE rh_contratos SET enviado_em = CURRENT_TIMESTAMP - INTERVAL '11 days' WHERE id = ?`, [a.ctr]);
+     await db.dbRun(`UPDATE rh_contratos SET enviado_em = CURRENT_TIMESTAMP - INTERVAL '9 days' WHERE id = ?`, [b.ctr]);
++    fake.estado = 'pendente';
+     const r = await Contratos.expirarVencidos(db);
++    fake.estado = 'assinado';
+     assert.equal(r.expirados, 1);
+     assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [a.ctr])).situacao, 'expirado');
+     assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [b.ctr])).situacao, 'enviado');
++    fake.estado = 'pendente';
+     assert.equal((await Contratos.expirarVencidos(db)).expirados, 0);
++    fake.estado = 'assinado';
+ });
+ 
+ T('webhook de documento que não é do RH segue para o fluxo antigo', async () => {
+@@ -372,3 +382,48 @@ T('termo de estágio vai para a Autentique com a instituição de ensino como si
+     assert.equal(r.status, 200, JSON.stringify(r.body));
+     assert.deepEqual(fake.enviados.at(-1).signers.map((s) => s.email), ['est@x.com', 'diretor@renostter.com', 'estagio@facx.edu.br']);
+ });
++
++T('webhook no formato real da Autentique (data.object = "signature", document = id) conclui o contrato', async () => {
++    const k = await novaContratacao({ email: 'real@x.com', perfil: 'nenhum' });
++    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
++    const doc = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k.ctr])).autentique_id;
++    const corpo = { id: 'wh_1', object: 'webhook', event: { id: 'ev_1', object: 'event', type: 'signature.accepted',
++        data: { object: 'signature', public_id: 'sig_9', email: 'real@x.com', document: doc, signed: '2026-11-16T12:59:48.000000Z' } } };
++    const r = await webhook(corpo);
++    assert.equal(r.status, 200, JSON.stringify(r.body));
++    assert.equal(r.body.resultado, 'assinado', JSON.stringify(r.body));
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_colaboradores WHERE id = ?`, [k.col])).situacao, 'ativo');
++    const k2 = await novaContratacao({ email: 'real2@x.com', perfil: 'nenhum' });
++    await app.call('POST', `/api/rh/contratos/${k2.ctr}/enviar`, { tk: tk.rh });
++    const doc2 = (await db.dbGet(`SELECT autentique_id FROM rh_contratos WHERE id = ?`, [k2.ctr])).autentique_id;
++    const r2 = await webhook({ event: { type: 'document.finished', data: { object: 'document', id: doc2, files: { signed: 'https://arquivos.test/y.pdf' } } } });
++    assert.equal(r2.body.resultado, 'assinado', JSON.stringify(r2.body));
++});
++
++T('verificar na Autentique: pendente, assinado (conclui) e rotina horária', async () => {
++    const k = await novaContratacao({ email: 'ver@x.com', perfil: 'nenhum' });
++    await app.call('POST', `/api/rh/contratos/${k.ctr}/enviar`, { tk: tk.rh });
++    fake.estado = 'pendente';
++    let r = await app.call('POST', `/api/rh/contratos/${k.ctr}/verificar`, { tk: tk.rh });
++    assert.equal(r.body.data.resultado, 'pendente');
++    assert.equal(r.body.data.contrato.situacao, 'enviado');
++    fake.estado = 'assinado';
++    r = await app.call('POST', `/api/rh/contratos/${k.ctr}/verificar`, { tk: tk.rh });
++    assert.equal(r.body.data.resultado, 'assinado', JSON.stringify(r.body));
++    assert.equal(r.body.data.contrato.situacao, 'assinado');
++    // rotina: conclui os enviados já assinados
++    const k2 = await novaContratacao({ email: 'ver2@x.com', perfil: 'nenhum' });
++    await app.call('POST', `/api/rh/contratos/${k2.ctr}/enviar`, { tk: tk.rh });
++    const v = await Contratos.verificarEnviados(db);
++    assert.ok(v.concluidos >= 1);
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [k2.ctr])).situacao, 'assinado');
++    // Autentique fora do ar na expiração: não expira
++    const k3 = await novaContratacao({ email: 'ver3@x.com', perfil: 'nenhum' });
++    await app.call('POST', `/api/rh/contratos/${k3.ctr}/enviar`, { tk: tk.rh });
++    await db.dbRun(`UPDATE rh_contratos SET enviado_em = CURRENT_TIMESTAMP - INTERVAL '11 days' WHERE id = ?`, [k3.ctr]);
++    fake.erroConsulta = true;
++    await Contratos.expirarVencidos(db);
++    fake.erroConsulta = false;
++    assert.equal((await db.dbGet(`SELECT situacao FROM rh_contratos WHERE id = ?`, [k3.ctr])).situacao, 'enviado');
++});
++
+diff --git a/cora-api/tests/rhTelas.test.js b/cora-api/tests/rhTelas.test.js
+index 6631b0f..8bf875b 100644
+--- a/cora-api/tests/rhTelas.test.js
++++ b/cora-api/tests/rhTelas.test.js
+@@ -70,7 +70,7 @@ test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () =>
+ 
+ test('Fase 3b: seção Contrato na ficha', () => {
+     const ficha = ler('js/pages/admin__rh-colaborador.js');
+-    for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`', '/reenviar`']) assert.ok(ficha.includes(rota), rota);
++    for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`', '/reenviar`', '/verificar`']) assert.ok(ficha.includes(rota), rota);
+     for (const rota of ['excluirFicha', "'DELETE'"]) assert.ok(ficha.includes(rota), rota);
+     assert.match(ler('admin/rh-colaborador.html'), /id="cardContrato"/);
+ });
+diff --git a/js/pages/admin__rh-colaborador.js b/js/pages/admin__rh-colaborador.js
+index 3c6b80a..e87c698 100644
+--- a/js/pages/admin__rh-colaborador.js
++++ b/js/pages/admin__rh-colaborador.js
+@@ -30,6 +30,7 @@
+   def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
+   def('excluirFicha', function () { return typeof excluirFicha !== 'undefined' ? excluirFicha : undefined; }, function (v) { excluirFicha = v; });
+   def('mostrarExtras', function () { return typeof mostrarExtras !== 'undefined' ? mostrarExtras : undefined; }, function (v) { mostrarExtras = v; });
++  def('verificarContrato', function () { return typeof verificarContrato !== 'undefined' ? verificarContrato : undefined; }, function (v) { verificarContrato = v; });
+ })();
+ /* ── fim do bloco de escopo ── */
+ 
+@@ -440,6 +441,7 @@ function renderContrato() {
+         if (c.ultimo_lembrete_em) linhas.push(`<p><small>Último lembrete: ${esc(dataHora(c.ultimo_lembrete_em))}</small></p>`);
+         if (c.autentique_link) botoes.push('<button class="btn btn-ghost btn-sm" data-on-click="copiarLinkContrato()">Copiar link de assinatura</button>');
+         linhas.push(`<p><small>Assinatura pedida para <strong>${esc(col.email || '—')}</strong>. E-mail errado? Corrija em <em>Editar</em> e use "Corrigir e reenviar".</small></p>`);
++        botoes.push(`<button class="btn btn-primary btn-sm" data-on-click="verificarContrato('${c.id}')">Verificar assinaturas</button>`);
+         botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="reenviarContrato('${c.id}')">Corrigir e reenviar</button>`);
+     }
+     if (c.situacao === 'assinado') {
+@@ -485,6 +487,17 @@ async function avisoEmail() {
+     } catch (e) { return ''; }
+ }
+ 
++async function verificarContrato(id) {
++    document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
++    try {
++        const r = (await api('POST', `/contratos/${encodeURIComponent(id)}/verificar`)).data;
++        if (r.resultado === 'assinado' || r.resultado === 'completado') toast('Contrato assinado', 'Colaborador ativado e PDF assinado salvo em Documentos.', 'success');
++        else if (r.resultado === 'recusado') toast('Contrato recusado', 'A contratação foi desfeita.', 'warning');
++        else toast('Ainda pendente', r.motivo || `Assinaram ${r.assinaram || 0} de ${r.total || 2}.`, 'info');
++        await carregar();
++    } catch (e) { avisarErro('Não foi possível verificar')(e); carregarContrato(); }
++}
++
+ async function reenviarContrato(id) {
+     if (!window.confirm(`Reenviar o contrato?\n\nO pedido atual na Autentique é cancelado, o PDF é gerado de novo com os dados da ficha e um novo pedido vai para ${col.email || '(sem e-mail)'} e para o representante. O prazo de 10 dias recomeça.${await avisoEmail()}`)) return;
+     document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
+-- 
+2.43.0
+
