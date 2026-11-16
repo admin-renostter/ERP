@@ -680,6 +680,13 @@ router.post('/contratos/:id/reenviar', soStaff, h(async (req, res) => {
     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
 }));
 
+// Conferir na Autentique (ex.: as duas pessoas assinaram e o aviso não chegou)
+router.post('/contratos/:id/verificar', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    const r = await Contratos.verificarNaAutentique(db, { contrato: ctr });
+    res.json({ success: true, data: { ...r, contrato: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) } });
+}));
+
 // Cancelar (antes de assinar): desfaz a contratação como na recusa, sem evento para o n8n
 router.post('/contratos/:id/cancelar', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);

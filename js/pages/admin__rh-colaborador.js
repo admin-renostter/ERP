@@ -30,6 +30,7 @@
   def('reenviarContrato', function () { return typeof reenviarContrato !== 'undefined' ? reenviarContrato : undefined; }, function (v) { reenviarContrato = v; });
   def('excluirFicha', function () { return typeof excluirFicha !== 'undefined' ? excluirFicha : undefined; }, function (v) { excluirFicha = v; });
   def('mostrarExtras', function () { return typeof mostrarExtras !== 'undefined' ? mostrarExtras : undefined; }, function (v) { mostrarExtras = v; });
+  def('verificarContrato', function () { return typeof verificarContrato !== 'undefined' ? verificarContrato : undefined; }, function (v) { verificarContrato = v; });
 })();
 /* ── fim do bloco de escopo ── */
 
@@ -440,6 +441,7 @@ function renderContrato() {
         if (c.ultimo_lembrete_em) linhas.push(`<p><small>Último lembrete: ${esc(dataHora(c.ultimo_lembrete_em))}</small></p>`);
         if (c.autentique_link) botoes.push('<button class="btn btn-ghost btn-sm" data-on-click="copiarLinkContrato()">Copiar link de assinatura</button>');
         linhas.push(`<p><small>Assinatura pedida para <strong>${esc(col.email || '—')}</strong>. E-mail errado? Corrija em <em>Editar</em> e use "Corrigir e reenviar".</small></p>`);
+        botoes.push(`<button class="btn btn-primary btn-sm" data-on-click="verificarContrato('${c.id}')">Verificar assinaturas</button>`);
         botoes.push(`<button class="btn btn-ghost btn-sm" data-on-click="reenviarContrato('${c.id}')">Corrigir e reenviar</button>`);
     }
     if (c.situacao === 'assinado') {
@@ -483,6 +485,17 @@ async function avisoEmail() {
         if (!r || !r.suspeito) return '';
         return `\n\n⚠ ATENÇÃO: ${r.motivo}${r.sugestao ? ` Você quis dizer ${r.sugestao}?` : ''}\nSe o e-mail estiver errado, clique em Cancelar e corrija em "Editar".`;
     } catch (e) { return ''; }
+}
+
+async function verificarContrato(id) {
+    document.querySelectorAll('#contrato button').forEach((b) => { b.disabled = true; });
+    try {
+        const r = (await api('POST', `/contratos/${encodeURIComponent(id)}/verificar`)).data;
+        if (r.resultado === 'assinado' || r.resultado === 'completado') toast('Contrato assinado', 'Colaborador ativado e PDF assinado salvo em Documentos.', 'success');
+        else if (r.resultado === 'recusado') toast('Contrato recusado', 'A contratação foi desfeita.', 'warning');
+        else toast('Ainda pendente', r.motivo || `Assinaram ${r.assinaram || 0} de ${r.total || 2}.`, 'info');
+        await carregar();
+    } catch (e) { avisarErro('Não foi possível verificar')(e); carregarContrato(); }
 }
 
 async function reenviarContrato(id) {

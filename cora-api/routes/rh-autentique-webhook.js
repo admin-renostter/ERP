@@ -29,7 +29,10 @@ function lerEvento(req) {
     const body = req.body || {};
     const novo = body.event && typeof body.event === 'object';
     const tipo = String(novo ? body.event.type : (req.headers['x-autentique-event'] || body.event || body.type || '')).toLowerCase();
-    const obj = novo ? ((body.event.data && (body.event.data.object || body.event.data)) || {}) : (body.document || body.data || body);
+    // formato atual da Autentique: event.data É o objeto (com data.object = "signature"/"document", uma string);
+    // aceita também data.object como objeto aninhado e o formato antigo
+    const d = novo ? (body.event.data || {}) : null;
+    const obj = novo ? ((d.object && typeof d.object === 'object') ? d.object : d) : (body.document || body.data || body);
     const candidatos = [obj.document && obj.document.id, typeof obj.document === 'string' ? obj.document : null, obj.document_id, obj.id]
         .filter((x) => x != null && x !== '').map(String);
     const urlAssinado = obj.files && typeof obj.files.signed === 'string' ? obj.files.signed : null;
@@ -47,7 +50,11 @@ router.post('/', async (req, res, next) => {
             contrato = await db.dbGet(`SELECT * FROM rh_contratos WHERE autentique_id = ?`, [id]);
             if (contrato) break;
         }
-        if (!contrato) return next(); // não é do RH: fluxo antigo (contratos_gerados / ContractAutomation)
+        if (!contrato) {
+            if (/^(signature|document)\./.test(tipo)) console.log(`[rh] webhook Autentique ${tipo} sem contrato do RH (ids: ${candidatos.join(', ') || 'nenhum'})`);
+            return next(); // não é do RH: fluxo antigo (contratos_gerados / ContractAutomation)
+        }
+        console.log(`[rh] webhook Autentique ${tipo} → contrato ${contrato.id}`);
         const raw = req.rawBody != null ? req.rawBody : JSON.stringify(req.body || {});
         if (!assinaturaValida(raw, req.headers['x-autentique-signature'] || req.headers['x-signature'])) {
             return res.status(401).json({ success: false, error: 'Assinatura inválida', code: 'INVALID_SIGNATURE' });
@@ -57,9 +64,7 @@ router.post('/', async (req, res, next) => {
             r = await Contratos.concluirAssinatura(db, { contrato, urlAssinado });
         } else if (tipo === 'signature.accepted') {
             // última assinatura aceita = documento concluído (caso o "finished" não venha)
-            const info = await Contratos._autentique().getDocumentFiles(contrato.autentique_id);
-            const pendentes = (info.signatures || []).filter((s) => s.acao === 'SIGN' && !s.assinou);
-            if (info.signatures && info.signatures.length && !pendentes.length) r = await Contratos.concluirAssinatura(db, { contrato, urlAssinado: info.signed });
+            r = await Contratos.verificarNaAutentique(db, { contrato });
         } else if (RECUSADO.includes(tipo)) {
             r = await Contratos.desfazer(db, { contrato, situacao: 'recusado' });
         }

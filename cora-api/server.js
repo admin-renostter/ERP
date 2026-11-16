@@ -517,6 +517,14 @@ cron.schedule('* * * * *', async () => {
     catch (e) { console.error('[rh] entrega de eventos falhou:', e.message); }
 });
 
+// RH Fase 3b: rede de segurança — confere na Autentique os contratos enviados (webhook perdido)
+cron.schedule('17 * * * *', async () => {
+    try {
+        const r = await require('./services/rh/contratos').verificarEnviados(require('./database'));
+        if (r.concluidos) console.log(`[rh] contratos concluídos pela verificação na Autentique: ${r.concluidos}`);
+    } catch (e) { console.error('[rh] verificação de contratos falhou:', e.message); }
+});
+
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
 if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
     cron.schedule('0 6 * * *', async () => {

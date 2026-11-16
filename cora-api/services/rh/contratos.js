@@ -341,7 +341,12 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
     const lista = await db.dbAll(`SELECT * FROM rh_contratos WHERE situacao = 'enviado' AND enviado_em < ?`, [limite]);
     let expirados = 0;
     for (const c of lista) {
-        try { if ((await desfazer(db, { contrato: c, situacao: 'expirado' })).resultado === 'expirado') expirados++; }
+        try {
+            // antes de expirar, confere na Autentique: se assinaram e o aviso se perdeu, conclui em vez de desfazer
+            const v = await verificarNaAutentique(db, { contrato: c });
+            if (v.resultado !== 'pendente') continue;
+            if ((await desfazer(db, { contrato: c, situacao: 'expirado' })).resultado === 'expirado') expirados++;
+        }
         catch (e) { console.warn('[rh] expiração do contrato', c.id, 'falhou:', e.message); }
     }
     return { avaliados: lista.length, expirados };
@@ -423,5 +428,32 @@ async function sincronizarCandidato(db, { colaborador, campos, tenantId }) {
     return 'atualizado';
 }
 
-module.exports = { aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+/**
+ * Confere o documento direto na Autentique (rede de segurança se um webhook se perder):
+ * todos assinaram → conclui; alguém recusou → desfaz; senão segue pendente.
+ */
+async function verificarNaAutentique(db, { contrato }) {
+    if (contrato.situacao !== 'enviado' || !contrato.autentique_id) return { resultado: 'ignorado', situacao: contrato.situacao };
+    const info = await autentique().getDocumentFiles(contrato.autentique_id);
+    const sigs = (info.signatures || []).filter((s) => !s.acao || s.acao === 'SIGN');
+    if (sigs.some((s) => s.recusou)) return desfazer(db, { contrato, situacao: 'recusado' });
+    if (sigs.length && sigs.every((s) => s.assinou)) {
+        if (!info.signed) return { resultado: 'pendente', motivo: 'Todos assinaram; a Autentique ainda está gerando o PDF assinado.' };
+        return concluirAssinatura(db, { contrato, urlAssinado: info.signed });
+    }
+    return { resultado: 'pendente', assinaram: sigs.filter((s) => s.assinou).length, total: sigs.length };
+}
+
+/** Rotina (a cada hora): confere na Autentique os contratos enviados, caso algum webhook não tenha chegado. */
+async function verificarEnviados(db, { limite = 30 } = {}) {
+    const lista = await db.dbAll(`SELECT * FROM rh_contratos WHERE situacao = 'enviado' AND autentique_id IS NOT NULL ORDER BY enviado_em LIMIT ${Number(limite) | 0}`);
+    const out = { avaliados: lista.length, concluidos: 0 };
+    for (const c of lista) {
+        try { const r = await verificarNaAutentique(db, { contrato: c }); if (['assinado', 'recusado'].includes(r.resultado)) out.concluidos++; }
+        catch (e) { console.warn('[rh] verificação do contrato', c.id, 'na Autentique falhou:', e.message); }
+    }
+    return out;
+}
+
+module.exports = { verificarNaAutentique, verificarEnviados, aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
     enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };
