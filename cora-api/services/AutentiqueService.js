@@ -229,8 +229,7 @@ class AutentiqueService {
         const d = data.document || {};
         return {
             original: d.files && d.files.original, signed: d.files && d.files.signed,
-            signatures: (d.signatures || []).filter((x) => !x.action || x.action.name !== 'CREATOR' || x.email)
-                .map((x) => ({ email: x.email, assinou: !!x.signed, recusou: !!x.rejected, acao: x.action && x.action.name })),
+            signatures: (d.signatures || []).map((x) => ({ email: x.email, assinou: !!x.signed, recusou: !!x.rejected, acao: (x.action && x.action.name) || null })),
         };
     }
 

@@ -29,7 +29,9 @@ const fake = { isMock: false, enviados: [], falhar: false, n: 0, excluidos: [], 
         if (this.erroConsulta) throw new Error('Autentique fora do ar');
         const assinou = this.estado === 'assinado';
         return { signed: assinou ? 'https://arquivos.test/assinado.pdf' : null,
-            signatures: [{ email: 'a', assinou, recusou: this.estado === 'recusado', acao: 'SIGN' }, { email: 'b', assinou, acao: 'SIGN' }] };
+            // como na Autentique: o criador do documento vem na lista, sem ação de assinar
+            signatures: [{ email: 'criador@x.com', assinou: false, recusou: false, acao: null },
+                { email: 'a', assinou, recusou: this.estado === 'recusado', acao: 'SIGN' }, { email: 'b', assinou, acao: 'SIGN' }] };
     },
     async baixarArquivo() { return PDF_ASSINADO; },
 };

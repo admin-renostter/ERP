@@ -435,7 +435,10 @@ async function sincronizarCandidato(db, { colaborador, campos, tenantId }) {
 async function verificarNaAutentique(db, { contrato }) {
     if (contrato.situacao !== 'enviado' || !contrato.autentique_id) return { resultado: 'ignorado', situacao: contrato.situacao };
     const info = await autentique().getDocumentFiles(contrato.autentique_id);
-    const sigs = (info.signatures || []).filter((s) => !s.acao || s.acao === 'SIGN');
+    // só quem precisa assinar: a lista da Autentique traz também o criador do documento (sem ação de assinar)
+    const todas = info.signatures || [];
+    const comAcao = todas.filter((s) => s.acao);
+    const sigs = comAcao.length ? comAcao.filter((s) => /^SIGN/i.test(String(s.acao))) : todas.filter((s) => s.assinou || s.recusou || s.email);
     if (sigs.some((s) => s.recusou)) return desfazer(db, { contrato, situacao: 'recusado' });
     if (sigs.length && sigs.every((s) => s.assinou)) {
         if (!info.signed) return { resultado: 'pendente', motivo: 'Todos assinaram; a Autentique ainda está gerando o PDF assinado.' };
