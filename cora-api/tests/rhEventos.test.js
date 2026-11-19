@@ -137,3 +137,22 @@ test('avisos: destinatários e situação certos; e-mail escapa o nome', async (
     assert.match(A.montar('boas_vindas', ctx)[0].html, /20\/11\/2026/);
 });
 
+test('avisos: texto da admissão acompanha a data (futura, hoje, passada, sem data) e o tipo de contrato', () => {
+    const A = load('services/rh/avisosContrato');
+    const base = { contrato: {}, gestor: { nome: 'Carlos', email: 'c@x.com' }, painelUrl: 'https://erp/x', hoje: '2026-11-16' };
+    const col = (admissao, tipo_contrato = 'CLT') => ({ nome: 'Ana', email: 'a@x.com', cargo: 'Técnica', admissao, tipo_contrato });
+    const html = (tipo, c) => A.montar(tipo, { ...base, col: c })[0].html;
+    assert.match(html('boas_vindas', col('2026-11-20')), /prevista para <strong>20\/11\/2026/);
+    assert.match(html('boas_vindas', col('2026-11-16')), /admissão é hoje/);
+    assert.match(html('boas_vindas', col('2026-11-03')), /registrada em <strong>03\/11\/2026/);
+    assert.doesNotMatch(html('boas_vindas', col('2026-11-03')), /prevista/);
+    assert.match(html('boas_vindas', col(null)), /combinada com o RH/);
+    assert.match(html('aviso_gestor', col('2026-11-03')), /com admissão registrada em/);
+    assert.match(html('aviso_gestor', col('2026-11-20')), /e começa em/);
+    assert.match(html('checklist_rh', col('2026-11-03')), /já passou/);
+    assert.doesNotMatch(html('checklist_rh', col('2026-11-20')), /já passou/);
+    assert.match(html('checklist_rh', col('2026-11-20', 'Estagio')), /instituição de ensino/);
+    assert.match(html('checklist_rh', col('2026-11-20', 'Freelancer')), /pagamento do serviço/);
+    assert.match(html('checklist_rh', col('2026-11-20', 'PJ')), /CNPJ/);
+});
+
