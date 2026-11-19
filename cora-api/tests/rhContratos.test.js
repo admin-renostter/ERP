@@ -19,7 +19,7 @@ test('PDF de várias páginas com acentos e caracteres fora do WinAnsi', async (
     const doc = await PDFDocument.load(buf);
     assert.ok(doc.getPageCount() >= 3);
     const blocos = Pdf.htmlParaBlocos('<p>A &amp; B<br>linha 2</p><li>item</li><h3>Sub</h3>');
-    assert.deepEqual(blocos, [{ tipo: 'p', texto: 'A & B\nlinha 2' }, { tipo: 'p', texto: 'item' }, { tipo: 'h2', texto: 'Sub' }]);
+    assert.deepEqual(blocos, [{ tipo: 'p', texto: 'A & B\nlinha 2' }, { tipo: 'p', texto: '• item' }, { tipo: 'h2', texto: 'Sub' }]);
 });
 
 const T = disponivel ? test : test.skip;

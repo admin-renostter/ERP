@@ -40,7 +40,9 @@ function montar(tipo, { contrato, col, gestor, painelUrl, diasDesdeEnvio, hoje }
     const nome = esc(primeiroNome(col.nome));
     const adm = quandoAdmissao(col.admissao, hoje);
     const admB = `<strong>${adm.data}</strong>`;
+    // termo aditivo (Fase 3c): mesmo fluxo de assinatura, sem admissão — textos próprios
     const link = contrato.autentique_link;
+    if (contrato.tipo === 'aditivo') return montarAditivo(tipo, { contrato, col, nome, link, painelUrl, diasDesdeEnvio });
     switch (tipo) {
     case 'assinatura_pendente':
     case 'lembrete': {
@@ -101,6 +103,51 @@ function montar(tipo, { contrato, col, gestor, painelUrl, diasDesdeEnvio, hoje }
         return [{ to: null, rh: true, subject, html: moldura(corpo), text: `${subject}\n- ${itens.join('\n- ')}\n${painelUrl}` }];
     }
     default: return [];
+    }
+}
+
+function montarAditivo(tipo, { contrato, col, nome, link, painelUrl, diasDesdeEnvio }) {
+    const termo = `Termo aditivo nº ${contrato.aditivo_numero || 1}`;
+    switch (tipo) {
+    case 'assinatura_pendente':
+    case 'lembrete': {
+        const lembrete = tipo === 'lembrete';
+        const subject = lembrete ? `Lembrete: termo aditivo ao seu contrato aguarda assinatura` : `Termo aditivo ao seu contrato com a Renostter para assinar`;
+        const corpo = p(`Olá, <strong>${nome}</strong>.`)
+            + p(lembrete ? 'O termo aditivo ao seu contrato ainda não foi assinado. O prazo é de 10 dias a partir do envio; depois disso o RH precisa enviar de novo.'
+                : 'O RH preparou um termo aditivo ao seu contrato (alteração de condições combinadas com você). Leia com atenção; a assinatura é digital, pela Autentique.')
+            + (link ? botao(link, 'Ler e assinar') : p('Você recebeu o link de assinatura num e-mail da Autentique.'))
+            + `<p style="margin:0;font-size:13px;color:#8B949E">Seu contrato atual continua valendo até o aditivo ser assinado. Dúvidas? Fale com o RH antes de assinar.</p>`;
+        return [{ to: [col.email], subject, html: moldura(corpo), text: `Olá, ${primeiroNome(col.nome)}. ${subject}. ${link || ''}` }];
+    }
+    case 'lembrete_rh': {
+        const subject = `${termo} sem assinatura: ${col.nome} (${diasDesdeEnvio} dias)`;
+        const corpo = p(`O ${termo.toLowerCase()} de <strong>${esc(col.nome)}</strong> foi enviado há ${diasDesdeEnvio} dias e ainda não foi assinado.`)
+            + p('Com 10 dias sem assinatura o aditivo expira; o contrato atual continua valendo.') + botao(painelUrl, 'Abrir ficha');
+        return [{ to: null, rh: true, subject, html: moldura(corpo), text: `${subject}. ${painelUrl}` }];
+    }
+    case 'boas_vindas': {
+        const subject = 'Termo aditivo assinado';
+        const corpo = p(`Olá, <strong>${nome}</strong>.`) + p(`O ${termo.toLowerCase()} ao seu contrato foi assinado por todas as partes e já vale.`)
+            + p('A cópia assinada fica disponível com o RH. As demais condições do seu contrato continuam as mesmas.');
+        return [{ to: [col.email], subject, html: moldura(corpo), text: `Olá, ${primeiroNome(col.nome)}. ${subject}.` }];
+    }
+    case 'checklist_rh': {
+        const subject = `${termo} de ${col.nome} assinado`;
+        const itens = [col.tipo_contrato === 'CLT' ? 'Alteração contratual no eSocial (evento S-2206), se mudou salário, cargo ou jornada' : 'Atualizar os dados de pagamento, se mudaram',
+            'Folha de pagamento atualizada a partir da data do aditivo', 'Ficha do colaborador conferida'];
+        const corpo = p(`${termo} de <strong>${esc(col.nome)}</strong> assinado. O PDF assinado está nos documentos da ficha.`)
+            + `<ul style="margin:0 0 14px;padding-left:20px">${itens.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` + botao(painelUrl, 'Abrir ficha');
+        return [{ to: null, rh: true, subject, html: moldura(corpo), text: `${subject}\n- ${itens.join('\n- ')}\n${painelUrl}` }];
+    }
+    case 'contratacao_desfeita': {
+        const motivo = contrato.situacao === 'recusado' ? 'foi recusado' : 'não foi assinado em 10 dias';
+        const subject = `${termo} não assinado: ${col.nome}`;
+        const corpo = p(`O ${termo.toLowerCase()} de <strong>${esc(col.nome)}</strong> ${motivo}.`)
+            + p('O contrato atual continua valendo. Converse com a pessoa e, se for o caso, crie um novo aditivo na ficha.') + botao(painelUrl, 'Abrir ficha');
+        return [{ to: null, rh: true, subject, html: moldura(corpo), text: `${subject} — ${motivo}.` }];
+    }
+    default: return []; // revisar_rh e aviso_gestor não se aplicam ao aditivo
     }
 }
 

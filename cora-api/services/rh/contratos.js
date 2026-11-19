@@ -11,6 +11,7 @@ const { MODELOS, garantirModelos } = require('./modelosContrato');
 const { htmlParaPdf } = require('./contratoPdf');
 const { isoData } = require('./certificacoes');
 const Colab = require('./colaboradores');
+const Texto = require('./textoContrato');
 
 const TIPO_POR_CONTRATO = { CLT: 'clt', PJ: 'pj', Freelancer: 'freelancer', Estagio: 'estagio' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -87,17 +88,27 @@ function preencher(html, dados) {
     });
 }
 
+/** Nome e texto do modelo do contrato. Aditivo e contrato com texto próprio não dependem do modelo estar ativo. */
+async function textoBase(db, contrato) {
+    if (contrato.tipo === 'aditivo') return { nome: `Termo aditivo nº ${contrato.aditivo_numero || 1}`, html_content: contrato.html_personalizado || '' };
+    await garantirModelos(db);
+    const modelo = await db.dbGet(`SELECT nome, html_content, ativo FROM contract_templates WHERE slug = ?`, [contrato.template_slug]);
+    if (contrato.html_personalizado) return { nome: (modelo && modelo.nome) || (MODELOS[contrato.tipo] || {}).nome || 'Contrato', html_content: (modelo && modelo.html_content) || '' };
+    if (!modelo || Number(modelo.ativo) === 0) throw new RhError('RH_MODELO_INDISPONIVEL', 409, 'Modelo de contrato inativo ou removido.');
+    return modelo;
+}
+
 /** Gera (ou gera de novo) o PDF a partir do modelo; contrato → aguardando_aprovacao. */
 async function gerarPdf(db, { contrato, autorId }) {
     if (!['rascunho', 'aguardando_aprovacao'].includes(contrato.situacao)) {
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Contrato "${contrato.situacao}" não pode ser gerado de novo.`);
     }
-    await garantirModelos(db);
-    const modelo = await db.dbGet(`SELECT nome, html_content, ativo FROM contract_templates WHERE slug = ?`, [contrato.template_slug]);
-    if (!modelo || Number(modelo.ativo) === 0) throw new RhError('RH_MODELO_INDISPONIVEL', 409, 'Modelo de contrato inativo ou removido.');
+    const modelo = await textoBase(db, contrato);
     const colaborador = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
     const gestor = colaborador.gestor_id ? await db.dbGet(`SELECT COALESCE(name, nome) AS nome FROM usuarios WHERE id = ?`, [colaborador.gestor_id]) : null;
-    const pdf = await htmlParaPdf(preencher(modelo.html_content, dadosDoContrato(colaborador, { gestorNome: gestor ? gestor.nome : '' })), { titulo: `${modelo.nome} — ${colaborador.nome}` });
+    // texto personalizado (editor) tem prioridade sobre o modelo; os campos {{...}} vêm da ficha nos dois casos
+    const html = contrato.html_personalizado || modelo.html_content;
+    const pdf = await htmlParaPdf(preencher(html, dadosDoContrato(colaborador, { gestorNome: gestor ? gestor.nome : '' })), { titulo: `${modelo.nome} — ${colaborador.nome}` });
     const arq = await Storage.salvarArquivo(db, {
         buffer: pdf, nomeOriginal: `${modelo.nome} - ${colaborador.nome}.pdf`, categoria: 'contrato', donoTipo: 'colaborador',
         donoId: colaborador.id, tenantId: contrato.tenant_id, enviadoPor: autorId, limiteBytes: Storage.LIMITE_DOCUMENTO,
@@ -140,16 +151,23 @@ async function registrarAuditoria(db, { userId = 'system', userName = 'Sistema',
  * "Aprovar e enviar": manda o PDF para a Autentique. Erro da Autentique → contrato continua
  * aguardando aprovação com o erro (o botão tenta de novo).
  */
-async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
+async function enviar(db, { contrato, aprovador, aprovadorEhAdmin, revisado = false }) {
     const travado = contrato.situacao === 'enviando' && contrato.updated_at && (Date.now() - new Date(contrato.updated_at)) > ENVIO_TRAVADO_MS;
     if (!(contrato.situacao === 'aguardando_aprovacao' || travado) || !contrato.pdf_arquivo_id) {
         if (contrato.situacao === 'enviando') throw new RhError('RH_EM_PROCESSAMENTO', 409, 'O envio já está em andamento. Aguarde alguns segundos e recarregue.');
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, contrato.situacao === 'rascunho' ? 'Gere o PDF do contrato antes de enviar.' : `Contrato "${contrato.situacao}" não pode ser enviado.`);
     }
+    const aditivo = contrato.tipo === 'aditivo';
     const col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
-    if (!col || col.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O colaborador não está mais em admissão.');
+    if (aditivo ? !col || !SITUACOES_ADITIVO.includes(col.situacao) : !col || col.situacao !== 'em_admissao') {
+        throw new RhError('RH_TRANSICAO_INVALIDA', 409, aditivo ? 'Termo aditivo só para colaborador ativo, afastado ou em férias.' : 'O colaborador não está mais em admissão.');
+    }
     if (!col.email) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o e-mail do colaborador na ficha antes de enviar o contrato para assinatura.');
-    if (['admin', 'rh'].includes(col.perfil_erp) && !aprovadorEhAdmin) {
+    if (contrato.html_personalizado && !revisado) {
+        throw new RhError('RH_REVISAO_TEXTO', 400, 'O texto deste contrato foi alterado: marque "Revisei as alterações do texto" antes de aprovar.');
+    }
+    // o perfil de acesso só vale na ativação (contrato de admissão); o aditivo não cria acesso
+    if (!aditivo && ['admin', 'rh'].includes(col.perfil_erp) && !aprovadorEhAdmin) {
         throw new RhError('RH_SEM_PERMISSAO', 403, 'Contrato com acesso Admin ou RH ao ERP precisa ser aprovado por Admin ou Super Admin.');
     }
     // a ficha mudou depois do último PDF (ex.: refazer falhou): refaz antes de enviar
@@ -165,7 +183,8 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
     if (!repEmail) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Defina o representante da empresa (RH_REPRESENTANTE_EMAIL) ou cadastre seu e-mail.');
     const signers = [{ name: col.nome, email: col.email }];
     if (String(repEmail).toLowerCase() !== String(col.email).toLowerCase()) signers.push({ name: repNome, email: repEmail });
-    if (contrato.tipo === 'estagio') {
+    const tipoBase = aditivo ? await tipoDaOrigem(db, contrato) : contrato.tipo;
+    if (tipoBase === 'estagio') {
         let x = {};
         try { x = col.contrato_extras ? JSON.parse(col.contrato_extras) : {}; } catch (_) { x = {}; }
         // termo de estágio é tripartite: a instituição de ensino assina quando o e-mail dela estiver na ficha
@@ -184,8 +203,10 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin }) {
     try {
         const arq = await db.dbGet(`SELECT caminho FROM rh_arquivos WHERE id = ?`, [contrato.pdf_arquivo_id]);
         const pdf = require('fs').readFileSync(arq.caminho);
-        doc = await at.createDocumentFromPdf({ name: `Contrato ${contrato.tipo.toUpperCase()} — ${col.nome}`, pdf, signers,
-            message: 'Contrato de trabalho para sua assinatura. Em caso de dúvida, fale com o RH.' });
+        doc = await at.createDocumentFromPdf({
+            name: aditivo ? `Termo aditivo nº ${contrato.aditivo_numero || 1} — ${col.nome}` : `Contrato ${contrato.tipo.toUpperCase()} — ${col.nome}`, pdf, signers,
+            message: aditivo ? 'Termo aditivo ao seu contrato para sua assinatura. Em caso de dúvida, fale com o RH.'
+                : 'Contrato de trabalho para sua assinatura. Em caso de dúvida, fale com o RH.' });
     } catch (e) {
         await devolver(e.message || e);
         throw new RhError('RH_AUTENTIQUE_FALHOU', 502, 'A Autentique não aceitou o envio agora. Tente de novo em alguns minutos.');
@@ -222,7 +243,8 @@ async function reenviar(db, { contrato, aprovador, aprovadorEhAdmin, autorId }) 
     await registrarAuditoria(db, { userId: autorId, acao: 'RH_CONTRATO_REENVIO', entidadeId: contrato.id, detalhes: { documento_anterior: contrato.autentique_id } });
     let atual = await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]);
     atual = await gerarPdf(db, { contrato: atual, autorId });
-    return enviar(db, { contrato: atual, aprovador, aprovadorEhAdmin });
+    // o texto não mudou desde a aprovação anterior
+    return enviar(db, { contrato: atual, aprovador, aprovadorEhAdmin, revisado: true });
 }
 
 /**
@@ -261,7 +283,7 @@ async function concluirAssinatura(db, { contrato, urlAssinado = null }) {
         try {
             const pdf = contrato._pdf || await at.baixarArquivo(urlAssinado || (await at.getDocumentFiles(contrato.autentique_id)).signed);
             const arq = await Storage.salvarArquivo(db, {
-                buffer: pdf, nomeOriginal: `Contrato assinado - ${col ? col.nome : contrato.colaborador_id}.pdf`, categoria: 'contrato_assinado',
+                buffer: pdf, nomeOriginal: `${contrato.tipo === 'aditivo' ? `Termo aditivo nº ${contrato.aditivo_numero || 1} assinado` : 'Contrato assinado'} - ${col ? col.nome : contrato.colaborador_id}.pdf`, categoria: 'contrato_assinado',
                 donoTipo: 'colaborador', donoId: contrato.colaborador_id, tenantId: contrato.tenant_id, enviadoPor: 'system', limiteBytes: 30 * 1024 * 1024,
             });
             await db.dbRun(`UPDATE rh_contratos SET assinado_arquivo_id = ? WHERE id = ? AND assinado_arquivo_id IS NULL`, [arq.id, contrato.id]);
@@ -275,7 +297,9 @@ async function concluirAssinatura(db, { contrato, urlAssinado = null }) {
         } catch (e) { problemas.push('Ativação automática falhou (use "Ativar" na ficha): ' + e.message); }
     }
     await db.dbRun(`UPDATE rh_contratos SET erro = ? WHERE id = ?`, [problemas.length ? problemas.join(' | ').slice(0, 1000) : null, contrato.id]);
-    if (primeiraVez) await registrarAuditoria(db, { acao: 'RH_CONTRATO_ASSINADO', entidadeId: contrato.id, detalhes: { colaborador: contrato.colaborador_id, usuario: ativacao && ativacao.usuarioId, problemas } });
+    // aditivo assinado: ficha e contrato voltam a bater
+    if (primeiraVez && contrato.tipo === 'aditivo') await db.dbRun(`UPDATE rh_colaboradores SET contrato_pendencias = NULL WHERE id = ?`, [contrato.colaborador_id]);
+    if (primeiraVez) await registrarAuditoria(db, { acao: contrato.tipo === 'aditivo' ? 'RH_ADITIVO_ASSINADO' : 'RH_CONTRATO_ASSINADO', entidadeId: contrato.id, detalhes: { colaborador: contrato.colaborador_id, usuario: ativacao && ativacao.usuarioId, problemas } });
     if (ativacao) await registrarAuditoria(db, { acao: 'RH_COLABORADOR_ATIVADO', entidadeId: contrato.colaborador_id, detalhes: { usuario: ativacao.usuarioId, conviteEmail: ativacao.conviteEmail, via: 'contrato_assinado' } });
     if (faltaEvento) await Eventos.enfileirar(db, { tipo: 'rh.contrato.assinado', payload: { contrato_id: contrato.id, colaborador_id: contrato.colaborador_id }, tenantId: contrato.tenant_id });
     return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
@@ -387,7 +411,7 @@ async function excluirFicha(db, { colaborador }) {
  */
 async function aposEdicao(db, { contrato, campos, autorId }) {
     if (['enviando', 'enviado'].includes(contrato.situacao)) return 'enviado';
-    if (campos.tipo_contrato) {
+    if (campos.tipo_contrato && contrato.tipo !== 'aditivo') {
         const tipo = TIPO_POR_CONTRATO[campos.tipo_contrato];
         if (!tipo) {
             await db.dbRun(`UPDATE rh_contratos SET situacao = 'cancelado', erro = 'Tipo de contrato mudou para Estágio: sem contrato automático.', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [contrato.id]);
@@ -428,6 +452,126 @@ async function sincronizarCandidato(db, { colaborador, campos, tenantId }) {
     return 'atualizado';
 }
 
+// ─────────────────────────── texto editável e termo aditivo (Fase 3c) ───────────────────────────
+const SITUACOES_ADITIVO = ['ativo', 'afastado', 'ferias'];
+const EDITAVEIS = ['rascunho', 'aguardando_aprovacao', 'enviado'];
+
+async function tipoDaOrigem(db, contrato) {
+    const o = contrato.origem_id ? await db.dbGet(`SELECT tipo FROM rh_contratos WHERE id = ?`, [contrato.origem_id]) : null;
+    return o ? o.tipo : 'clt';
+}
+
+let _chaves = null;
+/** Campos {{...}} que existem (os mesmos para todos os modelos). */
+function chavesConhecidas() {
+    if (!_chaves) _chaves = new Set(Object.keys(Texto.achatar(dadosDoContrato({}))));
+    return _chaves;
+}
+
+async function modeloLimpo(db, contrato) {
+    if (contrato.tipo === 'aditivo') return null;
+    await garantirModelos(db);
+    const m = await db.dbGet(`SELECT html_content FROM contract_templates WHERE slug = ?`, [contrato.template_slug]);
+    return m ? Texto.sanitizarTexto(m.html_content) : null;
+}
+
+/** Texto para o editor: HTML com {{campos}}, valores atuais da ficha e o modelo (para comparar). */
+async function textoParaEdicao(db, { contrato }) {
+    const col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
+    const gestor = col && col.gestor_id ? await db.dbGet(`SELECT COALESCE(name, nome) AS nome FROM usuarios WHERE id = ?`, [col.gestor_id]) : null;
+    const modelo = await modeloLimpo(db, contrato);
+    return {
+        html: Texto.sanitizarTexto(contrato.html_personalizado || modelo || ''),
+        personalizado: !!contrato.html_personalizado,
+        modelo_html: modelo,
+        aditivo: contrato.tipo === 'aditivo',
+        situacao: contrato.situacao,
+        editavel: EDITAVEIS.includes(contrato.situacao),
+        campos: Texto.listaCampos(dadosDoContrato(col || {}, { gestorNome: gestor ? gestor.nome : '' })),
+    };
+}
+
+/** Volta um contrato enviado para "aguardando aprovação": o pedido de assinatura atual deixa de valer. */
+async function voltarParaAprovacao(db, { contrato, autorId, motivo }) {
+    const u = await db.dbRun(`UPDATE rh_contratos SET situacao = 'aguardando_aprovacao', autentique_id = NULL, autentique_link = NULL, enviado_em = NULL,
+        ultimo_lembrete_em = NULL, erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND situacao = 'enviado'`, [contrato.id]);
+    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato mudou enquanto você agia. Recarregue a página.');
+    await cancelarNaAutentique(contrato.autentique_id);
+    await registrarAuditoria(db, { userId: autorId, acao: 'RH_CONTRATO_ASSINATURA_CANCELADA', entidadeId: contrato.id, detalhes: { documento_anterior: contrato.autentique_id, motivo } });
+    return db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]);
+}
+
+/**
+ * Salva o texto editado e refaz o PDF. Contrato já enviado: exige confirmação, cancela o pedido na Autentique
+ * e volta para aprovação — a versão nova precisa ser assinada de novo.
+ */
+async function salvarTexto(db, { contrato, html, autorId, autorNome, confirmarCancelamento = false }) {
+    if (!EDITAVEIS.includes(contrato.situacao)) {
+        throw new RhError('RH_TRANSICAO_INVALIDA', 409, contrato.situacao === 'assinado'
+            ? 'Contrato assinado não muda: use "Alterar contrato" para criar um termo aditivo.' : `Contrato "${contrato.situacao}" não pode ser editado.`);
+    }
+    const limpo = Texto.sanitizarTexto(html);
+    if (Texto.textoVisivel(limpo).length < 20) throw new RhError('RH_TEXTO_INVALIDO', 400, 'O texto do contrato ficou vazio.');
+    Texto.validarCampos(limpo, chavesConhecidas());
+    const cancelou = contrato.situacao === 'enviado';
+    if (cancelou) {
+        if (!confirmarCancelamento) {
+            throw new RhError('RH_CONFIRMAR_CANCELAMENTO', 409, 'Este contrato já foi enviado: ao salvar, o pedido de assinatura atual é cancelado e a versão nova precisa ser assinada de novo.');
+        }
+        contrato = await voltarParaAprovacao(db, { contrato, autorId, motivo: 'texto editado depois do envio' });
+    }
+    const modelo = await modeloLimpo(db, contrato);
+    const antes = contrato.html_personalizado || modelo || '';
+    // igual ao modelo: deixa de ser personalizado (volta a acompanhar o modelo)
+    const novo = contrato.tipo !== 'aditivo' && modelo && limpo === modelo ? null : limpo;
+    const u = await db.dbRun(`UPDATE rh_contratos SET html_personalizado = ?, texto_editado_por = ?, texto_editado_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao')`, [novo, autorId, contrato.id]);
+    if (!u.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato mudou enquanto você agia. Recarregue a página.');
+    await registrarAuditoria(db, { userId: autorId, userName: autorNome || 'RH', acao: 'RH_CONTRATO_TEXTO_EDITADO', entidadeId: contrato.id,
+        detalhes: { colaborador: contrato.colaborador_id, personalizado: !!novo, antes, depois: novo || modelo } });
+    const atual = await gerarPdf(db, { contrato: await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]), autorId });
+    return { contrato: atual, cancelouAssinatura: cancelou };
+}
+
+/** "Voltar ao modelo padrão": descarta o texto personalizado (antes do envio). */
+async function restaurarModelo(db, { contrato, autorId, autorNome }) {
+    if (contrato.tipo === 'aditivo') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O termo aditivo não tem modelo padrão.');
+    if (!['rascunho', 'aguardando_aprovacao'].includes(contrato.situacao)) throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Contrato "${contrato.situacao}" não pode voltar ao modelo.`);
+    if (!contrato.html_personalizado) return gerarPdf(db, { contrato, autorId });
+    await db.dbRun(`UPDATE rh_contratos SET html_personalizado = NULL, texto_editado_por = ?, texto_editado_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [autorId, contrato.id]);
+    await registrarAuditoria(db, { userId: autorId, userName: autorNome || 'RH', acao: 'RH_CONTRATO_TEXTO_RESTAURADO', entidadeId: contrato.id,
+        detalhes: { colaborador: contrato.colaborador_id, antes: contrato.html_personalizado } });
+    return gerarPdf(db, { contrato: await db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [contrato.id]), autorId });
+}
+
+/** Contrato assinado que vale hoje (o de admissão; os aditivos complementam). */
+async function contratoBaseAssinado(db, colaboradorId) {
+    return db.dbGet(`SELECT * FROM rh_contratos WHERE colaborador_id = ? AND situacao = 'assinado' AND tipo <> 'aditivo' ORDER BY assinado_em DESC LIMIT 1`, [colaboradorId]);
+}
+
+/**
+ * "Alterar contrato": cria o termo aditivo (rascunho) com uma cláusula para cada dado que mudou na ficha.
+ * O contrato assinado não muda; o aditivo passa pela mesma aprovação e assinatura.
+ */
+async function criarAditivo(db, { colaborador, tenantId, autorId }) {
+    if (!SITUACOES_ADITIVO.includes(colaborador.situacao)) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Termo aditivo só para colaborador ativo, afastado ou em férias.');
+    const base = await contratoBaseAssinado(db, colaborador.id);
+    if (!base) throw new RhError('RH_SEM_CONTRATO_ASSINADO', 409, 'Não há contrato assinado no ERP para este colaborador: anexe o contrato em Documentos.');
+    const numero = Number((await db.dbGet(`SELECT COUNT(*) AS n FROM rh_contratos WHERE colaborador_id = ? AND tipo = 'aditivo'
+        AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado', 'assinado')`, [colaborador.id])).n) + 1;
+    const html = Texto.htmlAditivo({ tipoBase: base.tipo, numero, assinadoEm: base.assinado_em, pendencias: Texto.lerPendencias(colaborador.contrato_pendencias) });
+    const id = 'ctr_' + crypto.randomBytes(6).toString('hex');
+    try {
+        await db.dbRun(`INSERT INTO rh_contratos (id, tenant_id, colaborador_id, candidatura_id, template_slug, tipo, origem_id, aditivo_numero, html_personalizado, texto_editado_por, texto_editado_em)
+            VALUES (?, ?, ?, NULL, 'rh-termo-aditivo', 'aditivo', ?, ?, ?, ?, CURRENT_TIMESTAMP)`, [id, tenantId, colaborador.id, base.id, numero, html, autorId]);
+    } catch (e) {
+        if (e && e.code === '23505') throw new RhError('RH_CONTRATO_EXISTENTE', 409, 'Já existe um contrato ou aditivo em andamento para este colaborador.');
+        throw e;
+    }
+    await registrarAuditoria(db, { userId: autorId, acao: 'RH_ADITIVO_CRIADO', entidadeId: id, detalhes: { colaborador: colaborador.id, origem: base.id, numero } });
+    return db.dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [id]);
+}
+
 /**
  * Confere o documento direto na Autentique (rede de segurança se um webhook se perder):
  * todos assinaram → conclui; alguém recusou → desfaz; senão segue pendente.
@@ -458,5 +602,5 @@ async function verificarEnviados(db, { limite = 30 } = {}) {
     return out;
 }
 
-module.exports = { verificarNaAutentique, verificarEnviados, aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
+module.exports = { textoParaEdicao, salvarTexto, restaurarModelo, criarAditivo, contratoBaseAssinado, chavesConhecidas, SITUACOES_ADITIVO, verificarNaAutentique, verificarEnviados, aposEdicao, sincronizarCandidato, bloqueioExclusao, excluirFicha, TIPO_POR_CONTRATO, PRAZO_ASSINATURA_DIAS, criarRascunho, dadosDoContrato, preencher, gerarPdf,
     enviar, reenviar, concluirAssinatura, desfazer, expirarVencidos, cancelarNaAutentique, ABERTAS, _usarAutentique, _autentique: autentique };

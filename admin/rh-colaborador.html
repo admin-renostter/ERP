@@ -32,6 +32,34 @@
         .kpi small { display: block; font-size: 0.7rem; color: var(--text-muted); }
         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
         @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+        /* Contrato editável e termo aditivo (Fase 3c) */
+        .chk-revisao { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-secondary); cursor: pointer; }
+        .alerta-pendencia { border: 1px solid var(--warning); background: var(--warning-dim); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; }
+        .alerta-pendencia p { margin: 0; }
+        .historico-contrato summary { cursor: pointer; font-size: 0.8rem; color: var(--text-secondary); margin-top: 6px; }
+        .historico-contrato ul { margin-top: 8px; }
+        .editor-barra { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+        .editor-barra select { width: auto; max-width: 100%; min-width: 0; flex: 1 1 220px; }
+        .editor-contrato { background: #FBFBF8; color: #1F2328; border: 1px solid var(--border-med); border-radius: 8px; padding: 28px 32px; min-height: 320px; max-height: 55vh; overflow-y: auto;
+            font-family: Georgia, 'Times New Roman', serif; font-size: 0.92rem; line-height: 1.6; outline: none; }
+        .editor-contrato:focus-visible { border-color: var(--text-link); box-shadow: 0 0 0 2px rgba(0, 174, 239, 0.25); }
+        .editor-contrato h1 { font-size: 1.05rem; text-align: center; margin: 0 0 14px; letter-spacing: .02em; }
+        .editor-contrato h2 { font-size: 0.95rem; margin: 16px 0 4px; }
+        .editor-contrato h3 { font-size: 0.9rem; margin: 12px 0 4px; }
+        .editor-contrato p { margin: 0 0 10px; }
+        .editor-contrato ul, .editor-contrato ol { margin: 0 0 10px 22px; padding: 0; }
+        .campo-auto { background: #DDF1FB; color: #0B5C83; border: 1px dashed #4AA8D8; border-radius: 4px; padding: 0 4px; font-family: Inter, system-ui, sans-serif; font-size: 0.85em; cursor: default; user-select: all; }
+        .campo-desconhecido { background: #FDE2E1; color: #9B1C1C; border-color: #E5534B; }
+        .editor-dica { font-size: 0.75rem; margin: 8px 0 0; }
+        .aviso-editor { border: 1px solid var(--warning); background: var(--warning-dim); color: var(--text-primary); border-radius: 8px; padding: 10px 12px; font-size: 0.82rem; margin: 0 0 10px; }
+        .editor-diff { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; max-height: 30vh; overflow-y: auto; font-size: 0.82rem; }
+        .editor-diff p { margin: 0 0 6px; }
+        .diff-mais { color: var(--success); }
+        .diff-menos { color: var(--danger); text-decoration: line-through; }
+        .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+        #modalTexto .modal-footer { flex-wrap: wrap; }
+        #modalTexto .modal-footer .espaco { flex: 1; }
+        @media (max-width: 600px) { .editor-contrato { padding: 16px; } }
     </style>
     <script src="../js/api-auth.js"></script>
     <script src="../js/csp-events.js"></script>
@@ -254,10 +282,43 @@
         </div>
     </div>
 
+    <div class="modal-overlay" id="modalTexto">
+        <div class="modal modal-lg">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalTextoTitulo">Editar contrato</h3>
+                <button class="modal-close" aria-label="Fechar" data-on-click="closeModal('modalTexto')">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="aviso-editor" id="textoAvisoEnviado" role="alert" hidden><strong>Contrato já enviado para assinatura.</strong> Ao salvar, o pedido atual na Autentique é cancelado e a versão nova precisa ser aprovada e assinada de novo.</p>
+                <p class="td-muted editor-dica" id="textoPersonalizado" hidden style="margin:0 0 8px">Este contrato já tem texto próprio (diferente do modelo padrão).</p>
+                <div class="editor-barra" role="toolbar" aria-label="Formatação do contrato">
+                    <button type="button" class="btn btn-ghost btn-sm" data-on-click="formatar('h1')">Título</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-on-click="formatar('h2')">Título de cláusula</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-on-click="formatar('p')">Parágrafo</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-on-click="formatar('lista')">Lista</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-on-click="novaClausula()">+ Nova cláusula</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-on-click="renumerarClausulas()">Renumerar cláusulas</button>
+                    <label class="sr-only" for="textoCampo">Inserir campo da ficha</label>
+                    <select id="textoCampo" class="form-input" data-on-change="inserirCampo()"><option value="">Inserir campo da ficha…</option></select>
+                </div>
+                <div id="textoEditor" class="editor-contrato" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Texto do contrato"></div>
+                <p class="td-muted editor-dica">Os campos em azul vêm da ficha (nome, CPF, salário…) e não são digitados aqui: corrija em <em>Editar</em> nos dados e eles mudam no contrato sozinhos. Negrito e itálico não aparecem no PDF.</p>
+                <div id="textoDiff" class="editor-diff" hidden aria-live="polite"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" id="btnDiff" data-on-click="alternarDiff()">Ver diferenças do modelo</button>
+                <button class="btn btn-ghost" id="btnRestaurar" data-on-click="restaurarModelo()">Voltar ao modelo padrão</button>
+                <span class="espaco"></span>
+                <button class="btn btn-ghost" data-on-click="closeModal('modalTexto')">Cancelar</button>
+                <button class="btn btn-primary" id="btnSalvarTexto" data-on-click="salvarTexto()">Salvar e gerar PDF</button>
+            </div>
+        </div>
+    </div>
+
     <script src="../js/storage.js"></script>
     <script src="../js/auth.js"></script>
     <script src="../js/utils.js"></script>
-    <script src="../js/pages/admin__rh-colaborador.js?v=20261116"></script>
+    <script src="../js/pages/admin__rh-colaborador.js?v=20261119"></script>
 </body>
 
 </html>

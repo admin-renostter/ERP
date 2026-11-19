@@ -18,7 +18,8 @@ function htmlParaBlocos(html) {
     while ((m = re.exec(corpo))) {
         const tipo = m[1].toLowerCase() === 'h3' ? 'h2' : (m[1].toLowerCase() === 'li' ? 'p' : m[1].toLowerCase());
         const texto = decodificar(m[2].replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ').trim();
-        if (texto) blocos.push({ tipo, texto: limpar(texto) });
+        // item de lista (editor de contrato) sai com marcador
+        if (texto) blocos.push({ tipo, texto: limpar(m[1].toLowerCase() === 'li' ? '• ' + texto : texto) });
     }
     if (!blocos.length) blocos.push({ tipo: 'p', texto: limpar(decodificar(corpo.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()) });
     return blocos;

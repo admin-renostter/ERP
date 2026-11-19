@@ -17,6 +17,8 @@ const Cert = require('../services/rh/certificacoes');
 const Desempenho = require('../services/rh/desempenho');
 const Retencao = require('../services/rh/retencao');
 const Contratos = require('../services/rh/contratos');
+const Texto = require('../services/rh/textoContrato');
+const abrirCifrado = (v) => { try { return v ? require('../crypto').decrypt(v) : ''; } catch (_) { return ''; } };
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
@@ -282,6 +284,12 @@ router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
         avisos.candidato = await Contratos.sincronizarCandidato(db, { colaborador: c, campos, tenantId: tenantOf(req) });
         // contrato ainda não enviado: o PDF é refeito com os dados novos
         if (aberto) avisos.contrato = await Contratos.aposEdicao(db, { contrato: aberto, campos, autorId: req.auditInfo.userId });
+        // dado que consta no contrato assinado mudou: o contrato fica desatualizado até um termo aditivo
+        const alterados = Texto.camposContratuaisAlterados(c, campos, abrirCifrado);
+        if (alterados.length && await Contratos.contratoBaseAssinado(db, c.id)) {
+            await dbRun(`UPDATE rh_colaboradores SET contrato_pendencias = ? WHERE id = ?`, [Texto.juntarPendencias(c.contrato_pendencias, alterados), c.id]);
+            avisos.contrato_desatualizado = alterados.map((k) => Texto.ROTULO_PENDENCIA[k]);
+        }
     }
     res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)), avisos });
 }));
@@ -623,7 +631,8 @@ router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res)
 
 // ─────────────────────────── contratos (Fase 3b) ───────────────────────────
 const COLS_CONTRATO = `id, colaborador_id, candidatura_id, template_slug, tipo, situacao, pdf_arquivo_id, assinado_arquivo_id, autentique_link,
-    enviado_em, assinado_em, aprovado_por, ultimo_lembrete_em, erro, created_at, updated_at`;
+    enviado_em, assinado_em, aprovado_por, ultimo_lembrete_em, erro, created_at, updated_at, origem_id, aditivo_numero, texto_editado_em,
+    CASE WHEN html_personalizado IS NULL THEN 0 ELSE 1 END AS personalizado`;
 
 async function carregarContrato(req, id) {
     const c = await dbGet(`SELECT * FROM rh_contratos WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
@@ -632,10 +641,64 @@ async function carregarContrato(req, id) {
     return c;
 }
 
+// Contrato da ficha: o que está em andamento; senão o último assinado (contrato ou aditivo); senão o mais recente.
+// Junto: histórico (contrato + aditivos) e dados da ficha que mudaram depois da assinatura.
 router.get('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
-    const ctr = await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE colaborador_id = ? ORDER BY created_at DESC LIMIT 1`, [c.id]);
-    res.json({ success: true, data: ctr || null });
+    const todos = await dbAll(`SELECT ${COLS_CONTRATO}, texto_editado_por FROM rh_contratos WHERE colaborador_id = ? ORDER BY created_at DESC`, [c.id]);
+    const ctr = todos.find((x) => Contratos.ABERTAS.includes(x.situacao)) || todos.find((x) => x.situacao === 'assinado') || todos[0];
+    if (!ctr) return res.json({ success: true, data: null });
+    let editadoPor = null;
+    if (ctr.texto_editado_por) {
+        const u = await dbGet(`SELECT COALESCE(name, nome) AS nome FROM usuarios WHERE id = ?`, [ctr.texto_editado_por]);
+        editadoPor = u ? u.nome : null;
+    }
+    const historico = todos.filter((x) => x.situacao === 'assinado' || Contratos.ABERTAS.includes(x.situacao) || x.tipo === 'aditivo').map((x) => ({
+        id: x.id, tipo: x.tipo, situacao: x.situacao, aditivo_numero: x.aditivo_numero, assinado_em: x.assinado_em, created_at: x.created_at,
+        assinado_arquivo_id: x.assinado_arquivo_id, pdf_arquivo_id: x.pdf_arquivo_id }));
+    const { texto_editado_por, ...publico } = ctr;
+    res.json({ success: true, data: { ...publico, personalizado: Number(ctr.personalizado) === 1, editado_por_nome: editadoPor, historico,
+        pendencias: Texto.lerPendencias(c.contrato_pendencias), base_assinado: !!todos.find((x) => x.situacao === 'assinado' && x.tipo !== 'aditivo') } });
+}));
+
+// Texto do contrato para o editor (campos automáticos com os valores atuais da ficha)
+router.get('/contratos/:id/texto', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: await Contratos.textoParaEdicao(db, { contrato: ctr }) });
+}));
+
+// Salvar o texto editado: refaz o PDF; contrato já enviado → cancela o pedido de assinatura (precisa confirmar)
+router.put('/contratos/:id/texto', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    const b = req.body || {};
+    if (typeof b.html !== 'string') throw new RhError('RH_TEXTO_INVALIDO', 400, 'Envie o texto do contrato.');
+    const r = await Contratos.salvarTexto(db, { contrato: ctr, html: b.html, autorId: req.auditInfo.userId, autorNome: req.auditInfo.userName,
+        confirmarCancelamento: b.confirmar_cancelamento === true });
+    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [r.contrato.id]), cancelou_assinatura: r.cancelouAssinatura });
+}));
+
+// Voltar ao modelo padrão (descarta o texto personalizado)
+router.delete('/contratos/:id/texto', soStaff, h(async (req, res) => {
+    const ctr = await carregarContrato(req, req.params.id);
+    const atual = await Contratos.restaurarModelo(db, { contrato: ctr, autorId: req.auditInfo.userId, autorNome: req.auditInfo.userName });
+    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [atual.id]) });
+}));
+
+// "Alterar contrato" (depois de assinado): cria o termo aditivo
+router.post('/colaboradores/:id/aditivo', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const ctr = await Contratos.criarAditivo(db, { colaborador: c, tenantId: tenantOf(req), autorId: req.auditInfo.userId });
+    res.status(201).json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+}));
+
+// "Não precisa de aditivo": o RH conferiu que a mudança na ficha não altera o contrato (ex.: correção de digitação)
+router.delete('/colaboradores/:id/contrato/pendencias', soStaff, h(async (req, res) => {
+    const c = await carregarColaborador(req, req.params.id);
+    const lista = Texto.lerPendencias(c.contrato_pendencias);
+    await dbRun(`UPDATE rh_colaboradores SET contrato_pendencias = NULL WHERE id = ?`, [c.id]);
+    if (lista.length) await auditar(req, 'RH_CONTRATO_PENDENCIAS_DISPENSADAS', 'rh_colaboradores', c.id, { campos: lista.map((p) => p.campo) });
+    res.json({ success: true, data: { dispensadas: lista.length } });
 }));
 
 // Contrato manual (ex.: colaborador contratado antes da Fase 3b, ou depois de um recusado)
@@ -665,7 +728,8 @@ router.get('/colaboradores/:id/conferir-email', soStaff, h(async (req, res) => {
 router.post('/contratos/:id/enviar', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);
     const eu = await dbGet(`SELECT id, COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [req.auditInfo.userId]);
-    const r = await Contratos.enviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName }, aprovadorEhAdmin: ehAdmin(req) });
+    const r = await Contratos.enviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName }, aprovadorEhAdmin: ehAdmin(req),
+        revisado: !!(req.body && req.body.revisado === true) });
     await auditar(req, 'RH_CONTRATO_ENVIADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, signatarios: r.signatarios.length });
     res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
 }));

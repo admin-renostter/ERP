@@ -245,6 +245,14 @@ const STATEMENTS = [
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rh_contratos_colab ON rh_contratos(colaborador_id)`,
+    // Fase 3c — texto editável por contrato (campos automáticos {{...}}) e termo aditivo
+    `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS html_personalizado TEXT`,
+    `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS texto_editado_por TEXT`,
+    `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS texto_editado_em TIMESTAMP`,
+    `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS origem_id TEXT`,
+    `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS aditivo_numero INTEGER`,
+    // dados do contrato assinado que mudaram na ficha (JSON [{campo, em}]): pedem termo aditivo
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS contrato_pendencias TEXT`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_rh_contratos_aberto ON rh_contratos(colaborador_id) WHERE situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')`,
     `CREATE TABLE IF NOT EXISTS rh_eventos_saida (
         id TEXT PRIMARY KEY,

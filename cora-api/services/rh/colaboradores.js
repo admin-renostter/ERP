@@ -125,7 +125,7 @@ function mascararEmail(e) {
     const [u, dom] = String(e || '').split('@');
     return dom ? `${u.slice(0, 1)}***@${dom}` : null;
 }
-const INTERNOS = ['usuario_id', 'criado_por', 'candidatura_id', 'motivo_desligamento'];
+const INTERNOS = ['usuario_id', 'criado_por', 'candidatura_id', 'motivo_desligamento', 'contrato_pendencias'];
 
 /** Item de lista (spec 5: contatos mascarados em listas; nada sensível). */
 function colaboradorLista(row) {
