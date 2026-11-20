@@ -251,6 +251,9 @@ const STATEMENTS = [
     `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS texto_editado_em TIMESTAMP`,
     `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS origem_id TEXT`,
     `ALTER TABLE rh_contratos ADD COLUMN IF NOT EXISTS aditivo_numero INTEGER`,
+    // aditivos que não valeram (cancelados antes desta regra): PDF não assinado sai da ficha
+    `UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP WHERE removido_em IS NULL AND id IN (SELECT pdf_arquivo_id FROM rh_contratos
+        WHERE tipo = 'aditivo' AND situacao IN ('cancelado', 'recusado', 'expirado') AND pdf_arquivo_id IS NOT NULL)`,
     // dados do contrato assinado que mudaram na ficha (JSON [{campo, em}]): pedem termo aditivo
     `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS contrato_pendencias TEXT`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_rh_contratos_aberto ON rh_contratos(colaborador_id) WHERE situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')`,

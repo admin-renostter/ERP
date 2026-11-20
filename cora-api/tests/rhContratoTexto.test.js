@@ -223,6 +223,8 @@ T('aditivo recusado ou cancelado não desfaz a contratação; avisos próprios d
     const v = await assinarNaAutentique(ad.id);
     fake.estado = 'assinado';
     assert.equal(v.resultado, 'recusado');
+    const pdf = await db.dbGet(`SELECT removido_em FROM rh_arquivos WHERE id = ?`, [(await ctrDe(ad.id)).pdf_arquivo_id]);
+    assert.ok(pdf.removido_em, 'PDF do aditivo recusado sai da ficha');
     assert.equal(v.colaborador, null);
     assert.equal((await db.dbGet(`SELECT situacao FROM rh_colaboradores WHERE id = ?`, [k.col])).situacao, 'ativo');
     assert.equal((await db.dbGet(`SELECT etapa FROM rh_candidaturas WHERE id = 'd_t1'`)).etapa, 'contratado');

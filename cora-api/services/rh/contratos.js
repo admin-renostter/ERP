@@ -316,6 +316,10 @@ async function desfazer(db, { contrato, situacao, autorId = 'system' }) {
     // reenvio depois de uma falha no meio: as etapas abaixo são condicionais e completam o que faltou
     if (!u.changes && contrato.situacao !== situacao) return { resultado: 'ignorado' };
     if (u.changes && ['cancelado', 'expirado'].includes(situacao)) await cancelarNaAutentique(contrato.autentique_id);
+    // aditivo que não valeu: o PDF não assinado sai dos documentos da ficha (o arquivo fica guardado)
+    if (contrato.tipo === 'aditivo' && contrato.pdf_arquivo_id) {
+        await db.dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP WHERE id = ? AND removido_em IS NULL`, [contrato.pdf_arquivo_id]);
+    }
     const col = await db.dbGet(`SELECT * FROM rh_colaboradores WHERE id = ?`, [contrato.colaborador_id]);
     let colaborador = null;
     // sem candidatura (contrato criado à mão na ficha): só o contrato é encerrado, a ficha fica

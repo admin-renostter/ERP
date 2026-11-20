@@ -58,6 +58,14 @@ const PERFIL = { tecnico: 'Técnico', financeiro: 'Financeiro', rh: 'RH', admin:
 const CATEGORIA = { aso: 'ASO', documento_identidade: 'Documento de identidade', comprovante: 'Comprovante', contrato: 'Contrato',
     contrato_assinado: 'Contrato assinado', certificado: 'Certificado', outro: 'Outro' };
 
+/** Contrato e aditivo com rótulo claro: o PDF não assinado não pode parecer documento válido. */
+function rotuloDocumento(a) {
+    const aditivo = /^Termo aditivo/i.test(a.nome_original || '');
+    if (a.categoria === 'contrato') return aditivo ? 'Termo aditivo (não assinado)' : 'Contrato (não assinado)';
+    if (a.categoria === 'contrato_assinado') return aditivo ? 'Termo aditivo assinado' : 'Contrato assinado';
+    return CATEGORIA[a.categoria] || a.categoria;
+}
+
 let col = null;
 let cpfVisivel = null;
 let certs = [];
@@ -134,7 +142,7 @@ function render() {
         document.getElementById('cardAcessos').style.display = '';
         const docs = col.arquivos || [];
         document.getElementById('documentos').innerHTML = docs.length ? docs.map((a) => `<li>
-            <div><strong>${esc(CATEGORIA[a.categoria] || a.categoria)}</strong><small>${esc(a.nome_original || '')} · ${tamanho(Number(a.tamanho))} · ${esc(dataHora(a.created_at))}</small></div>
+            <div><strong>${esc(rotuloDocumento(a))}</strong><small>${esc(a.nome_original || '')} · ${tamanho(Number(a.tamanho))} · ${esc(dataHora(a.created_at))}</small></div>
             <span class="acoes-linha"><button class="btn btn-ghost btn-sm" data-on-click="baixarDocumento('${a.id}')">Baixar</button>
             <button class="btn btn-ghost btn-sm" data-on-click="removerDocumento('${a.id}')">Remover</button></span></li>`).join('')
             : '<li class="td-muted">Nenhum documento.</li>';
