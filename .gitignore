@@ -127,3 +127,7 @@ conectar-vps.*
 configurar-putty.ps1
 deploy-vps.bat
 deploy-vps.vbs
+
+# pacotes e patches temporários gerados pelo Claude (não versionar)
+Claude outputs/*.tar.gz
+Claude outputs/*.patch
