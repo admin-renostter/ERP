@@ -386,6 +386,7 @@ const generalLimiter = new RateLimiter({ windowMs: 60_000, max: 200 });
 const webhookLimiter = new RateLimiter({ windowMs: 60_000, max: 500 });  // Cora pode ter bursts
 app.use('/api/cobrancas/webhook', webhookLimiter.middleware());
 app.use('/api/webhooks/cora', webhookLimiter.middleware());
+app.use('/api/webhooks/crm', webhookLimiter.middleware());
 app.use('/health', new RateLimiter({ windowMs: 60_000, max: 60 }).middleware());  // SECURITY FIX V13: rate limit no /health
 
 // ═══════════════════════════════════════════════════════════════
@@ -433,6 +434,8 @@ app.use('/mcp', mcpRouter);
 app.use('/api/contracts', contractsAutomationRouter);
 // RH Fase 3b: contratos do RH primeiro; documento que não é do RH segue para os webhooks antigos
 app.use('/api/webhooks/autentique', require('./routes/rh-autentique-webhook'));
+// CRM comercial (DeskcommCRM): negócio ganho → cliente no ERP (HMAC, docs/CRM-INTEGRACAO.md)
+app.use('/api/webhooks/crm', require('./routes/crm-webhook'));
 // Webhook de assinatura fica em /api/webhooks (separado do /api/contracts/*)
 app.use('/api/webhooks', signatureWebhookRouter);
 

@@ -72,6 +72,7 @@ const CUSTOM_AUTH_PATHS = [
     '/api/webhooks/cora',
     '/api/cora/webhook/receber',
     '/api/webhooks/autentique',  // Sprint 21: Autentique webhook (valida HMAC)
+    '/api/webhooks/crm',  // CRM comercial: negócio ganho (HMAC, routes/crm-webhook.js)
     '/api/portal',  // Sprint 15: portal tem sua própria auth
     '/api/rh/integracao',  // RH Fase 2: site de Carreiras (HMAC + ator, routes/rh-integracao.js)
 ];

@@ -20,6 +20,19 @@ const STATEMENTS = [
     `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS cidade TEXT`,
     `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS estado TEXT`,
     `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS cep TEXT`,
+    // CRM comercial (DeskcommCRM): vínculo do cliente com o contato do CRM e entregas do webhook já processadas
+    `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS crm_contato_id TEXT`,
+    `CREATE INDEX IF NOT EXISTS idx_clientes_crm_contato ON clientes(tenant_id, crm_contato_id)`,
+    `CREATE TABLE IF NOT EXISTS crm_webhook_entregas (
+        delivery_id TEXT PRIMARY KEY,
+        evento TEXT,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        resultado TEXT,
+        cliente_id TEXT,
+        erro TEXT,
+        recebido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        processado_em TIMESTAMP
+    )`,
     // Chamados: dados extras da tela (SLA, checklists, apontamentos...) e a
     // coluna "deleted" que o app mobile do tecnico ja consulta.
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS dados_json TEXT`,
