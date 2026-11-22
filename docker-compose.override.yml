@@ -26,6 +26,13 @@ services:
     networks:
       - renostter-net
       - erp-cloudflare-net
+      # CRM comercial na mesma VPS (nginx/conf.d/crm.conf): app do CRM e APIs do Supabase dele.
+      # Redes criadas UMA vez no host antes deste arquivo valer (docs/CRM-INTEGRACAO.md).
+      - crm-edge
+      - crm-supabase
+    volumes:
+      # desafio do Let's Encrypt (certbot --webroot no host) para os certificados do ERP e do CRM
+      - /var/www/certbot:/var/www/certbot:ro
 
   adminer:
     container_name: erp-adminer
@@ -38,6 +45,12 @@ networks:
     name: erp-net
   erp-cloudflare-net:
     name: renostter_renostter-net
+    external: true
+  crm-edge:
+    name: crm-edge
+    external: true
+  crm-supabase:
+    name: deskcommcrm_supabase
     external: true
 
 volumes:
