@@ -1,0 +1,36 @@
+{
+  "format_version": 1,
+  "origin": "https://crm.renostter.com",
+  "revision": 1,
+  "entries": [
+    {
+      "publisher": "renostter",
+      "name": "tema-renostter",
+      "version": "1.0.0",
+      "license": "MIT",
+      "host_api": {
+        "min": 2,
+        "max": 2
+      },
+      "display": {
+        "title": {
+          "pt-BR": "Tema Renostter",
+          "es": "Tema Renostter"
+        },
+        "summary": {
+          "pt-BR": "As cores do ERP Renostter no CRM: fundo, cartões, textos e bordas.",
+          "es": "Los colores del ERP Renostter en el CRM."
+        },
+        "category": "productivity",
+        "icon": "Lightbulb"
+      },
+      "permissions": [
+        "theme.apply"
+      ],
+      "sha256": "7c148df660edf4e7616be8f255b308e102a45755e69505bde188b2b5aa8d63d4",
+      "byte_length": 1099,
+      "publisher_label": "Renostter",
+      "published_at": "2026-11-23"
+    }
+  ]
+}
