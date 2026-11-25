@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CRM Renostter · Atualizando</title>
+<style>
+  :root { --fundo:#f3f7fa; --cartao:#ffffff; --texto:#12303f; --suave:#56707d; --azul:#0088cc; --ciano:#00aeef; --trilho:#dbe7ee; }
+  @media (prefers-color-scheme: dark) { :root { --fundo:#0d1a21; --cartao:#13242d; --texto:#e4eff4; --suave:#93aab5; --trilho:#223945; } }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px; background:var(--fundo); color:var(--texto);
+         font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { width:100%; max-width:440px; background:var(--cartao); border-radius:14px; padding:32px 28px; box-shadow:0 10px 30px rgba(0,60,90,.12); }
+  .marca { font-weight:700; letter-spacing:.08em; text-transform:uppercase; font-size:13px; color:var(--azul); }
+  h1 { font-size:22px; margin:8px 0 6px; text-wrap:balance; }
+  p { margin:0; color:var(--suave); }
+  .barra { height:10px; border-radius:99px; background:var(--trilho); overflow:hidden; margin:24px 0 10px; }
+  .barra span { display:block; height:100%; width:5%; border-radius:99px; background:linear-gradient(90deg,var(--azul),var(--ciano)); transition:width .8s ease; }
+  .linha { display:flex; justify-content:space-between; gap:12px; font-size:14px; color:var(--suave); font-variant-numeric:tabular-nums; }
+  .pronto .barra span { width:100% !important; }
+  @media (prefers-reduced-motion: reduce) { .barra span { transition:none; } }
+</style>
+</head>
+<body>
+<main id="caixa">
+  <div class="marca">CRM Renostter</div>
+  <h1 id="titulo">Estamos atualizando o CRM</h1>
+  <p id="texto">Leva cerca de 1 a 2 minutos. Seus dados estão salvos; esta página volta sozinha quando terminar.</p>
+  <div class="barra" role="progressbar" aria-label="Progresso da atualização" aria-valuemin="0" aria-valuemax="100"><span id="progresso"></span></div>
+  <div class="linha"><span id="etapa">Reiniciando o sistema…</span><span id="tempo">0 s</span></div>
+</main>
+<script>
+(function () {
+  var inicio = Date.now(), ESTIMADO = 120, barra = document.getElementById('progresso');
+  var etapas = [[0, 'Reiniciando o sistema…'], [25, 'Atualizando o banco de dados…'], [60, 'Subindo a nova versão…'], [100, 'Quase lá…']];
+  function passo() {
+    var s = Math.round((Date.now() - inicio) / 1000);
+    var pct = Math.min(95, 5 + 90 * (1 - Math.exp(-s / (ESTIMADO / 2))));
+    barra.style.width = pct.toFixed(1) + '%';
+    barra.parentNode.setAttribute('aria-valuenow', Math.round(pct));
+    var texto = etapas[0][1];
+    for (var i = 0; i < etapas.length; i++) if (s >= etapas[i][0]) texto = etapas[i][1];
+    document.getElementById('etapa').textContent = texto;
+    document.getElementById('tempo').textContent = s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  }
+  function voltou() {
+    document.getElementById('caixa').className = 'pronto';
+    document.getElementById('titulo').textContent = 'Pronto! O CRM voltou.';
+    document.getElementById('etapa').textContent = 'Abrindo…';
+    setTimeout(function () { location.reload(); }, 800);
+  }
+  function verificar() {
+    fetch('/api/v1/health', { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && j.data && j.data.status) voltou(); else setTimeout(verificar, 3000); })
+      .catch(function () { setTimeout(verificar, 3000); });
+  }
+  passo(); setInterval(passo, 1000); setTimeout(verificar, 3000);
+})();
+</script>
+</body>
+</html>
