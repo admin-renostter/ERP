@@ -27,6 +27,7 @@ const contratoManager = new ContratoManager();
 const db = require('../database');
 const Catalogo = require('../services/contratos/catalogo');
 const Modelos = require('../services/contratos/modelos');
+const Esteira = require('../services/contratos/esteira');
 
 /**
  * Tipos e servicos do catalogo (Contratos > Configuracoes), no formato que a tela ja usa.
@@ -212,6 +213,18 @@ router.get('/:id/pdf', requireRole('admin', 'superadmin', 'financeiro'), asyncHa
 }));
 
 router.post('/:id/ativar', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
+    const atual = await dbGetTenant('SELECT status FROM contratos WHERE id = ?', [req.params.id]);
+    if (!atual) return res.status(404).json({ success: false, error: 'Contrato não encontrado' });
+    if (atual.status === Esteira.ESTADOS.RASCUNHO || atual.status === Esteira.ESTADOS.AGUARDANDO) {
+        return res.status(409).json({ success: false, code: 'ESTEIRA', error: 'Este contrato ainda está na esteira: abra o contrato, resolva as pendências e submeta.' });
+    }
+    if (atual.status === Esteira.ESTADOS.PRONTO) {
+        if (!['admin', 'superadmin'].includes(req.auditInfo?.role)) return res.status(403).json({ success: false, error: 'Só Admin ativa contrato pronto.' });
+        const tenant = req.tenantId || 'tnt_default';
+        const p = await Esteira.ativarAssinadoEmPapel(db, tenant, req.params.id, { id: req.auditInfo?.userId, nome: req.auditInfo?.userName });
+        await require('./contratos-esteira').previsaoNoCaixa(p, tenant);
+        return res.json({ success: true, id: req.params.id, status: p.contrato.status });
+    }
     const r = await contratoManager.ativar(req.params.id);
     res.json({ success: true, ...r });
 }));
@@ -372,69 +385,29 @@ router.post('/', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
     );
     // Não bloqueia — apenas avisa no response
 
-    // Gera número sequencial (contador GLOBAL — ver comentário em /next-numero)
-    const year = new Date().getFullYear();
-    const prefix = `CT-${year}-`;
-    const numRow = await dbGet(
-        `SELECT MAX(CAST(SUBSTR(id, ?) AS INTEGER)) AS last_num
-         FROM contratos WHERE id LIKE ?`,
-        [prefix.length + 1, `${prefix}%`]
-    );
-    const nextNum = (numRow?.last_num || 0) + 1;
-    const id = `${prefix}${String(nextNum).padStart(4, '0')}`;
-    const tituloFinal = titulo || `${(tiposAceitos.find(t => t.value === tipo_contrato)?.label) || 'Contrato'} - ${cliente.nome}`;
-
-    // Salva servicos como JSON
-    const servicosJson = JSON.stringify(servicos);
-
-    // Cria (dbRunTenant injeta tenant_id automaticamente)
-    await dbRunTenant(
-        `INSERT INTO contratos (
-            id, cliente_id, titulo, valor_mensal, valor_anual,
-            frequencia_cobranca, tipo_contrato, renovacao_automatica,
-            qtd_equipamentos_inclusos, percentual_desconto,
-            sla_resposta_horas, sla_resolucao_horas, status,
-            data_inicio, data_fim, created_by, observacoes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, cliente_id, tituloFinal, valor_mensal, valor_anual || valor_mensal * 12,
-         frequencia_cobranca, tipo_contrato, renovacao_automatica ? 1 : 0,
-         qtd_equipamentos_inclusos, percentual_desconto,
-         sla_resposta_horas, sla_resolucao_horas, 'Ativo',
-         data_inicio, data_fim, req.auditInfo?.userId || 'usr-system', observacoes]
-    );
-
-    // Gera lançamento no fluxo de caixa (previsão de receita)
-    try {
-        await Financeiro.FluxoCaixa.criar({
-            tipo: 'entrada', categoria: 'vendas',
-            descricao: `Contrato ${id} - ${cliente.nome}`,
-            valor: valor_mensal, data: data_inicio,
-            periodo: 'mensal', cliente_id, status: 'previsto',
-            tenant_id: req.auditInfo?.tenantId,
-        });
-    } catch (e) {
-        console.warn('[Contratos] Falha ao criar lançamento no fluxo de caixa:', e.message);
-    }
-
-    // Notificação interna (audit)
-    // NAO usa dbRunTenant aqui: o VALUES tem datetime('now') com parenteses
-    // aninhados, e o regex de INSERT do dbRunTenant (infra/tenantAwareDb.js)
-    // para no primeiro ")" — gera SQL quebrado nesse caso. Mantido em dbRun puro.
-    if (notificar_time) {
-        try {
-            await dbRun(
-                `INSERT INTO logs_auditoria (entidade, entidade_id, acao, user_id, user_name, ip_address, detalhes_json, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-                ['contrato', id, 'criar', req.auditInfo?.userId || 'system', req.auditInfo?.userName || 'Sistema', req.ip,
-                 JSON.stringify({ cliente: cliente.nome, valor: valor_mensal, tipo: tipo_contrato })]
-            );
-        } catch (_) {}
-    }
+    // Fase 2: o contrato nasce RASCUNHO e segue a esteira (validacao, aprovacao, assinatura).
+    // Antes nascia "Ativo" sem assinatura. A previsao no fluxo de caixa agora acontece na ativacao.
+    const tenant = req.tenantId || 'tnt_default';
+    await Modelos.garantirModeloBase(db);
+    const { servicos: catalogoServicos } = await opcoesDoCatalogo(req);
+    const nomes = (servicos || []).map((slug) => (catalogoServicos.find((x) => x.id === slug) || {}).label || slug);
+    const itens = Array.isArray(req.body.itens) ? req.body.itens : [{
+        servico: (servicos || []).length === 1 ? servicos[0] : null,
+        nome: (tiposAceitos.find((t) => t.value === tipo_contrato) || {}).label || 'Serviços do contrato',
+        quantidade: 1, unidade: 'mes', preco_unitario: Number(valor_mensal),
+    }];
+    const r = await Esteira.criarRascunho(db, tenant, {
+        cliente_id, tipo_contrato, itens, titulo: titulo || undefined, data_inicio, data_fim, frequencia_cobranca,
+        // sem os padroes do formulario antigo: o que nao veio fica com o padrao do tipo (SLA, renovacao)
+        renovacao_automatica: req.body.renovacao_automatica, sla_resposta_horas: req.body.sla_resposta_horas, sla_resolucao_horas: req.body.sla_resolucao_horas,
+        observacoes: [observacoes, nomes.length ? 'Serviços incluídos: ' + nomes.join(', ') : ''].filter(Boolean).join('\n') || undefined,
+    }, { id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null }, { origem: 'manual' });
 
     res.status(201).json({
         success: true,
-        id, numero: id,
-        data: { id, cliente_id, titulo: tituloFinal, valor_mensal, status: 'Ativo', data_inicio, data_fim },
+        id: r.id, numero: r.id,
+        data: { id: r.id, cliente_id, valor_mensal, status: Esteira.ESTADOS.RASCUNHO, data_inicio, data_fim },
+        proximo: '/admin/contrato.html?id=' + encodeURIComponent(r.id),
         aviso_contrato_ativo: conflito ? `Cliente já possui contrato ativo (${conflito.id}). Avalie encerrar o anterior.` : null,
     });
 }));

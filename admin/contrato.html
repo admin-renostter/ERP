@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex, nofollow"/>
+<title>Contrato - Renostter</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="../css/global.css"/>
+<style>
+:root {
+  --bg: #0a0e14; --surface: #121821; --card: #1a2230; --border: #2a3441; --border-2: #3a4654;
+  --text: #e8edf3; --text-2: #a0aab8; --muted: #6b7686;
+  --blue: #00AEEF; --blue-dim: rgba(0,174,239,.12); --green: #22c55e; --green-dim: rgba(34,197,94,.12);
+  --orange: #f59e0b; --orange-dim: rgba(245,158,11,.12); --red: #ef4444; --red-dim: rgba(239,68,68,.12);
+}
+* { box-sizing: border-box; }
+body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+a.voltar { color: var(--blue); text-decoration: none; font-size: .88rem; font-weight: 600; }
+.topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin: 6px 0 20px; }
+.topo h1 { font-size: 1.4rem; margin: 0; font-variant-numeric: tabular-nums; }
+.topo .sub { color: var(--text-2); font-size: .9rem; margin-top: 4px; }
+.estado { display: inline-block; margin-left: 10px; padding: 3px 11px; border-radius: 99px; font-size: .76rem; font-weight: 700; vertical-align: middle; }
+.e-rascunho { background: rgba(107,118,134,.2); color: var(--text-2); }
+.e-aguardando { background: var(--orange-dim); color: var(--orange); }
+.e-pronto { background: var(--blue-dim); color: var(--blue); }
+.e-ativo { background: var(--green-dim); color: var(--green); }
+.e-cancelado { background: var(--red-dim); color: var(--red); }
+.grade { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .grade { grid-template-columns: 1fr; } }
+.caixa { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; min-width: 0; }
+.caixa h2 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+.campos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 700px) { .campos { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 460px) { .campos { grid-template-columns: 1fr; } }
+label { display: grid; gap: 5px; font-size: .78rem; color: var(--text-2); font-weight: 600; align-content: start; min-width: 0; }
+label.largo { grid-column: span 2; } label.cheio { grid-column: 1 / -1; }
+@media (max-width: 460px) { label.largo { grid-column: auto; } }
+input, select, textarea { width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; padding: 9px 10px; font: 400 .9rem 'Inter', sans-serif; }
+input[type="checkbox"] { width: 16px; height: 16px; }
+input:disabled, select:disabled, textarea:disabled { opacity: .75; }
+textarea { min-height: 80px; resize: vertical; }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--text); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.itens { width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+th { text-align: left; color: var(--muted); font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; padding: 8px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+td input, td select { padding: 7px 8px; font-size: .85rem; }
+td.num, .num { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.col-serv { min-width: 190px; } .col-nome { min-width: 180px; } .col-n { width: 92px; }
+.total { display: flex; justify-content: flex-end; gap: 16px; align-items: baseline; padding: 12px 6px 0; }
+.total strong { font-size: 1.25rem; color: var(--green); font-variant-numeric: tabular-nums; }
+.btn { background: var(--blue); color: #0a0e14; border: 0; padding: 9px 15px; border-radius: 8px; font: 600 .86rem 'Inter', sans-serif; cursor: pointer; }
+.btn:hover { filter: brightness(1.1); }
+.btn.sec { background: var(--card); color: var(--text); border: 1px solid var(--border-2); }
+.btn.ok { background: var(--green); }
+.btn.perigo { background: transparent; color: var(--red); border: 1px solid rgba(239,68,68,.4); }
+.btn.pq { padding: 5px 10px; font-size: .78rem; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.acoes { display: grid; gap: 8px; }
+.acoes .linha { display: flex; gap: 8px; flex-wrap: wrap; }
+.pend { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pend li { padding: 9px 11px; border-radius: 8px; font-size: .84rem; line-height: 1.4; border-left: 3px solid; }
+.pend .bloq { background: var(--red-dim); border-color: var(--red); }
+.pend .apr { background: var(--orange-dim); border-color: var(--orange); }
+.pend .avi { background: rgba(107,118,134,.14); border-color: var(--muted); color: var(--text-2); }
+.pend .ok { background: var(--green-dim); border-color: var(--green); }
+.legenda { font-size: .72rem; color: var(--muted); margin-top: 8px; }
+.hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.hist li { font-size: .82rem; color: var(--text-2); border-left: 2px solid var(--border-2); padding-left: 10px; }
+.hist b { color: var(--text); font-weight: 600; }
+.hist time { display: block; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.info { background: var(--blue-dim); color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: .84rem; line-height: 1.45; }
+.erro { background: var(--red-dim); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; }
+.vazio { padding: 40px; text-align: center; color: var(--text-2); }
+.aviso-toast { position: fixed; right: 16px; bottom: 16px; background: var(--card); border: 1px solid var(--border-2); border-left: 3px solid var(--green); padding: 12px 16px; border-radius: 8px; font-size: .88rem; opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; pointer-events: none; max-width: calc(100vw - 32px); z-index: 50; }
+.aviso-toast.show { opacity: 1; transform: none; }
+.aviso-toast.err { border-left-color: var(--red); }
+@media (prefers-reduced-motion: reduce) { .aviso-toast { transition: none; } }
+</style>
+<script src="../js/api-auth.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <a class="voltar" href="contracts.html">← Contratos</a>
+  <div id="erroGeral" class="erro" hidden></div>
+  <div id="conteudo"><div class="vazio">Carregando contrato…</div></div>
+</div>
+<div id="toast" class="aviso-toast" role="status" aria-live="polite"></div>
+<script src="../js/pages/admin__contrato.js"></script>
+</body>
+</html>

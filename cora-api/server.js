@@ -425,6 +425,8 @@ app.use('/api/financeiro', financeiroRouter);
 
 // ── Contratos (Sprint 20 — UI + Pop-up Novo Contrato) ──
 const contratosRouter = require('./routes/contratos');
+// Contratos, fase 2: esteira (rascunho, validacao, aprovacao) antes do roteador principal
+app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao
 app.use('/api/contratos-config', require('./routes/contratos-config'));
@@ -2104,10 +2106,18 @@ app.post('/api/cotacoes/:id/rejeitar', requireRole('admin', 'superadmin', 'finan
 
 // POST /api/cotacoes/:id/gerar-contrato — Converte cotação aprovada em contrato
 app.post('/api/cotacoes/:id/gerar-contrato', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
+    // Fase 2: a cotacao aprovada vira um RASCUNHO de contrato com os itens dela (antes so mudava o status).
     try {
-        const result = await cotacaoManager.atualizarCotacao(req.params.id, { status: 'convertida' });
-        res.json({ success: true, data: result, message: 'Cotação convertida. Crie o contrato a partir dela.' });
-    } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+        const db = require('./database');
+        const tenant = req.tenantId || 'tnt_default';
+        await require('./services/contratos/catalogo').garantirCatalogo(db, tenant, require('./services/contratos/modelos').CLAUSULAS_INICIAIS);
+        const r = await require('./services/contratos/esteira').rascunhoDaCotacao(db, tenant, req.params.id,
+            { id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null });
+        res.json({ success: true, data: r, contrato_id: r.id, proximo: '/admin/contrato.html?id=' + encodeURIComponent(r.id),
+            message: r.criado ? 'Rascunho de contrato criado a partir da cotação.' : 'Esta cotação já tinha um contrato: abrindo o existente.' });
+    } catch (e) {
+        res.status(e.status || 400).json({ success: false, error: e.message, code: e.code });
+    }
 });
 
 // DELETE /api/cotacoes/:id — Excluir

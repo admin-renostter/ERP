@@ -374,6 +374,26 @@ const STATEMENTS = [
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS itens_json TEXT`,
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS template_id TEXT`,
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS template_versao INTEGER`,
+    // Contratos, fase 2 (esteira): de onde veio o rascunho, por que precisa de aprovacao, historico
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS origem TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS origem_id TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS aprovacao_json TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tnt_default'`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_contratos_origem ON contratos (tenant_id, origem, origem_id) WHERE origem_id IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS contrato_eventos (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        contrato_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        de_status TEXT,
+        para_status TEXT,
+        usuario_id TEXT,
+        usuario_nome TEXT,
+        nota TEXT,
+        dados_json TEXT,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_contrato_eventos_contrato ON contrato_eventos(contrato_id, criado_em)`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.

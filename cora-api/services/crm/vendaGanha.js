@@ -169,7 +169,19 @@ async function processarEntrega(db, { corpo, deliveryId, tenantId }) {
     try {
         let r;
         if (!EVENTOS_TRATADOS.includes(evento)) r = { resultado: 'ignorado', evento };
-        else r = await registrarVendaGanha(db, { data: corpo.data || {}, tenantId, deliveryId });
+        else {
+            r = await registrarVendaGanha(db, { data: corpo.data || {}, tenantId, deliveryId });
+            // Contratos, fase 2: negocio ganho tambem abre um rascunho de contrato (um por negocio).
+            // Falha aqui nao desfaz o cliente: fica no log e o contrato pode ser criado a mao.
+            try {
+                const Esteira = require('../contratos/esteira');
+                await require('../contratos/catalogo').garantirCatalogo(db, tenantId, require('../contratos/modelos').CLAUSULAS_INICIAIS);
+                const rasc = await Esteira.rascunhoDoCrm(db, tenantId, { clienteId: r.cliente_id, lead: (corpo.data && corpo.data.lead) || {} });
+                if (rasc) r.contrato_id = rasc.id;
+            } catch (e) {
+                console.error('[crm] rascunho de contrato não criado:', e.message);
+            }
+        }
         await db.dbRun(`UPDATE crm_webhook_entregas SET resultado = ?, cliente_id = ?, processado_em = CURRENT_TIMESTAMP WHERE delivery_id = ?`,
             [r.resultado, r.cliente_id || null, deliveryId]);
         return r;

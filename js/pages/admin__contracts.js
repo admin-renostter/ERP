@@ -239,7 +239,8 @@ function renderContratos(rows) {
   tbody.innerHTML = rows.map(c => {
     const tipo = TIPOS[c.tipo_contrato] || { label: c.tipo_contrato };
     const tipoBadge = { basico:'bg-gray', empresarial:'bg-blue', premium:'bg-purple', pmoc:'bg-green', emergencial:'bg-orange' }[c.tipo_contrato] || 'bg-gray';
-    const statusBadge = { Ativo:'bg-green', Pendente:'bg-orange', Cancelado:'bg-red' }[c.status] || 'bg-gray';
+    const statusBadge = { Ativo:'bg-green', Pendente:'bg-orange', Cancelado:'bg-red', 'Aguardando aprovação':'bg-orange', 'Pronto para envio':'bg-blue', Rascunho:'bg-gray' }[c.status] || 'bg-gray';
+    const naEsteira = ['Rascunho', 'Aguardando aprovação', 'Pronto para envio'].includes(c.status);
     const freq = { monthly:'Mensal', quarterly:'Trimestral', semiannual:'Semestral', annual:'Anual' }[c.frequencia_cobranca] || c.frequencia_cobranca;
     const vigencia = c.data_inicio ? `${fmtDate(c.data_inicio)} → ${fmtDate(c.data_fim) || '–'}` : '–';
     const renovIcon = c.renovacao_automatica ? '🔄' : '';
@@ -253,8 +254,9 @@ function renderContratos(rows) {
       <td><span class="badge ${statusBadge}">${c.status}</span></td>
       <td class="actions">
         <button class="btn-sm" data-pdf="${escHtml(c.id)}" title="Ver o contrato em PDF">PDF</button>
-        <button class="btn-sm" data-on-click="editContrato('${c.id}')" title="Editar">✏️</button>
-        ${c.status === 'Ativo' ? `<button class="btn-sm orange" data-on-click="cancelarContrato('${c.id}')" title="Cancelar">✕</button>` : `<button class="btn-sm success" data-on-click="ativarContrato('${c.id}')" title="Ativar">✓</button>`}
+        <a class="btn-sm" href="contrato.html?id=${encodeURIComponent(c.id)}" title="Abrir o contrato" style="text-decoration:none">Abrir</a>
+        ${naEsteira ? '' : `<button class="btn-sm" data-on-click="editContrato('${c.id}')" title="Editar">✏️</button>` }
+        ${naEsteira ? '' : c.status === 'Ativo' ? `<button class="btn-sm orange" data-on-click="cancelarContrato('${c.id}')" title="Cancelar">✕</button>` : `<button class="btn-sm success" data-on-click="ativarContrato('${c.id}')" title="Ativar">✓</button>`}
       </td>
     </tr>`;
   }).join('');
@@ -584,7 +586,8 @@ async function saveContrato() {
     if (!r.ok || !j.success) {
       throw new Error(j.error || 'Erro ao salvar');
     }
-    toast('success', `✅ Contrato ${j.id} criado!`);
+    toast('success', `Rascunho ${j.id} criado. Abrindo o contrato para conferir os serviços…`);
+    if (j.proximo) { setTimeout(() => { window.location.href = j.proximo.replace(/^\/admin\//, ''); }, 700); }
     if (j.aviso_contrato_ativo) {
       setTimeout(() => toast('error', j.aviso_contrato_ativo), 500);
     }

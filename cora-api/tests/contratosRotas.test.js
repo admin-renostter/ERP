@@ -6,7 +6,11 @@ const { stub, load } = require('./_stubs');
 
 const chamadas = [];
 stub('database', { dbGet: async () => null, dbRun: async () => ({}), dbAll: async () => [] });
-stub('infra/tenantAwareDb', { dbGetTenant: async () => null, dbAllTenant: async () => [], dbRunTenant: async () => ({}) });
+const STATUS = { 'CT-2026-0002': 'Cancelado', 'CT-2026-0003': 'Rascunho' };
+stub('infra/tenantAwareDb', {
+    dbGetTenant: async (sql, params) => (/SELECT status FROM contratos/.test(sql) && STATUS[params[0]] ? { status: STATUS[params[0]] } : null),
+    dbAllTenant: async () => [], dbRunTenant: async () => ({}),
+});
 stub('middleware/authJWT', { requireRole: () => (req, res, next) => { req.tenantId = 'tn-teste'; next(); } });
 stub('services/FinanceiroService', {});
 stub('ContratoManager', {
@@ -58,7 +62,10 @@ test('/:id continua buscando contrato pelo numero', async () => {
     assert.equal(r.body.success, false);
 });
 
-test('POST /:id/ativar ativa pelo roteador', async () => {
+test('POST /:id/ativar: contrato fora da esteira reativa; rascunho precisa passar pela esteira', async () => {
+    const r409 = await fetch(base + '/api/contratos/CT-2026-0003/ativar', { method: 'POST' });
+    assert.equal(r409.status, 409);
+    assert.equal((await r409.json()).code, 'ESTEIRA');
     const r = await fetch(base + '/api/contratos/CT-2026-0002/ativar', { method: 'POST' }).then(x => x.json());
     assert.deepEqual(r, { success: true, id: 'CT-2026-0002', status: 'Ativo' });
 });
