@@ -426,6 +426,8 @@ app.use('/api/financeiro', financeiroRouter);
 // ── Contratos (Sprint 20 — UI + Pop-up Novo Contrato) ──
 const contratosRouter = require('./routes/contratos');
 app.use('/api/contratos', contratosRouter);
+// Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao
+app.use('/api/contratos-config', require('./routes/contratos-config'));
 
 // ── MCP (Sprint 6 — endpoint HTTP para OpenClaw + LLM tools) ──
 app.use('/mcp', mcpRouter);

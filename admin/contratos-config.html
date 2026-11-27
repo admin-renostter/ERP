@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex, nofollow"/>
+<title>Configurações de contratos - Renostter</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="../css/global.css"/>
+<style>
+:root {
+  --bg: #0a0e14; --surface: #121821; --card: #1a2230; --border: #2a3441; --border-2: #3a4654;
+  --text: #e8edf3; --text-2: #a0aab8; --muted: #6b7686;
+  --blue: #00AEEF; --blue-dim: rgba(0,174,239,.12); --green: #22c55e; --green-dim: rgba(34,197,94,.12);
+  --orange: #f59e0b; --orange-dim: rgba(245,158,11,.12); --red: #ef4444;
+}
+* { box-sizing: border-box; }
+body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+header h1 { font-size: 1.45rem; margin: 0; }
+header p { color: var(--text-2); margin: 4px 0 0; font-size: .92rem; max-width: 62ch; }
+a.voltar { color: var(--blue); text-decoration: none; font-size: .88rem; font-weight: 600; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; overflow-x: auto; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-2); padding: 10px 16px; font: 600 .9rem 'Inter', sans-serif; cursor: pointer; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--blue); border-bottom-color: var(--blue); }
+.tabs button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.barra .dica { color: var(--text-2); font-size: .86rem; max-width: 70ch; }
+.btn { background: var(--blue); color: #0a0e14; border: 0; padding: 9px 16px; border-radius: 8px; font: 600 .86rem 'Inter', sans-serif; cursor: pointer; }
+.btn:hover { filter: brightness(1.1); }
+.btn.sec { background: var(--card); color: var(--text); border: 1px solid var(--border-2); }
+.btn.ok { background: var(--green); }
+.btn.perigo { background: transparent; color: var(--red); border: 1px solid rgba(239,68,68,.4); }
+.btn.pq { padding: 6px 11px; font-size: .8rem; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.tabela { width: 100%; overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th { text-align: left; color: var(--muted); font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; padding: 12px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slug { font-family: ui-monospace, 'Cascadia Code', monospace; color: var(--muted); font-size: .76rem; }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: .72rem; font-weight: 600; }
+.pill.ativo { background: var(--green-dim); color: var(--green); }
+.pill.arq { background: rgba(107,118,134,.18); color: var(--text-2); }
+.pill.rasc { background: var(--orange-dim); color: var(--orange); }
+.pill.aprov { background: var(--blue-dim); color: var(--blue); }
+.sem-preco { color: var(--orange); font-weight: 600; }
+.acoes { display: flex; gap: 6px; justify-content: flex-end; }
+.vazio { padding: 28px; text-align: center; color: var(--text-2); }
+.erro { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; }
+.modelos { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 16px; }
+@media (max-width: 860px) { .modelos { grid-template-columns: 1fr; } }
+.lista-modelos { display: grid; gap: 8px; align-content: start; }
+.mod { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; color: var(--text); cursor: pointer; font: inherit; }
+.mod[aria-pressed="true"] { border-color: var(--blue); }
+.mod strong { display: block; font-size: .92rem; }
+.mod span { color: var(--text-2); font-size: .8rem; }
+.painel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+.painel h2 { font-size: 1.05rem; margin: 0 0 4px; }
+.painel .sub { color: var(--text-2); font-size: .85rem; margin-bottom: 14px; }
+textarea.html { width: 100%; min-height: 320px; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; padding: 12px; font: .82rem/1.5 ui-monospace, 'Cascadia Code', monospace; resize: vertical; }
+.linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.linha input:not([type="checkbox"]) { flex: 1; min-width: 200px; }
+.previa { background: #fff; color: #111; border-radius: 8px; padding: 24px 28px; max-height: 520px; overflow: auto; font: .9rem/1.55 Georgia, 'Times New Roman', serif; margin-top: 12px; }
+.previa h1 { font-size: 1.1rem; text-align: center; } .previa h2 { font-size: .98rem; margin-top: 18px; }
+.aviso-campos { background: var(--orange-dim); color: var(--orange); border-radius: 8px; padding: 10px 12px; font-size: .84rem; margin-top: 10px; }
+.versoes { margin-top: 18px; }
+.versoes h3 { font-size: .9rem; margin: 0 0 8px; color: var(--text-2); }
+.ajuda { color: var(--text-2); font-size: .8rem; line-height: 1.6; margin-top: 10px; }
+.ajuda code { background: var(--card); padding: 1px 5px; border-radius: 4px; color: var(--text); }
+dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border-2); border-radius: 14px; padding: 0; width: min(620px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog#dlg { margin: auto; inset: 0; position: fixed; max-height: calc(100vh - 32px); overflow: auto; }
+#dlg-form { padding: 20px; display: grid; gap: 12px; margin: 0; }
+.campos > * { min-width: 0; }
+fieldset { min-width: 0; margin: 0; }
+.campos label { align-content: start; }
+#dlg select, #dlg input:not([type="checkbox"]), #dlg textarea { width: 100%; max-width: 100%; min-width: 0; }
+dialog form { padding: 20px; display: grid; gap: 12px; }
+dialog h2 { margin: 0; font-size: 1.1rem; }
+.campos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 560px) { .campos { grid-template-columns: 1fr; } }
+label { display: grid; gap: 5px; font-size: .8rem; color: var(--text-2); font-weight: 600; }
+label.cheio { grid-column: 1 / -1; }
+input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; padding: 9px 11px; font: 400 .9rem 'Inter', sans-serif; }
+textarea { min-height: 140px; resize: vertical; }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--text); }
+.check input { width: 16px; height: 16px; }
+.rodape { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.aviso-toast { position: fixed; right: 16px; bottom: 16px; background: var(--card); border: 1px solid var(--border-2); border-left: 3px solid var(--green); padding: 12px 16px; border-radius: 8px; font-size: .88rem; opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; pointer-events: none; max-width: calc(100vw - 32px); }
+.aviso-toast.show { opacity: 1; transform: none; }
+.aviso-toast.err { border-left-color: var(--red); }
+@media (prefers-reduced-motion: reduce) { .aviso-toast { transition: none; } }
+</style>
+<script src="../js/api-auth.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <a class="voltar" href="contracts.html">← Contratos</a>
+      <h1>Configurações de contratos</h1>
+      <p>Tipos de contrato, catálogo de serviços, cláusulas e modelos. Mudanças valem para contratos novos; contratos já assinados não mudam.</p>
+    </div>
+  </header>
+
+  <div id="erroGeral" class="erro" hidden></div>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-tipos" data-aba="tipos" aria-selected="true">Tipos de contrato</button>
+    <button role="tab" id="tab-servicos" data-aba="servicos" aria-selected="false">Serviços</button>
+    <button role="tab" id="tab-clausulas" data-aba="clausulas" aria-selected="false">Cláusulas</button>
+    <button role="tab" id="tab-modelos" data-aba="modelos" aria-selected="false">Modelos</button>
+  </nav>
+
+  <section id="aba-tipos" role="tabpanel">
+    <div class="barra">
+      <span class="dica">O tipo define SLA, valor e vigência padrão, as frequências de cobrança aceitas e o modelo usado no contrato.</span>
+      <div class="linha"><label class="check"><input type="checkbox" id="arq-tipos" data-arquivados="tipos"> Mostrar arquivados</label><button class="btn" data-acao="novo" data-cad="tipos">Novo tipo</button></div>
+    </div>
+    <div class="tabela"><table><thead><tr><th>Tipo</th><th>Valor padrão</th><th>SLA resposta / solução</th><th>Vigência</th><th>Modelo</th><th>Assinatura</th><th>Situação</th><th></th></tr></thead><tbody id="lista-tipos"><tr><td colspan="8" class="vazio">Carregando…</td></tr></tbody></table></div>
+  </section>
+
+  <section id="aba-servicos" role="tabpanel" hidden>
+    <div class="barra">
+      <span class="dica">Serviços que entram nos contratos, com unidade de cobrança e preço base. Desconto acima do máximo vai exigir aprovação de Admin.</span>
+      <div class="linha"><label class="check"><input type="checkbox" id="arq-servicos" data-arquivados="servicos"> Mostrar arquivados</label><button class="btn" data-acao="novo" data-cad="servicos">Novo serviço</button></div>
+    </div>
+    <div class="tabela"><table><thead><tr><th>Serviço</th><th>Unidade</th><th>Preço base</th><th>Desconto máx.</th><th>Periodicidade</th><th>Situação</th><th></th></tr></thead><tbody id="lista-servicos"><tr><td colspan="7" class="vazio">Carregando…</td></tr></tbody></table></div>
+  </section>
+
+  <section id="aba-clausulas" role="tabpanel" hidden>
+    <div class="barra">
+      <span class="dica">Blocos de texto usados nos modelos com <code>{{clausula.identificador}}</code>. Editar uma cláusula sobe a versão dela.</span>
+      <div class="linha"><label class="check"><input type="checkbox" id="arq-clausulas" data-arquivados="clausulas"> Mostrar arquivados</label><button class="btn" data-acao="novo" data-cad="clausulas">Nova cláusula</button></div>
+    </div>
+    <div class="tabela"><table><thead><tr><th>Cláusula</th><th>Categoria</th><th>Versão</th><th>Obrigatória</th><th>Situação</th><th></th></tr></thead><tbody id="lista-clausulas"><tr><td colspan="6" class="vazio">Carregando…</td></tr></tbody></table></div>
+  </section>
+
+  <section id="aba-modelos" role="tabpanel" hidden>
+    <div class="modelos">
+      <div class="lista-modelos" id="lista-modelos"><div class="vazio">Carregando…</div></div>
+      <div class="painel" id="painel-modelo"><div class="vazio">Escolha um modelo à esquerda.</div></div>
+    </div>
+  </section>
+</div>
+
+<dialog id="dlg">
+  <form id="dlg-form" method="dialog">
+    <h2 id="dlg-titulo">Editar</h2>
+    <div class="campos" id="dlg-campos"></div>
+    <div id="dlg-erro" class="erro" hidden></div>
+    <div class="rodape">
+      <button type="button" class="btn sec" data-acao="fechar">Cancelar</button>
+      <button type="submit" class="btn" id="dlg-salvar">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="aviso-toast" role="status" aria-live="polite"></div>
+<script src="../js/pages/admin__contratos-config.js"></script>
+</body>
+</html>

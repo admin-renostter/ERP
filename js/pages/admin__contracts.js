@@ -252,6 +252,7 @@ function renderContratos(rows) {
       <td><span style="font-size:.72rem;color:var(--text-muted)">${c.sla_resposta_horas}h / ${c.sla_resolucao_horas}h</span></td>
       <td><span class="badge ${statusBadge}">${c.status}</span></td>
       <td class="actions">
+        <button class="btn-sm" data-pdf="${escHtml(c.id)}" title="Ver o contrato em PDF">PDF</button>
         <button class="btn-sm" data-on-click="editContrato('${c.id}')" title="Editar">✏️</button>
         ${c.status === 'Ativo' ? `<button class="btn-sm orange" data-on-click="cancelarContrato('${c.id}')" title="Cancelar">✕</button>` : `<button class="btn-sm success" data-on-click="ativarContrato('${c.id}')" title="Ativar">✓</button>`}
       </td>
@@ -763,6 +764,33 @@ function calcAnual() {
   const v = parseFloat(document.getElementById('ctValor').value);
   document.getElementById('ctValorAnual').value = v ? (v * 12).toFixed(2) : '';
 }
+
+// PDF do contrato (modelo do tipo + clausulas do catalogo). Abre em outra aba.
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-pdf]');
+  if (!b) return;
+  ev.preventDefault();
+  const aba = window.open('', '_blank');
+  try {
+    let token = (await ensureLoggedIn()) || localStorage.getItem('jwt');
+    let r = await fetchComLimite('/api/contratos/' + encodeURIComponent(b.dataset.pdf) + '/pdf', { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+    if (r.status === 401 && (token = await refreshAccessToken())) {
+      r = await fetchComLimite('/api/contratos/' + encodeURIComponent(b.dataset.pdf) + '/pdf', { headers: { Authorization: 'Bearer ' + token } });
+    }
+    if (!r.ok) {
+      let msg = 'Erro ' + r.status;
+      try { msg = (await r.json()).error || msg; } catch (_) {}
+      throw new Error(msg);
+    }
+    const faltando = r.headers.get('X-Campos-Sem-Valor');
+    const url = URL.createObjectURL(await r.blob());
+    if (aba) aba.location.href = url; else window.open(url, '_blank');
+    if (faltando) toast('error', 'Campos sem valor no contrato: ' + faltando.replace(/,/g, ', '));
+  } catch (e) {
+    if (aba) aba.close();
+    toast('error', 'Não foi possível gerar o PDF: ' + e.message);
+  }
+});
 
 function escHtml(s) { return s ? String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') : ''; }
 function fmtCurrency(v) { return 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }

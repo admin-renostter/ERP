@@ -24,6 +24,37 @@ const Financeiro = require('../services/FinanceiroService');
 const { ContratoManager } = require('../ContratoManager');
 
 const contratoManager = new ContratoManager();
+const db = require('../database');
+const Catalogo = require('../services/contratos/catalogo');
+const Modelos = require('../services/contratos/modelos');
+
+/**
+ * Tipos e servicos do catalogo (Contratos > Configuracoes), no formato que a tela ja usa.
+ * Sem catalogo (banco fora, tabela ainda nao criada) cai nas listas fixas abaixo.
+ */
+async function opcoesDoCatalogo(req) {
+    const tenant = req.tenantId || 'tnt_default';
+    try {
+        await Catalogo.garantirCatalogo(db, tenant, Modelos.CLAUSULAS_INICIAIS);
+        const [tipos, servicos] = await Promise.all([
+            Catalogo.listar(db, 'tipos', tenant),
+            Catalogo.listar(db, 'servicos', tenant),
+        ]);
+        if (!tipos.length) throw new Error('catalogo vazio');
+        return {
+            tipos: tipos.map((t) => ({
+                value: t.slug, label: t.nome, valorPadrao: t.valor_padrao || 0,
+                slaPadrao: { resposta: t.sla_resposta_horas, resolucao: t.sla_resolucao_horas },
+                vigenciaMeses: t.vigencia_meses, frequencias: t.frequencias, assinatura: t.assinatura,
+            })),
+            servicos: servicos.map((x) => ({ id: x.slug, label: x.nome, unidade: x.unidade, precoBase: x.preco_base, descontoMaxPct: x.desconto_max_pct })),
+            fonte: 'catalogo',
+        };
+    } catch (e) {
+        if (e.message !== 'catalogo vazio') console.warn('[contratos] catalogo indisponivel, usando listas fixas:', e.message);
+        return { tipos: TIPOS_CONTRATO, servicos: SERVICOS, fonte: 'fixo' };
+    }
+}
 
 const ALLOWED = ['admin', 'superadmin', 'financeiro'];
 
@@ -75,9 +106,10 @@ const SLAS = [
  * Retorna as opções de tipo, frequência e serviços para popular o formulário
  */
 router.get('/options/tipos', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
+    const { tipos, servicos, fonte } = await opcoesDoCatalogo(req);
     res.json({
         success: true,
-        data: { tipos: TIPOS_CONTRATO, frequencias: FREQUENCIAS, servicos: SERVICOS, slas: SLAS }
+        data: { tipos, frequencias: FREQUENCIAS, servicos, slas: SLAS, fonte }
     });
 }));
 
@@ -152,6 +184,31 @@ router.get('/rmr/historico', requireRole('admin', 'superadmin', 'financeiro'), a
 router.get('/vencendo', requireRole('admin', 'superadmin', 'financeiro', 'tech'), asyncHandler(async (req, res) => {
     const rows = await contratoManager.getContratosVencendo();
     res.json({ success: true, data: rows });
+}));
+
+/**
+ * GET /api/contratos/:id/pdf  -  contrato preenchido pelo modelo do tipo (ou o modelo-base).
+ * ?formato=html devolve o HTML e a lista de campos sem valor (previa na tela).
+ */
+router.get('/:id/pdf', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
+    const tenant = req.tenantId || 'tnt_default';
+    try {
+        await Catalogo.garantirCatalogo(db, tenant, Modelos.CLAUSULAS_INICIAIS);
+        await Modelos.garantirModeloBase(db);
+        if (req.query.formato === 'html') {
+            const r = await Modelos.contratoParaHtml(db, tenant, req.params.id);
+            return res.json({ success: true, data: { html: r.html, faltando: r.faltando, clausulasFaltando: r.clausulasFaltando, modelo: r.modelo } });
+        }
+        const r = await Modelos.contratoParaPdf(db, tenant, req.params.id);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="${r.nomeArquivo}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        if (r.faltando.length) res.setHeader('X-Campos-Sem-Valor', r.faltando.join(',').slice(0, 500));
+        res.send(Buffer.from(r.pdf));
+    } catch (e) {
+        if (e.status) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+        throw e;
+    }
 }));
 
 router.post('/:id/ativar', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
@@ -291,8 +348,9 @@ router.post('/', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
     // Validações
     if (!cliente_id) return res.status(400).json({ success: false, error: 'cliente_id é obrigatório', code: 'MISSING_CLIENTE' });
     if (!tipo_contrato) return res.status(400).json({ success: false, error: 'tipo_contrato é obrigatório', code: 'MISSING_TIPO' });
-    if (!TIPOS_CONTRATO.find(t => t.value === tipo_contrato)) {
-        return res.status(400).json({ success: false, error: `tipo_contrato inválido: "${tipo_contrato}". Valores aceitos: ${TIPOS_CONTRATO.map(t => t.value).join(', ')}`, code: 'INVALID_TIPO' });
+    const { tipos: tiposAceitos } = await opcoesDoCatalogo(req);
+    if (!tiposAceitos.find(t => t.value === tipo_contrato)) {
+        return res.status(400).json({ success: false, error: `tipo_contrato inválido: "${tipo_contrato}". Valores aceitos: ${tiposAceitos.map(t => t.value).join(', ')}`, code: 'INVALID_TIPO' });
     }
     if (!data_inicio || !data_fim) return res.status(400).json({ success: false, error: 'data_inicio e data_fim são obrigatórios', code: 'MISSING_DATES' });
     if (new Date(data_fim) <= new Date(data_inicio)) {
@@ -324,7 +382,7 @@ router.post('/', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
     );
     const nextNum = (numRow?.last_num || 0) + 1;
     const id = `${prefix}${String(nextNum).padStart(4, '0')}`;
-    const tituloFinal = titulo || `${(TIPOS_CONTRATO.find(t => t.value === tipo_contrato)?.label) || 'Contrato'} - ${cliente.nome}`;
+    const tituloFinal = titulo || `${(tiposAceitos.find(t => t.value === tipo_contrato)?.label) || 'Contrato'} - ${cliente.nome}`;
 
     // Salva servicos como JSON
     const servicosJson = JSON.stringify(servicos);

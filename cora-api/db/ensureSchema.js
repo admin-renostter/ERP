@@ -297,6 +297,83 @@ const STATEMENTS = [
         UNIQUE (tenant_id, usuario_id)
     )`,
     `CREATE INDEX IF NOT EXISTS idx_tenant_users_user ON tenant_users(usuario_id, ativo)`,
+    // Contratos, fase 1: tipos, catalogo de servicos, clausulas e versoes de modelo
+    // (cadastros na tela Contratos > Configuracoes; antes eram listas fixas no codigo).
+    `CREATE TABLE IF NOT EXISTS contrato_tipos (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        slug TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        descricao TEXT,
+        template_slug TEXT,
+        valor_padrao REAL,
+        sla_resposta_horas INTEGER DEFAULT 24,
+        sla_resolucao_horas INTEGER DEFAULT 72,
+        frequencias TEXT,
+        vigencia_meses INTEGER DEFAULT 12,
+        renovacao_automatica INTEGER DEFAULT 1,
+        assinatura TEXT DEFAULT 'autentique',
+        ativo INTEGER DEFAULT 1,
+        ordem INTEGER DEFAULT 0,
+        atualizado_por TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (tenant_id, slug)
+    )`,
+    `CREATE TABLE IF NOT EXISTS contrato_servicos (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        slug TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        descricao TEXT,
+        unidade TEXT DEFAULT 'unidade',
+        preco_base REAL,
+        desconto_max_pct REAL DEFAULT 10,
+        periodicidade TEXT,
+        ativo INTEGER DEFAULT 1,
+        ordem INTEGER DEFAULT 0,
+        atualizado_por TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (tenant_id, slug)
+    )`,
+    `CREATE TABLE IF NOT EXISTS contrato_clausulas (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        slug TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        categoria TEXT DEFAULT 'geral',
+        texto_html TEXT NOT NULL,
+        obrigatoria INTEGER DEFAULT 0,
+        versao INTEGER DEFAULT 1,
+        ativo INTEGER DEFAULT 1,
+        ordem INTEGER DEFAULT 0,
+        atualizado_por TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (tenant_id, slug)
+    )`,
+    `CREATE TABLE IF NOT EXISTS contract_template_versoes (
+        id TEXT PRIMARY KEY,
+        template_id TEXT NOT NULL,
+        versao INTEGER NOT NULL,
+        html_content TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'rascunho',
+        observacao TEXT,
+        criado_por TEXT,
+        criado_por_nome TEXT,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        aprovado_por TEXT,
+        aprovado_por_nome TEXT,
+        aprovado_em TIMESTAMP,
+        UNIQUE (template_id, versao)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_template_versoes_tpl ON contract_template_versoes(template_id, estado)`,
+    // Contrato guarda o modelo e a versao usados, e os itens do catalogo
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS servicos_json TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS itens_json TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS template_id TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS template_versao INTEGER`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.
