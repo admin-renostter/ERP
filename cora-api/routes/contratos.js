@@ -21,6 +21,9 @@ const { dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareD
 const { requireRole } = require('../middleware/authJWT');
 const { asyncHandler, handleError } = require('../middleware/errorHandler');
 const Financeiro = require('../services/FinanceiroService');
+const { ContratoManager } = require('../ContratoManager');
+
+const contratoManager = new ContratoManager();
 
 const ALLOWED = ['admin', 'superadmin', 'financeiro'];
 
@@ -122,6 +125,38 @@ router.get('/next-numero', requireRole(...ALLOWED), asyncHandler(async (req, res
     const nextNum = (row?.last_num || 0) + 1;
     const numero = `${prefix}${String(nextNum).padStart(4, '0')}`;
     res.json({ success: true, data: { numero, sequencial: nextNum, ano: year } });
+}));
+
+/*
+ * Metricas (MRR, ARR, NRR, churn) e contratos vencendo.
+ * Ficam ANTES de /:id: antes moravam no server.js, montadas depois deste
+ * roteador, e /:id respondia "Contrato nao encontrado" para /rmr e /vencendo
+ * (cartoes do painel e aba Renovacoes vazios).
+ */
+router.get('/rmr', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
+    const m = await contratoManager.getRMRMetrics(req.tenantId || null);
+    res.json({ success: true, data: m });
+}));
+
+router.get('/rmr/por-plano', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
+    const rows = await contratoManager.getRMRPorPlano(req.tenantId || null);
+    res.json({ success: true, data: rows });
+}));
+
+router.get('/rmr/historico', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
+    const meses = Math.min(Math.max(parseInt(req.query.meses, 10) || 12, 1), 36);
+    const rows = await contratoManager.getReceitaHistorico(meses);
+    res.json({ success: true, data: rows });
+}));
+
+router.get('/vencendo', requireRole('admin', 'superadmin', 'financeiro', 'tech'), asyncHandler(async (req, res) => {
+    const rows = await contratoManager.getContratosVencendo();
+    res.json({ success: true, data: rows });
+}));
+
+router.post('/:id/ativar', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
+    const r = await contratoManager.ativar(req.params.id);
+    res.json({ success: true, ...r });
 }));
 
 /**

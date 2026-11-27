@@ -69,9 +69,11 @@ async function api(url, opts = {}) {
   // 3. Fetch
   let r;
   try {
-    r = await fetch(url, { ...opts, headers });
+    r = await fetchComLimite(url, { ...opts, headers });
   } catch (networkErr) {
-    throw new Error('Falha de rede — servidor offline? (verifique se a API está rodando em :3000)');
+    throw new Error(networkErr.name === 'AbortError'
+      ? 'O servidor demorou mais de 20 segundos para responder. Tente de novo.'
+      : 'Sem conexão com o servidor. Verifique a internet e tente de novo.');
   }
 
   // 4. Parse JSON (pode falhar em 5xx HTML)
@@ -83,23 +85,44 @@ async function api(url, opts = {}) {
   if (r.status === 401 && (j.code === 'TOKEN_EXPIRED' || j.code === 'INVALID_TOKEN')) {
     token = await refreshAccessToken();
     if (token) {
-      r = await fetch(url, { ...opts, headers: { ...headers, 'Authorization': 'Bearer ' + token } });
-      j = await r.json();
+      r = await fetchComLimite(url, { ...opts, headers: { ...headers, 'Authorization': 'Bearer ' + token } });
+      try { j = await r.json(); } catch { throw new Error('Resposta inválida do servidor (status ' + r.status + ')'); }
     }
   }
 
   if (!r.ok && !j.success) {
     // Se auth falhou e ainda não tentamos, redireciona para login
-    if (r.status === 401 && !window._authRedirected) {
-      window._authRedirected = true;
-      const msg = j.error || 'Faça login em /crm/ primeiro';
-      if (confirm(msg + '\n\nIr para a página de login agora?')) {
-        window.location.href = '/crm/';
-      }
+    if (r.status === 401) {
+      avisarSessaoExpirada();
+      throw new Error('Sua sessão expirou. Entre de novo para ver os contratos.');
     }
     throw new Error(j.error || 'Erro ' + r.status);
   }
   return j;
+}
+
+const LIMITE_MS = 20000;
+function fetchComLimite(url, opts = {}) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), LIMITE_MS);
+  return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(t));
+}
+
+function avisarSessaoExpirada() {
+  if (window._avisoSessao) return;
+  window._avisoSessao = true;
+  const area = document.getElementById('alertsArea');
+  if (!area) return;
+  const div = document.createElement('div');
+  div.className = 'alert-bar red';
+  div.append('Sua sessão expirou. ');
+  const a = document.createElement('a');
+  a.href = '/crm/';
+  a.textContent = 'Entrar de novo';
+  a.style.color = 'inherit';
+  a.style.fontWeight = '700';
+  div.append(a);
+  area.prepend(div);
 }
 
 async function ensureLoggedIn() {
@@ -131,6 +154,10 @@ async function refreshAccessToken() {
     const j = await r.json();
     if (j.accessToken) {
       localStorage.setItem('jwt', j.accessToken);
+      try {
+        const s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null');
+        if (s) { s.accessToken = j.accessToken; sessionStorage.setItem('rcrm_session', JSON.stringify(s)); }
+      } catch (_) {}
       return j.accessToken;
     }
   } catch (_) {}
