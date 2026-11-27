@@ -40,11 +40,30 @@ async function api(path, opts = {}) {
   if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
   const res = await fetch(`${API}${path}`, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (res.status === 401 && authToken && !path.startsWith('/auth/')) {
+    sairSemAviso();
+    showNotification('Sua sessão expirou. Entre de novo.', 'info');
+    throw new Error('Sessão expirada');
+  }
+  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.code = data.code; throw e; }
   return data;
 }
 
+function sairSemAviso() {
+  authToken = null; portalUser = null; cliente = null;
+  ['portal_token', 'portal_user', 'portal_cliente'].forEach((k) => localStorage.removeItem(k));
+  showLogin();
+}
+
+function tokenDoLink() {
+  const m = /[#&]redefinir=([a-f0-9]{20,})/i.exec(location.hash || '');
+  return m ? m[1] : null;
+}
+
+window.addEventListener('hashchange', () => { if (tokenDoLink()) showReset(); });
+
 function boot() {
+  if (tokenDoLink()) { showReset(); return; }
   if (authToken) {
     showApp();
   } else {
@@ -53,16 +72,25 @@ function boot() {
 }
 
 function showLogin() {
+  document.getElementById('resetPage').style.display = 'none';
   document.getElementById('loginPage').style.display = 'flex';
   document.getElementById('forgotPage').style.display = 'none';
   document.getElementById('appPage').classList.remove('active');
 }
+function showReset() {
+  document.getElementById('loginPage').style.display = 'none';
+  document.getElementById('forgotPage').style.display = 'none';
+  document.getElementById('resetPage').style.display = 'flex';
+  document.getElementById('appPage').classList.remove('active');
+}
 function showForgot() {
+  document.getElementById('resetPage').style.display = 'none';
   document.getElementById('loginPage').style.display = 'none';
   document.getElementById('forgotPage').style.display = 'flex';
   document.getElementById('appPage').classList.remove('active');
 }
 function showApp() {
+  document.getElementById('resetPage').style.display = 'none';
   document.getElementById('loginPage').style.display = 'none';
   document.getElementById('forgotPage').style.display = 'none';
   document.getElementById('appPage').classList.add('active');
@@ -125,11 +153,11 @@ function showTab(tab) {
   document.getElementById(`tab-${tab}`).classList.add('active');
 }
 
-function fmtCurrency(v) { return 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function fmtDate(d) { if (!d) return '—'; return new Date(d).toLocaleDateString('pt-BR'); }
+function fmtCurrency(v) { return 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function fmtDate(d) { if (!d) return '—'; const s = String(d); return new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T12:00:00' : s).toLocaleDateString('pt-BR'); }
 function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function statusBadge(status) {
-  const map = { PAID: 'green', PAGO: 'green', OVERDUE: 'red', VENCIDO: 'red', PENDING: 'orange', PENDENTE: 'orange', OPEN: 'orange', Aberto: 'blue', 'Resolvido': 'green', Fechado: 'gray', Cancelado: 'gray', Ativo: 'green', Inativo: 'gray' };
+  const map = { PAID: 'green', PAGO: 'green', OVERDUE: 'red', VENCIDO: 'red', PENDING: 'orange', PENDENTE: 'orange', OPEN: 'orange', Aberto: 'blue', 'Resolvido': 'green', Fechado: 'gray', Cancelado: 'gray', Ativo: 'green', Inativo: 'gray', Enviado: 'orange', 'Em assinatura': 'blue' };
   const cls = map[status] || 'gray';
   return `<span class="badge ${cls}">${escapeHtml(status)}</span>`;
 }
@@ -137,7 +165,7 @@ function statusBadge(status) {
 // Carrega todas as abas
 async function loadAllTabs() {
   loadDashboard();
-  loadContracts();
+  loadContracts().then(() => { if (contratos.some((c) => c.status === 'Enviado')) showTab('contracts'); });
   loadBills();
   loadTickets();
   loadEquipment();
@@ -238,22 +266,134 @@ async function openTicketLocation(ticketId) {
 }
 function closeTicketLocationModal() { document.getElementById('ticketLocationModal').classList.remove('active'); }
 
+const ROTULO_STATUS = { Enviado: 'Aguardando seu aceite', 'Em assinatura': 'Em assinatura' };
+let contratos = [];
+
+function acoesDoContrato(c) {
+  const id = escapeHtml(c.id);
+  if (c.status === 'Enviado') return `<button class="btn btn-sm" data-ct="abrir" data-id="${id}">Conferir e assinar</button>`;
+  if (c.status === 'Em assinatura') return `${c.link_assinatura ? `<a class="btn btn-sm" href="${escapeHtml(c.link_assinatura)}" target="_blank" rel="noopener">Assinar na Autentique</a>` : ''}<button class="btn btn-sm btn-secondary" data-ct="ver" data-id="${id}">Ver PDF</button>`;
+  if (Number(c.tem_assinado)) return `<button class="btn btn-sm btn-secondary" data-ct="ver" data-id="${id}">Ver</button><button class="btn btn-sm btn-secondary" data-ct="baixar" data-id="${id}">Baixar assinado</button>`;
+  return '';
+}
+
+function renderAvisoAssinar() {
+  const el = document.getElementById('avisoAssinar');
+  const pendentes = contratos.filter((c) => c.status === 'Enviado' || (c.status === 'Em assinatura' && c.link_assinatura));
+  el.innerHTML = pendentes.map((c) => `<div class="assinar-aviso"><p><strong>Contrato ${escapeHtml(c.id)} ${c.status === 'Enviado' ? 'aguardando o seu aceite' : 'aguardando a sua assinatura'}</strong>${escapeHtml(c.titulo || c.tipo_contrato || '')}${c.valor_mensal ? ' · ' + fmtCurrency(c.valor_mensal) : ''}</p>
+    ${c.status === 'Enviado' ? `<button class="btn" data-ct="abrir" data-id="${escapeHtml(c.id)}">Conferir e assinar</button>` : `<a class="btn" href="${escapeHtml(c.link_assinatura)}" target="_blank" rel="noopener">Assinar na Autentique</a>`}</div>`).join('');
+}
+
 async function loadContracts() {
   const el = document.getElementById('contractsContent');
   try {
     const r = await api('/contracts');
-    if (!r.data.length) { el.innerHTML = '<div class="empty">Você não tem contratos ativos.</div>'; return; }
-    el.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tipo</th><th>Status</th><th>Valor Mensal</th><th>Início</th><th>Próximo Fim</th></tr></thead><tbody>${
-      r.data.map(c => `<tr>
-        <td>${escapeHtml(c.tipo_contrato || c.titulo || '—')}</td>
-        <td>${statusBadge(c.status)}</td>
-        <td><strong>${fmtCurrency(c.valor_mensal)}</strong></td>
-        <td>${fmtDate(c.data_inicio)}</td>
-        <td>${fmtDate(c.data_fim)}</td>
+    contratos = r.data || [];
+    renderAvisoAssinar();
+    if (!contratos.length) { el.innerHTML = '<div class="empty">Você ainda não tem contratos.</div>'; return; }
+    el.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Contrato</th><th>Status</th><th>Valor</th><th>Início</th><th>Fim</th><th></th></tr></thead><tbody>${
+      contratos.map(c => `<tr>
+        <td><strong>${escapeHtml(c.id)}</strong><br><span style="color:var(--text-secondary);font-size:.82rem">${escapeHtml(c.titulo || c.tipo_contrato || '—')}</span></td>
+        <td>${statusBadge(c.status).replace(escapeHtml(c.status), escapeHtml(ROTULO_STATUS[c.status] || c.status))}${c.assinado_em ? `<br><span style="color:var(--text-secondary);font-size:.78rem">assinado em ${fmtDate(c.assinado_em)}</span>` : ''}</td>
+        <td class="num-ct"><strong>${fmtCurrency(c.valor_mensal)}</strong></td>
+        <td class="num-ct">${fmtDate(c.data_inicio)}</td>
+        <td class="num-ct">${fmtDate(c.data_fim)}</td>
+        <td><div class="acoes-ct">${acoesDoContrato(c)}</div></td>
       </tr>`).join('')
     }</tbody></table></div>`;
   } catch (e) { el.innerHTML = `<div class="empty">Erro: ${escapeHtml(e.message)}</div>`; }
 }
+
+/* ---------- PDF, aceite e assinatura (contratos fase 3) ---------- */
+async function abrirPdfContrato(id, baixar) {
+  const aba = baixar ? null : window.open('', '_blank');
+  try {
+    const res = await fetch(`${API}/contracts/${encodeURIComponent(id)}/pdf${baixar ? '?baixar=1' : ''}`, { headers: { Authorization: `Bearer ${authToken}` } });
+    if (res.status === 401) { if (aba) aba.close(); sairSemAviso(); showNotification('Sua sessão expirou. Entre de novo.', 'info'); return; }
+    if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).error || m; } catch (_) {} throw new Error(m); }
+    const url = URL.createObjectURL(await res.blob());
+    if (baixar) {
+      const a = document.createElement('a'); a.href = url; a.download = `contrato-${id}-assinado.pdf`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } else if (aba) aba.location.href = url; else window.open(url, '_blank');
+  } catch (e) { if (aba) aba.close(); showNotification('Não foi possível abrir o contrato: ' + e.message, 'error'); }
+}
+
+let contratoEmAceite = null;
+function abrirAceite(id) {
+  const c = contratos.find((x) => x.id === id);
+  if (!c) return;
+  contratoEmAceite = c;
+  const freq = { monthly: 'Mensal', quarterly: 'Trimestral', semiannual: 'Semestral', annual: 'Anual', unique: 'Pagamento único' }[c.periodicidade] || c.periodicidade || '—';
+  document.getElementById('aceiteResumo').innerHTML = [
+    ['Contrato', escapeHtml(c.id)], ['Valor', fmtCurrency(c.valor_mensal)], ['Cobrança', escapeHtml(freq)],
+    ['Vigência', `${fmtDate(c.data_inicio)} a ${fmtDate(c.data_fim)}`],
+  ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  document.getElementById('aceiteConcordo').checked = false;
+  document.getElementById('aceiteBtn').disabled = true;
+  document.getElementById('aceiteErro').style.display = 'none';
+  document.getElementById('aceiteModal').classList.add('active');
+  document.getElementById('aceiteLer').focus();
+}
+function fecharAceite() { document.getElementById('aceiteModal').classList.remove('active'); contratoEmAceite = null; }
+
+async function aceitarContrato(btn) {
+  if (!contratoEmAceite || !document.getElementById('aceiteConcordo').checked) return;
+  // a aba abre ja no clique (bloqueador de pop-up); recebe o link da Autentique em seguida
+  const aba = window.open('', '_blank');
+  btn.disabled = true; btn.textContent = 'Preparando a assinatura…';
+  const erroEl = document.getElementById('aceiteErro');
+  erroEl.style.display = 'none';
+  try {
+    const r = await api(`/contracts/${encodeURIComponent(contratoEmAceite.id)}/aceitar`, { method: 'POST', body: JSON.stringify({ concordo: true }) });
+    const link = r.data && r.data.link;
+    fecharAceite();
+    if (link) {
+      if (aba) aba.location.href = link; else window.location.href = link;
+      showNotification('Aceite registrado. Assine na Autentique; depois o contrato assinado aparece aqui.', 'success');
+    } else {
+      if (aba) aba.close();
+      showNotification('Aceite registrado. Você vai receber o link de assinatura por e-mail da Autentique.', 'success');
+    }
+    loadContracts();
+  } catch (e) {
+    if (aba) aba.close();
+    erroEl.textContent = e.message; erroEl.style.display = 'block';
+  } finally { btn.textContent = 'Aceitar e assinar'; btn.disabled = !document.getElementById('aceiteConcordo').checked; }
+}
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-ct]');
+  if (!b || b.disabled) return;
+  const id = b.dataset.id;
+  if (b.dataset.ct === 'abrir') { showTab('contracts'); abrirAceite(id); }
+  if (b.dataset.ct === 'ver') abrirPdfContrato(id, false);
+  if (b.dataset.ct === 'baixar') abrirPdfContrato(id, true);
+  if (b.dataset.ct === 'ler' && contratoEmAceite) abrirPdfContrato(contratoEmAceite.id, false);
+  if (b.dataset.ct === 'fechar') fecharAceite();
+  if (b.dataset.ct === 'aceitar') aceitarContrato(b);
+});
+document.getElementById('aceiteConcordo').addEventListener('change', (ev) => { document.getElementById('aceiteBtn').disabled = !ev.target.checked; });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && contratoEmAceite) fecharAceite(); });
+// voltou da Autentique para esta aba: atualiza a lista
+document.addEventListener('visibilitychange', () => { if (!document.hidden && authToken && document.getElementById('appPage').classList.contains('active')) loadContracts(); });
+
+document.getElementById('resetForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const s1 = document.getElementById('resetSenha').value, s2 = document.getElementById('resetSenha2').value;
+  if (s1.length < 8) { showError('resetError', 'Use pelo menos 8 caracteres.'); return; }
+  if (s1 !== s2) { showError('resetError', 'As duas senhas não são iguais.'); return; }
+  const btn = document.getElementById('resetBtn');
+  btn.disabled = true;
+  try {
+    await api('/auth/reset', { method: 'POST', body: JSON.stringify({ token: tokenDoLink(), newPassword: s1 }) });
+    history.replaceState(null, '', location.pathname + location.search);
+    showLogin();
+    showNotification('Senha criada. Entre com o seu e-mail e a nova senha.', 'success');
+  } catch (err) {
+    showError('resetError', /expirad|inv[aá]lid/i.test(err.message) ? 'Este link venceu ou já foi usado. Use "Esqueci a senha" na tela de login para receber outro.' : err.message);
+  } finally { btn.disabled = false; }
+});
 
 async function loadBills() {
   const el = document.getElementById('billsContent');

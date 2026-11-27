@@ -4,10 +4,13 @@
   'use strict';
   const id = new URLSearchParams(location.search).get('id');
   const LIMITE_MS = 20000;
-  const E = { RASC: 'Rascunho', AGUARD: 'Aguardando aprovação', PRONTO: 'Pronto para envio', ATIVO: 'Ativo', CANC: 'Cancelado' };
+  const E = { RASC: 'Rascunho', AGUARD: 'Aguardando aprovação', PRONTO: 'Pronto para envio', ENV: 'Enviado', ASS: 'Em assinatura', ATIVO: 'Ativo', CANC: 'Cancelado' };
   const FREQ = { monthly: 'Mensal', quarterly: 'Trimestral', semiannual: 'Semestral', annual: 'Anual', unique: 'Pagamento único' };
   const UNID = { unidade: 'un.', aparelho: 'aparelho', btu: 'BTU', visita: 'visita', mes: 'mês', m2: 'm²', hora: 'hora' };
-  const EVENTO = { criado: 'Rascunho criado', editado: 'Editado', submetido: 'Submetido', aprovado: 'Aprovado', devolvido: 'Devolvido para rascunho', ativado: 'Ativado' };
+  const EVENTO = { criado: 'Rascunho criado', editado: 'Editado', submetido: 'Submetido', aprovado: 'Aprovado', devolvido: 'Devolvido para rascunho', ativado: 'Ativado',
+    enviado: 'Enviado ao cliente', email_reenviado: 'E-mail reenviado', envio_cancelado: 'Envio cancelado', aceite: 'Aceite do cliente no portal',
+    autentique_criado: 'Enviado para assinatura (Autentique)', assinado: 'Assinado — contrato ativo', recusado: 'Assinatura recusada', expirado: 'Prazo de assinatura vencido',
+    limite_autentique: 'Limite mensal da Autentique', assinado_fora_do_fluxo: 'Assinatura fora do fluxo' };
   let p = null, opcoes = { tipos: [], servicos: [] }, clientes = [], sujo = false;
 
   const $ = (x) => document.getElementById(x);
@@ -37,7 +40,7 @@
   /* ---------- render ---------- */
   // so o rascunho e editado; aguardando aprovacao ou pronto voltam para rascunho pelo botao Devolver
   const podeEditar = () => !!(p && p.contrato.status === E.RASC);
-  const classeEstado = (s) => ({ [E.RASC]: 'e-rascunho', [E.AGUARD]: 'e-aguardando', [E.PRONTO]: 'e-pronto', [E.ATIVO]: 'e-ativo', [E.CANC]: 'e-cancelado' })[s] || 'e-rascunho';
+  const classeEstado = (s) => ({ [E.RASC]: 'e-rascunho', [E.AGUARD]: 'e-aguardando', [E.PRONTO]: 'e-pronto', [E.ENV]: 'e-pronto', [E.ASS]: 'e-aguardando', [E.ATIVO]: 'e-ativo', [E.CANC]: 'e-cancelado' })[s] || 'e-rascunho';
 
   function render() {
     const c = p.contrato, ed = podeEditar(), dis = ed ? '' : 'disabled';
@@ -47,7 +50,7 @@
       <div class="topo">
         <div><h1>${esc(c.id)}<span class="estado ${classeEstado(c.status)}">${esc(c.status)}</span></h1>
           <div class="sub">${esc(c.titulo || '')}${p.cliente && !String(c.titulo || '').includes(p.cliente.nome) ? ' · ' + esc(p.cliente.nome) : ''}${c.origem && c.origem !== 'manual' ? ' · origem: ' + esc(c.origem === 'crm' ? 'CRM (negócio ganho)' : c.origem === 'cotacao' ? 'cotação' : c.origem) : ''}</div></div>
-        <div class="acoes"><div class="linha"><button class="btn sec" data-acao="pdf">Ver PDF</button></div></div>
+        <div class="acoes"><div class="linha"><button class="btn sec" data-acao="pdf">Ver PDF</button>${temDoc('assinado') ? '<button class="btn ok" data-acao="doc-assinado">PDF assinado</button>' : ''}</div></div>
       </div>
       <div class="grade">
         <div>
@@ -134,9 +137,27 @@
       <label>Observação (opcional na aprovação, obrigatória ao devolver)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
       <div class="linha"><button class="btn ok" data-acao="aprovar">Aprovar</button><button class="btn perigo" data-acao="devolver">Devolver para rascunho</button></div>
       <p class="legenda">Quem submeteu não aprova; o Super Admin aprova qualquer contrato. Para mudar algo, devolva para rascunho.</p>`;
-    if (s === E.PRONTO) return `<div class="info">Pronto para o cliente. O envio pelo portal e pela Autentique chega na próxima fase.</div>
+    const uso = p.assinatura && p.assinatura.uso;
+    const linhaUso = uso ? `<p class="legenda">Autentique (plano grátis): ${uso.usados} de ${uso.limite} documentos usados neste mês, somando RH.</p>` : '';
+    const email = p.cliente && p.cliente.email ? esc(p.cliente.email) : 'o e-mail do cliente';
+    if (s === E.PRONTO) return `<div class="info">Pronto para o cliente. <b>Enviar ao cliente</b> deixa o contrato no Portal do Cliente e avisa ${email}. Quando ele aceitar, vai para a assinatura digital na Autentique; assinado por todos, o contrato fica ativo e o PDF assinado aparece no portal.</div>
+      <div class="linha"><button class="btn ok" data-acao="enviar-cliente">Enviar ao cliente</button></div>${linhaUso}
       <label>Observação<textarea id="f-nota" maxlength="1000" style="min-height:60px" placeholder="ex.: assinado em papel em 28/11"></textarea></label>
-      <div class="linha"><button class="btn ok" data-acao="ativar">Ativar (assinado em papel)</button><button class="btn perigo" data-acao="devolver">Devolver</button></div>`;
+      <div class="linha"><button class="btn sec" data-acao="ativar">Ativar (assinado em papel)</button><button class="btn perigo" data-acao="devolver">Devolver</button></div>`;
+    if (s === E.ENV) return `<div class="info">Disponível no portal para <b>${esc(p.contrato.enviado_para || '')}</b> desde ${esc(quando(p.contrato.enviado_em))}. Aguardando o cliente conferir e clicar em <b>Aceitar e assinar</b>. Sem resposta em ${(p.assinatura && p.assinatura.prazoDias) || 10} dias, volta para "Pronto para envio".</div>
+      ${p.contrato.assinatura_erro ? `<div class="info" style="background:var(--red-dim)">Última tentativa de abrir a assinatura falhou: ${esc(p.contrato.assinatura_erro)}</div>` : ''}
+      <div class="linha"><button class="btn sec" data-acao="reenviar-email">Reenviar e-mail</button><button class="btn sec" data-acao="doc-enviado">PDF enviado</button></div>
+      <label>Motivo (para cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
+      <div class="linha"><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>${linhaUso}`;
+    if (s === E.ASS) {
+      const a = p.assinatura && p.assinatura.aceite;
+      return `<div class="info">Cliente aceitou${a ? ` em ${esc(quando(a.em))} (${esc(a.email || '')}${a.ip ? ', IP ' + esc(a.ip) : ''})` : ''}. Aguardando as assinaturas na Autentique. O contrato fica ativo sozinho quando todos assinarem.</div>
+      <div class="linha"><button class="btn" data-acao="verificar">Verificar assinatura agora</button><button class="btn sec" data-acao="doc-enviado">PDF enviado</button></div>
+      <label>Motivo (para cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
+      <div class="linha"><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>
+      <p class="legenda">Cancelar invalida o link de assinatura e volta para "Pronto para envio".</p>`;
+    }
+    if (s === E.ATIVO && p.contrato.assinado_em) return `<div class="info">Assinado digitalmente em ${esc(quando(p.contrato.assinado_em))}. O PDF assinado está no portal do cliente.</div>${p.contrato.assinatura_erro ? `<div class="info" style="background:var(--red-dim)">${esc(p.contrato.assinatura_erro)}</div>` : ''}`;
     return `<p class="legenda">Contrato ${esc(s.toLowerCase())}. Alterações em contrato ativo serão feitas por aditivo (fase 4).</p>`;
   }
 
@@ -162,6 +183,7 @@
 
   async function acao(nome, btn) {
     if (nome === 'pdf') return abrirPdf();
+    if (nome === 'doc-assinado' || nome === 'doc-enviado') return abrirPdf(`/api/contratos/${encodeURIComponent(id)}/documento/${nome.slice(4)}`);
     if (nome === 'item-novo') {
       $('itens').insertAdjacentHTML('beforeend', linhaItem({ servico: null, nome: '', quantidade: 1, unidade: 'unidade', preco_unitario: null, desconto_pct: 0, subtotal: 0 }));
       sujo = true; return;
@@ -181,6 +203,25 @@
         if (!nota()) { toast('Escreva o que precisa ser corrigido.', true); $('f-nota').focus(); return; }
         p = await api(`/api/contratos/${encodeURIComponent(id)}/devolver`, { method: 'POST', body: JSON.stringify({ motivo: nota() }) }); render(); toast('Devolvido para rascunho.');
       }
+      if (nome === 'enviar-cliente') {
+        if (!window.confirm('Enviar ao cliente? O contrato fica disponível no portal e o cliente recebe um e-mail para conferir e assinar.')) return;
+        const r = await api(`/api/contratos/${encodeURIComponent(id)}/enviar-cliente`, { method: 'POST' }); p = r; render();
+        toast(r.email === 'smtp' ? `Enviado: ${r.contrato.enviado_para} recebeu o e-mail${r.acessoNovo ? ' com o convite para criar a senha' : ''}.` : 'Disponível no portal, mas o e-mail não saiu (SMTP). Avise o cliente ou use "Reenviar e-mail".', r.email !== 'smtp');
+      }
+      if (nome === 'reenviar-email') {
+        const r = await api(`/api/contratos/${encodeURIComponent(id)}/reenviar-email`, { method: 'POST' }); p = r; render();
+        toast(r.email === 'smtp' ? 'E-mail reenviado.' : 'O e-mail não saiu (SMTP).', r.email !== 'smtp');
+      }
+      if (nome === 'cancelar-envio') {
+        if (!window.confirm('Cancelar o envio? O link de assinatura deixa de valer e o contrato volta para "Pronto para envio".')) return;
+        p = await api(`/api/contratos/${encodeURIComponent(id)}/cancelar-envio`, { method: 'POST', body: JSON.stringify({ motivo: nota() }) }); render(); toast('Envio cancelado.');
+      }
+      if (nome === 'verificar') {
+        const r = await api(`/api/contratos/${encodeURIComponent(id)}/verificar-assinatura`, { method: 'POST' }); p = r; render();
+        toast(r.resultado === 'assinado' || r.resultado === 'completado' ? 'Assinado por todos: contrato ativo.'
+          : r.resultado === 'recusado' ? 'Assinatura recusada: voltou para "Pronto para envio".'
+          : r.motivo || (r.total ? `Assinaram ${r.assinaram} de ${r.total}.` : 'Ainda aguardando as assinaturas.'));
+      }
       if (nome === 'ativar') {
         if (!window.confirm('Ativar o contrato como assinado em papel? Ele passa a contar no MRR e entra na previsão do caixa.')) return;
         p = await api(`/api/contratos/${encodeURIComponent(id)}/ativar-papel`, { method: 'POST', body: JSON.stringify({ nota: nota() }) }); render(); toast('Contrato ativo.');
@@ -188,11 +229,13 @@
     });
   }
 
-  async function abrirPdf() {
+  const temDoc = (tipo) => !!(p && p.assinatura && p.assinatura.documentos.some((d) => d.tipo === tipo));
+
+  async function abrirPdf(url) {
     const aba = window.open('', '_blank');
     try {
-      if (sujo && podeEditar()) await salvar();
-      const r = await fetch(`/api/contratos/${encodeURIComponent(id)}/pdf`);
+      if (!url && sujo && podeEditar()) await salvar();
+      const r = await fetch(url || `/api/contratos/${encodeURIComponent(id)}/pdf`);
       if (!r.ok) { let m = 'Erro ' + r.status; try { m = (await r.json()).error || m; } catch (_) {} throw new Error(m); }
       const url = URL.createObjectURL(await r.blob());
       if (aba) aba.location.href = url; else window.open(url, '_blank');

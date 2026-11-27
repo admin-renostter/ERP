@@ -438,6 +438,8 @@ app.use('/mcp', mcpRouter);
 app.use('/api/contracts', contractsAutomationRouter);
 // RH Fase 3b: contratos do RH primeiro; documento que não é do RH segue para os webhooks antigos
 app.use('/api/webhooks/autentique', require('./routes/rh-autentique-webhook'));
+// Contratos fase 3: contratos de clientes (documento que não é deles segue para os antigos)
+app.use('/api/webhooks/autentique', require('./routes/contratos-autentique-webhook'));
 // CRM comercial (DeskcommCRM): negócio ganho → cliente no ERP (HMAC, docs/CRM-INTEGRACAO.md)
 app.use('/api/webhooks/crm', require('./routes/crm-webhook'));
 // Webhook de assinatura fica em /api/webhooks (separado do /api/contracts/*)
@@ -531,6 +533,21 @@ cron.schedule('17 * * * *', async () => {
         if (r.concluidos) console.log(`[rh] contratos concluídos pela verificação na Autentique: ${r.concluidos}`);
     } catch (e) { console.error('[rh] verificação de contratos falhou:', e.message); }
 });
+
+// Contratos fase 3: rede de segurança do webhook (contratos de clientes em assinatura)
+cron.schedule('47 * * * *', async () => {
+    try {
+        const r = await require('./services/contratos/assinatura').verificarEmAssinatura(require('./database'));
+        if (r.concluidos) console.log(`[contratos] concluídos pela verificação na Autentique: ${r.concluidos}`);
+    } catch (e) { console.error('[contratos] verificação na Autentique falhou:', e.message); }
+});
+// Contratos fase 3: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio"
+cron.schedule('10 6 * * *', async () => {
+    try {
+        const r = await require('./services/contratos/assinatura').expirarVencidos(require('./database'));
+        if (r.expirados) console.log(`[contratos] envios expirados: ${r.expirados}`);
+    } catch (e) { console.error('[contratos] expiração de envios falhou:', e.message); }
+}, { timezone: 'America/Sao_Paulo' });
 
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
 if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {

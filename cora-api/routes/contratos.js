@@ -215,6 +215,9 @@ router.get('/:id/pdf', requireRole('admin', 'superadmin', 'financeiro'), asyncHa
 router.post('/:id/ativar', requireRole('admin', 'superadmin', 'financeiro'), asyncHandler(async (req, res) => {
     const atual = await dbGetTenant('SELECT status FROM contratos WHERE id = ?', [req.params.id]);
     if (!atual) return res.status(404).json({ success: false, error: 'Contrato não encontrado' });
+    if ([Esteira.ESTADOS.ENVIADO, Esteira.ESTADOS.ASSINATURA].includes(atual.status)) {
+        return res.status(409).json({ success: false, code: 'ESTEIRA', error: 'Contrato enviado ao cliente: ele fica ativo sozinho quando todos assinarem na Autentique.' });
+    }
     if (atual.status === Esteira.ESTADOS.RASCUNHO || atual.status === Esteira.ESTADOS.AGUARDANDO) {
         return res.status(409).json({ success: false, code: 'ESTEIRA', error: 'Este contrato ainda está na esteira: abra o contrato, resolva as pendências e submeta.' });
     }
@@ -450,8 +453,11 @@ router.patch('/:id', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
  * Cancela contrato (status = 'Cancelado')
  */
 router.delete('/:id', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
-    const existing = await dbGetTenant(`SELECT id FROM contratos WHERE id = ?`, [req.params.id]);
+    const existing = await dbGetTenant(`SELECT id, status FROM contratos WHERE id = ?`, [req.params.id]);
     if (!existing) return res.status(404).json({ success: false, error: 'Contrato não encontrado' });
+    if ([Esteira.ESTADOS.ENVIADO, Esteira.ESTADOS.ASSINATURA].includes(existing.status)) {
+        return res.status(409).json({ success: false, code: 'ESTEIRA', error: 'Contrato enviado ao cliente: abra o contrato e use "Cancelar envio" primeiro.' });
+    }
     // dbRun puro — mesma razão do PATCH acima: o dbGetTenant já validou o
     // tenant, e dbRunTenant tem um bug de alinhamento de parâmetros em UPDATE.
     await dbRun(`UPDATE contratos SET status = 'Cancelado', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [req.params.id]);

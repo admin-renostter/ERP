@@ -36,6 +36,7 @@ const express = require('express');
 const router = express.Router();
 
 const PortalService = require('../services/PortalService');
+const Assinatura = require('../services/contratos/assinatura');
 const LGPDService = require('../services/LGPDService');
 const { portalAuthMiddleware, generateTokensForPortal, verifyToken, signAccessToken } = require('../middleware/portalAuth');
 const { requireRole } = require('../middleware/authJWT');
@@ -85,6 +86,17 @@ router.post('/auth/login', validate(schemas.portalLogin), asyncHandler(async (re
 router.post('/auth/forgot', validate(schemas.portalForgot), asyncHandler(async (req, res) => {
     const { email } = req.body;
     const result = await PortalService.requestPasswordReset(email);
+    if (result.token) {
+        const base = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+        const link = `${base}/crm/portal/#redefinir=${encodeURIComponent(result.token)}`;
+        try {
+            await require('../services/Mailer').enviarEmail({
+                to: result.email, subject: 'Redefinir sua senha do Portal do Cliente Renostter',
+                text: `Para criar uma nova senha, abra o link (vale por 1 hora): ${link}\n\nSe você não pediu, ignore este e-mail.`,
+                html: `<p>Para criar uma nova senha do Portal do Cliente Renostter, clique no link abaixo (vale por 1 hora):</p><p><a href="${link}">Criar nova senha</a></p><p style="color:#56707d;font-size:13px">Se você não pediu, ignore este e-mail.</p>`,
+            });
+        } catch (e) { console.warn('[portal] e-mail de redefinição falhou:', e.message); }
+    }
     return res.json({ success: true, message: result.message });
 }));
 
@@ -154,6 +166,34 @@ router.get('/me', portalAuthMiddleware, asyncHandler(async (req, res) => {
 router.get('/contracts', portalAuthMiddleware, asyncHandler(async (req, res) => {
     const contracts = await PortalService.getContracts(req.portalUser.id);
     return res.json({ success: true, data: contracts, total: contracts.length });
+}));
+
+/** Fase 3: PDF do contrato (o assinado, ou o enviado para aceite). */
+router.get('/contracts/:id/pdf', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const d = await Assinatura.pdfParaCliente(require('../database'), req.portalUser.cliente_id, req.params.id);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${d.nome.replace(/[^\w.-]+/g, '_')}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(d.pdf);
+    } catch (e) {
+        return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Erro ao abrir o documento', code: e.code });
+    }
+}));
+
+/** Fase 3: "Aceitar e assinar" → registra o aceite e devolve o link de assinatura na Autentique. */
+router.post('/contracts/:id/aceitar', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    if (req.body?.concordo !== true) return res.status(400).json({ success: false, error: 'Confirme que leu e concorda com o contrato.', code: 'SEM_CONCORDANCIA' });
+    try {
+        const r = await Assinatura.aceitar(require('../database'), {
+            portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id,
+            ip: getClientIp(req), userAgent: req.headers['user-agent'],
+        });
+        return res.json({ success: true, data: r });
+    } catch (e) {
+        if (!e.status) console.error('[portal] aceite do contrato falhou:', e);
+        return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Não foi possível concluir agora. Tente de novo.', code: e.code });
+    }
 }));
 
 router.get('/contracts/:id', portalAuthMiddleware, asyncHandler(async (req, res) => {

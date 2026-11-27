@@ -15,6 +15,7 @@ const Modelos = require('./modelos');
 
 const ESTADOS = {
     RASCUNHO: 'Rascunho', AGUARDANDO: 'Aguardando aprovação', PRONTO: 'Pronto para envio',
+    ENVIADO: 'Enviado', ASSINATURA: 'Em assinatura',
     ATIVO: 'Ativo', CANCELADO: 'Cancelado',
 };
 const EM_ESTEIRA = [ESTADOS.RASCUNHO, ESTADOS.AGUARDANDO, ESTADOS.PRONTO];
@@ -275,6 +276,7 @@ async function criarRascunho(db, tenant, dados = {}, usuario = {}, { origem = 'm
 /** Salva o rascunho. Editar um contrato aguardando aprovacao ou pronto volta ele para rascunho. */
 async function salvarRascunho(db, tenant, id, dados = {}, usuario = {}) {
     const c = await buscarContrato(db, tenant, id);
+    if ([ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(c.status)) throw erro('NAO_EDITAVEL', 'Contrato enviado ao cliente: cancele o envio antes de editar.', 409);
     if (!EM_ESTEIRA.includes(c.status)) throw erro('NAO_EDITAVEL', `Contrato "${c.status}" não é editado por aqui (alterações em contrato ativo serão por aditivo).`, 409);
     const tipo = dados.tipo_contrato ? await Catalogo.buscar(db, 'tipos', tenant, dados.tipo_contrato) : null;
     if (dados.tipo_contrato && (!tipo || !tipo.ativo)) throw erro('TIPO_INVALIDO', 'Tipo de contrato inválido.');
@@ -427,5 +429,5 @@ module.exports = {
     ESTADOS, EM_ESTEIRA,
     cpfValido, cnpjValido, documentoValido, hojeSP, fimDaVigencia, normalizarItens, somaItens, validar, podeAprovar,
     painel, criarRascunho, salvarRascunho, submeter, aprovar, devolver, ativarAssinadoEmPapel,
-    rascunhoDoCrm, rascunhoDaCotacao, proximoNumero,
+    rascunhoDoCrm, rascunhoDaCotacao, proximoNumero, registrarEvento,
 };

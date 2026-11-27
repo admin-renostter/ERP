@@ -239,8 +239,8 @@ function renderContratos(rows) {
   tbody.innerHTML = rows.map(c => {
     const tipo = TIPOS[c.tipo_contrato] || { label: c.tipo_contrato };
     const tipoBadge = { basico:'bg-gray', empresarial:'bg-blue', premium:'bg-purple', pmoc:'bg-green', emergencial:'bg-orange' }[c.tipo_contrato] || 'bg-gray';
-    const statusBadge = { Ativo:'bg-green', Pendente:'bg-orange', Cancelado:'bg-red', 'Aguardando aprovação':'bg-orange', 'Pronto para envio':'bg-blue', Rascunho:'bg-gray' }[c.status] || 'bg-gray';
-    const naEsteira = ['Rascunho', 'Aguardando aprovação', 'Pronto para envio'].includes(c.status);
+    const statusBadge = { Ativo:'bg-green', Pendente:'bg-orange', Cancelado:'bg-red', 'Aguardando aprovação':'bg-orange', 'Pronto para envio':'bg-blue', Enviado:'bg-blue', 'Em assinatura':'bg-orange', Rascunho:'bg-gray' }[c.status] || 'bg-gray';
+    const naEsteira = ['Rascunho', 'Aguardando aprovação', 'Pronto para envio', 'Enviado', 'Em assinatura'].includes(c.status);
     const freq = { monthly:'Mensal', quarterly:'Trimestral', semiannual:'Semestral', annual:'Anual' }[c.frequencia_cobranca] || c.frequencia_cobranca;
     const vigencia = c.data_inicio ? `${fmtDate(c.data_inicio)} → ${fmtDate(c.data_fim) || '–'}` : '–';
     const renovIcon = c.renovacao_automatica ? '🔄' : '';

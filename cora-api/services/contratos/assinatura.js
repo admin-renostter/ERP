@@ -1,0 +1,406 @@
+/**
+ * Contratos, fase 3: envio ao cliente, aceite no portal e assinatura digital (Autentique).
+ *
+ *   Pronto para envio --enviarAoCliente--> Enviado --aceitar (portal)--> Em assinatura --concluir--> Ativo
+ *                     <--cancelarEnvio / recusa / prazo vencido-----------------------------------
+ *
+ * - O PDF enviado fica guardado (contrato_documentos tipo 'enviado'): o cliente aceita exatamente aquela versão.
+ * - O aceite guarda quem aceitou, IP, navegador, hora e o SHA-256 do PDF.
+ * - O PDF assinado vem da Autentique e fica guardado (tipo 'assinado'): aparece na área de contratos do portal.
+ * - Plano grátis da Autentique: AUTENTIQUE_LIMITE_MENSAL documentos por mês (padrão 10), somando RH e contratos.
+ */
+const crypto = require('crypto');
+const Esteira = require('./esteira');
+const Modelos = require('./modelos');
+
+const { ESTADOS } = Esteira;
+
+const PRAZO_DIAS = 10;
+const RESERVA_TRAVADA_MS = 5 * 60 * 1000;
+const CONVITE_DIAS = 7;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+let fornecedor = () => require('../AutentiqueService');
+const autentique = () => fornecedor();
+/** Testes trocam a Autentique por um simulado. */
+function _usarAutentique(f) { fornecedor = f ? () => f : () => require('../AutentiqueService'); }
+
+let carteiro = (m) => require('../Mailer').enviarEmail(m);
+/** Testes trocam o envio de e-mail. */
+function _usarMailer(f) { carteiro = f || ((m) => require('../Mailer').enviarEmail(m)); }
+
+function erro(codigo, msg, status = 400) {
+    const e = new Error(msg);
+    e.code = codigo;
+    e.status = status;
+    return e;
+}
+
+const appUrl = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const portalUrl = () => `${appUrl()}/crm/portal/`;
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const novoId = (p) => `${p}_${crypto.randomBytes(8).toString('hex')}`;
+
+/* ---------- documentos guardados ---------- */
+
+async function guardarDocumento(db, tenant, contratoId, tipo, pdf, nome) {
+    const id = novoId('cdoc');
+    await db.dbRun(
+        `INSERT INTO contrato_documentos (id, tenant_id, contrato_id, tipo, nome, tamanho, sha256, conteudo_base64) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, tenant, contratoId, tipo, nome, pdf.length, sha256(pdf), pdf.toString('base64')],
+    );
+    return { id, sha256: sha256(pdf) };
+}
+
+async function documento(db, contratoId, tipo) {
+    const d = await db.dbGet(
+        `SELECT id, nome, tamanho, sha256, conteudo_base64, criado_em FROM contrato_documentos WHERE contrato_id = ? AND tipo = ? ORDER BY criado_em DESC, id DESC LIMIT 1`,
+        [contratoId, tipo],
+    );
+    return d ? { ...d, pdf: Buffer.from(d.conteudo_base64, 'base64') } : null;
+}
+
+/* ---------- limite do plano grátis ---------- */
+
+function inicioDoMesSP(agora = new Date()) {
+    return `${Esteira.hojeSP(agora).slice(0, 7)}-01`;
+}
+
+async function usoDoMes(db, agora = new Date()) {
+    const desde = inicioDoMesSP(agora);
+    const ct = await db.dbGet(`SELECT COUNT(*) AS n FROM contrato_eventos WHERE tipo = 'autentique_criado' AND criado_em >= ?`, [desde]);
+    let rh = { n: 0 };
+    try { rh = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_contratos WHERE enviado_em >= ?`, [desde]); } catch (_) { /* sem RH */ }
+    const limite = Math.max(0, Number(process.env.AUTENTIQUE_LIMITE_MENSAL) || 10);
+    const usados = (Number(ct && ct.n) || 0) + (Number(rh && rh.n) || 0);
+    return { usados, limite, restam: Math.max(0, limite - usados) };
+}
+
+/* ---------- acesso do cliente ao portal ---------- */
+
+/** Usuário do portal do cliente; cria um (com convite para criar a senha) se ainda não existir. */
+async function garantirAcessoPortal(db, cliente) {
+    const email = String(cliente.email || '').trim().toLowerCase();
+    let u = await db.dbGet(`SELECT id, email, nome, ativo FROM portal_users WHERE cliente_id = ? ORDER BY ativo DESC, created_at LIMIT 1`, [cliente.id]);
+    if (!u && email) {
+        const outro = await db.dbGet(`SELECT id, cliente_id FROM portal_users WHERE email = ?`, [email]);
+        if (outro && outro.cliente_id !== cliente.id) {
+            throw erro('PORTAL_EMAIL_EM_USO', 'O e-mail deste cliente já dá acesso ao portal de outro cliente. Use outro e-mail no cadastro.', 409);
+        }
+        u = outro ? await db.dbGet(`SELECT id, email, nome, ativo FROM portal_users WHERE id = ?`, [outro.id]) : null;
+    }
+    let novo = false;
+    if (!u) {
+        if (!EMAIL_RE.test(email)) throw erro('SEM_EMAIL', 'Cadastre o e-mail do cliente antes de enviar.', 422);
+        const bcrypt = require('bcryptjs');
+        const hash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
+        const id = novoId('pu');
+        await db.dbRun(
+            `INSERT INTO portal_users (id, cliente_id, email, password_hash, nome, telefone, ativo, email_verificado, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [id, cliente.id, email, hash, cliente.nome || null, cliente.telefone || cliente.celular || null],
+        );
+        u = { id, email, nome: cliente.nome, ativo: 1 };
+        novo = true;
+    } else if (!Number(u.ativo)) {
+        await db.dbRun(`UPDATE portal_users SET ativo = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [u.id]);
+    }
+    // quem nunca entrou no portal recebe um link para criar a senha
+    const jaEntrou = await db.dbGet(`SELECT ultimo_login_at FROM portal_users WHERE id = ?`, [u.id]);
+    let convite = null;
+    if (novo || !(jaEntrou && jaEntrou.ultimo_login_at)) {
+        convite = crypto.randomBytes(32).toString('hex');
+        const expira = new Date(Date.now() + CONVITE_DIAS * 86400000).toISOString();
+        await db.dbRun(`UPDATE portal_users SET password_reset_token = ?, password_reset_expira_em = ? WHERE id = ?`, [convite, expira, u.id]);
+    }
+    return { usuario: u, novo, convite };
+}
+
+function emailDoEnvio({ contrato, cliente, acesso }) {
+    const link = acesso.convite ? `${portalUrl()}#redefinir=${encodeURIComponent(acesso.convite)}` : portalUrl();
+    const nome = String(cliente.nome || '').trim();
+    const subject = `Seu contrato ${contrato.id} está disponível para conferência`;
+    const passo = acesso.convite
+        ? `Crie sua senha de acesso pelo botão abaixo (o link vale por ${CONVITE_DIAS} dias). Depois, entre com o e-mail <b>${esc(acesso.usuario.email)}</b>.`
+        : `Entre no portal com o e-mail <b>${esc(acesso.usuario.email)}</b> e a sua senha.`;
+    const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#12303f">
+<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
+<h2 style="margin:4px 0 12px">Seu contrato está pronto</h2>
+<p>Olá${nome ? `, ${esc(nome)}` : ''}.</p>
+<p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b>: você será levado à Autentique para a assinatura digital.</p>
+<p>${passo}</p>
+<p style="margin:24px 0"><a href="${esc(link)}" style="background:#0088cc;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">${acesso.convite ? 'Criar senha e ver o contrato' : 'Abrir o portal'}</a></p>
+<p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${PRAZO_DIAS} dias.</p>
+</div>`;
+    const text = `Seu contrato ${contrato.id} está disponível no Portal do Cliente Renostter.\n\n`
+        + `${acesso.convite ? `Crie sua senha (vale por ${CONVITE_DIAS} dias): ${link}` : `Entre no portal: ${link}`}\nLogin: ${acesso.usuario.email}\n\n`
+        + 'Confira o documento e clique em "Aceitar e assinar" para assinar digitalmente pela Autentique.';
+    return { to: acesso.usuario.email, subject, html, text };
+}
+
+/* ---------- equipe: enviar, reenviar e-mail, cancelar ---------- */
+
+/** "Enviar ao cliente": guarda o PDF desta versão, garante o acesso ao portal e manda o e-mail. */
+async function enviarAoCliente(db, tenant, id, usuario = {}) {
+    const p = await Esteira.painel(db, tenant, id);
+    if (p.contrato.status !== ESTADOS.PRONTO) throw erro('ESTADO_INVALIDO', `Só contrato "Pronto para envio" pode ser enviado (este está "${p.contrato.status}").`, 409);
+    if (p.validacao.bloqueios.length) {
+        const e = erro('PENDENCIAS', 'Há pendências no contrato.', 422);
+        e.validacao = p.validacao;
+        throw e;
+    }
+    if (!p.cliente) throw erro('SEM_CLIENTE', 'O contrato não tem cliente.', 422);
+    const { pdf, nomeArquivo } = await Modelos.contratoParaPdf(db, tenant, id);
+    const acesso = await garantirAcessoPortal(db, p.cliente);
+    // reserva: dois cliques não mandam dois e-mails
+    const u = await db.dbRun(
+        `UPDATE contratos SET status = ?, enviado_em = CURRENT_TIMESTAMP, enviado_para = ?, aceite_json = NULL, autentique_document_id = NULL,
+         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+        [ESTADOS.ENVIADO, acesso.usuario.email, id, ESTADOS.PRONTO],
+    );
+    if (!u.changes) throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
+    const doc = await guardarDocumento(db, tenant, id, 'enviado', pdf, nomeArquivo);
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso }));
+    await Esteira.registrarEvento(db, tenant, id, 'enviado', {
+        de: ESTADOS.PRONTO, para: ESTADOS.ENVIADO, usuario,
+        nota: `Disponível no portal para ${acesso.usuario.email}${acesso.novo ? ' (acesso criado)' : ''}. E-mail: ${rotuloEmail(mail)}.`,
+        dados: { sha256: doc.sha256, email: mail.mode },
+    });
+    return { painel: await Esteira.painel(db, tenant, id), email: mail.mode, acessoNovo: acesso.novo };
+}
+
+async function enviarEmailSeguro(m) {
+    try { return (await carteiro(m)) || { mode: 'log' }; }
+    catch (e) { console.warn('[contratos] e-mail ao cliente falhou:', e.message); return { mode: 'falhou' }; }
+}
+const rotuloEmail = (m) => ({ smtp: 'enviado', log: 'não enviado (SMTP não configurado)', falhou: 'falhou' }[m.mode] || m.mode);
+
+/** Reenvia o e-mail (com novo link de senha se o cliente ainda não entrou). */
+async function reenviarEmail(db, tenant, id, usuario = {}) {
+    const p = await Esteira.painel(db, tenant, id);
+    if (p.contrato.status !== ESTADOS.ENVIADO) throw erro('ESTADO_INVALIDO', 'Só dá para reenviar o e-mail de contrato enviado aguardando o aceite.', 409);
+    const acesso = await garantirAcessoPortal(db, p.cliente);
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso }));
+    await Esteira.registrarEvento(db, tenant, id, 'email_reenviado', { usuario, nota: `Para ${acesso.usuario.email}: ${rotuloEmail(mail)}.` });
+    return { painel: await Esteira.painel(db, tenant, id), email: mail.mode };
+}
+
+async function cancelarNaAutentique(documentoId) {
+    if (!documentoId) return false;
+    try { return await autentique().deleteDocument(String(documentoId)); }
+    catch (e) { console.warn('[contratos] não foi possível cancelar o documento na Autentique:', documentoId, e.message); return false; }
+}
+
+/** Volta para "Pronto para envio" (cancelar envio, recusa, prazo vencido). Cancela o documento na Autentique. */
+async function voltarParaPronto(db, tenant, contrato, tipoEvento, { usuario = {}, nota = null } = {}) {
+    const u = await db.dbRun(
+        `UPDATE contratos SET status = ?, autentique_document_id = NULL, autentique_link_cliente = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND status IN (?, ?)`,
+        [ESTADOS.PRONTO, contrato.id, ESTADOS.ENVIADO, ESTADOS.ASSINATURA],
+    );
+    if (!u.changes) return { resultado: 'ignorado' };
+    await cancelarNaAutentique(contrato.autentique_document_id);
+    await Esteira.registrarEvento(db, tenant, contrato.id, tipoEvento, { de: contrato.status, para: ESTADOS.PRONTO, usuario, nota });
+    return { resultado: tipoEvento };
+}
+
+async function cancelarEnvio(db, tenant, id, usuario = {}, motivo = '') {
+    const p = await Esteira.painel(db, tenant, id);
+    if (![ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(p.contrato.status)) throw erro('ESTADO_INVALIDO', 'Este contrato não está enviado ao cliente.', 409);
+    await voltarParaPronto(db, tenant, p.contrato, 'envio_cancelado', { usuario, nota: String(motivo || '').trim() || 'Envio cancelado pela equipe.' });
+    return { painel: await Esteira.painel(db, tenant, id) };
+}
+
+/* ---------- portal: o cliente confere e aceita ---------- */
+
+async function contratoDoCliente(db, clienteId, id) {
+    const c = await db.dbGet(`SELECT * FROM contratos WHERE id = ? AND cliente_id = ?`, [id, clienteId]);
+    if (!c) throw erro('NAO_ENCONTRADO', 'Contrato não encontrado.', 404);
+    return c;
+}
+
+/** PDF que o cliente vê: o assinado (se houver) ou o enviado para aceite. */
+async function pdfParaCliente(db, clienteId, id) {
+    const c = await contratoDoCliente(db, clienteId, id);
+    const assinado = await documento(db, id, 'assinado');
+    if (assinado) return { pdf: assinado.pdf, nome: `contrato-${id}-assinado.pdf` };
+    if ([ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(c.status)) {
+        const enviado = await documento(db, id, 'enviado');
+        if (enviado) return { pdf: enviado.pdf, nome: `contrato-${id}.pdf` };
+    }
+    throw erro('SEM_DOCUMENTO', 'O documento deste contrato ainda não está disponível.', 404);
+}
+
+/**
+ * "Aceitar e assinar": registra o aceite, cria o documento na Autentique e devolve o link de assinatura do cliente.
+ * Repetir o clique devolve o mesmo link.
+ */
+async function aceitar(db, { portalUser, clienteId, id, ip = null, userAgent = null, agora = new Date() }) {
+    let c = await contratoDoCliente(db, clienteId, id);
+    const tenant = c.tenant_id || 'tnt_default';
+    if (c.status === ESTADOS.ASSINATURA && c.autentique_link_cliente) return { link: c.autentique_link_cliente, status: c.status, repetido: true };
+    const travado = c.status === ESTADOS.ASSINATURA && !c.autentique_document_id && c.autentique_criado_em
+        && (agora - new Date(c.autentique_criado_em)) > RESERVA_TRAVADA_MS;
+    if (c.status === ESTADOS.ASSINATURA && !travado) throw erro('EM_PROCESSAMENTO', 'Estamos preparando a assinatura. Aguarde alguns segundos e tente de novo.', 409);
+    if (c.status !== ESTADOS.ENVIADO && !travado) throw erro('ESTADO_INVALIDO', 'Este contrato não está aguardando o seu aceite.', 409);
+    const cliente = await db.dbGet(`SELECT id, nome, email FROM clientes WHERE id = ?`, [clienteId]);
+    const emailCliente = String((cliente && cliente.email) || c.enviado_para || portalUser.email || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(emailCliente)) throw erro('SEM_EMAIL', 'Seu cadastro está sem e-mail. Fale com a Renostter.', 422);
+    const enviado = await documento(db, id, 'enviado');
+    if (!enviado) throw erro('SEM_DOCUMENTO', 'O documento deste contrato não está disponível. Fale com a Renostter.', 409);
+    const at = autentique();
+    if (at.isMock && process.env.NODE_ENV === 'production') throw erro('AUTENTIQUE_INDISPONIVEL', 'Assinatura digital indisponível no momento. Fale com a Renostter.', 503);
+    const uso = await usoDoMes(db, agora);
+    if (uso.restam <= 0) {
+        await Esteira.registrarEvento(db, tenant, id, 'limite_autentique', { nota: `Cliente aceitou, mas o limite mensal da Autentique (${uso.limite}) acabou. Assine em papel ou aguarde o próximo mês.` });
+        throw erro('LIMITE_AUTENTIQUE', 'A assinatura digital está temporariamente indisponível. A Renostter foi avisada e entrará em contato.', 503);
+    }
+    const repEmail = String(process.env.CONTRATOS_REPRESENTANTE_EMAIL || process.env.RH_REPRESENTANTE_EMAIL || '').trim().toLowerCase();
+    const repNome = process.env.CONTRATOS_REPRESENTANTE_NOME || process.env.RH_REPRESENTANTE_NOME || process.env.COMPANY_NAME || 'Renostter';
+    if (!EMAIL_RE.test(repEmail)) throw erro('SEM_REPRESENTANTE', 'Assinatura digital indisponível no momento. Fale com a Renostter.', 503);
+    const aceite = {
+        portal_user_id: portalUser.id, nome: portalUser.nome || null, email: portalUser.email || null,
+        ip, user_agent: userAgent ? String(userAgent).slice(0, 300) : null, sha256_pdf: enviado.sha256, em: agora.toISOString(),
+    };
+    // reserva
+    const r = await db.dbRun(
+        `UPDATE contratos SET status = ?, aceite_json = ?, autentique_criado_em = ?, assinatura_erro = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND (status = ? OR (status = ? AND autentique_document_id IS NULL AND autentique_criado_em < ?))`,
+        [ESTADOS.ASSINATURA, JSON.stringify(aceite), agora, id, ESTADOS.ENVIADO, ESTADOS.ASSINATURA, new Date(agora - RESERVA_TRAVADA_MS)],
+    );
+    if (!r.changes) throw erro('EM_PROCESSAMENTO', 'Estamos preparando a assinatura. Aguarde alguns segundos e tente de novo.', 409);
+    await Esteira.registrarEvento(db, tenant, id, 'aceite', { de: c.status, para: ESTADOS.ASSINATURA, usuario: { nome: portalUser.nome || portalUser.email },
+        nota: `Aceite no portal por ${portalUser.email}${ip ? ` (IP ${ip})` : ''}.`, dados: aceite });
+    const signers = [{ name: (cliente && cliente.nome) || portalUser.nome || emailCliente, email: emailCliente }];
+    if (repEmail !== emailCliente) signers.push({ name: repNome, email: repEmail });
+    let doc;
+    try {
+        doc = await at.createDocumentFromPdf({
+            name: `Contrato ${id} — ${(cliente && cliente.nome) || emailCliente}`, pdf: enviado.pdf, signers,
+            message: 'Contrato de prestação de serviços Renostter para sua assinatura. Em caso de dúvida, responda este e-mail ou fale com a Renostter.',
+        });
+    } catch (e) {
+        await db.dbRun(`UPDATE contratos SET status = ?, assinatura_erro = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ? AND autentique_document_id IS NULL`,
+            [ESTADOS.ENVIADO, String(e.message || e).slice(0, 500), id, ESTADOS.ASSINATURA]);
+        console.warn('[contratos] Autentique recusou o envio do contrato', id, e.message);
+        throw erro('AUTENTIQUE_FALHOU', 'Não conseguimos abrir a assinatura agora. Tente de novo em alguns minutos.', 502);
+    }
+    const sig = (doc.signatures || []).find((x) => String(x.email || '').toLowerCase() === emailCliente);
+    const link = sig ? sig.link || null : null;
+    const u = await db.dbRun(
+        `UPDATE contratos SET autentique_document_id = ?, autentique_link_cliente = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ? AND autentique_document_id IS NULL`,
+        [String(doc.id), link, id, ESTADOS.ASSINATURA],
+    );
+    if (!u.changes) {
+        await cancelarNaAutentique(doc.id);
+        throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
+    }
+    await Esteira.registrarEvento(db, tenant, id, 'autentique_criado', { nota: `Documento criado na Autentique para ${signers.map((s) => s.email).join(', ')}.`, dados: { documento: String(doc.id) } });
+    return { link, status: ESTADOS.ASSINATURA, repetido: false };
+}
+
+/* ---------- conclusão (webhook e verificação) ---------- */
+
+/** Documento assinado por todos: guarda o PDF assinado e ativa o contrato. Idempotente. */
+async function concluir(db, { contrato, urlAssinado = null }) {
+    const tenant = contrato.tenant_id || 'tnt_default';
+    if (![ESTADOS.ASSINATURA, ESTADOS.ATIVO].includes(contrato.status)) {
+        await Esteira.registrarEvento(db, tenant, contrato.id, 'assinado_fora_do_fluxo', { nota: `A Autentique informou assinatura com o contrato em "${contrato.status}": confira com o cliente.` });
+        return { resultado: 'apos_encerrar' };
+    }
+    const at = autentique();
+    const baixar = async () => at.baixarArquivo(urlAssinado || (await at.getDocumentFiles(contrato.autentique_document_id)).signed);
+    let primeiraVez = false;
+    let pdf = null;
+    if (contrato.status === ESTADOS.ASSINATURA) {
+        const url = urlAssinado || (await at.getDocumentFiles(contrato.autentique_document_id)).signed;
+        if (!url) throw new Error('PDF assinado ainda indisponível na Autentique');
+        pdf = await at.baixarArquivo(url);
+        const u = await db.dbRun(`UPDATE contratos SET status = ?, assinado_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+            [ESTADOS.ATIVO, contrato.id, ESTADOS.ASSINATURA]);
+        if (!u.changes) return { resultado: 'duplicado' };
+        primeiraVez = true;
+    }
+    const jaTem = await db.dbGet(`SELECT id FROM contrato_documentos WHERE contrato_id = ? AND tipo = 'assinado'`, [contrato.id]);
+    if (!primeiraVez && jaTem) return { resultado: 'duplicado' };
+    const problemas = [];
+    if (!jaTem) {
+        try { await guardarDocumento(db, tenant, contrato.id, 'assinado', pdf || await baixar(), `contrato-${contrato.id}-assinado.pdf`); }
+        catch (e) { problemas.push('PDF assinado não foi salvo: ' + e.message); }
+    }
+    await db.dbRun(`UPDATE contratos SET assinatura_erro = ? WHERE id = ?`, [problemas.length ? problemas.join(' | ').slice(0, 500) : null, contrato.id]);
+    if (primeiraVez) {
+        await Esteira.registrarEvento(db, tenant, contrato.id, 'assinado', { de: ESTADOS.ASSINATURA, para: ESTADOS.ATIVO,
+            nota: problemas.length ? `Assinado por todos. ${problemas.join(' ')}` : 'Assinado por todos na Autentique. Contrato ativo.' });
+        try {
+            const painel = await Esteira.painel(db, tenant, contrato.id);
+            await require('../../routes/contratos-esteira').previsaoNoCaixa(painel, tenant);
+        } catch (e) { console.warn('[contratos] previsão no caixa após assinatura falhou:', e.message); }
+    }
+    return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
+}
+
+async function recusado(db, { contrato }) {
+    if (contrato.status !== ESTADOS.ASSINATURA) return { resultado: 'ignorado' };
+    return voltarParaPronto(db, contrato.tenant_id || 'tnt_default', contrato, 'recusado', { nota: 'Assinatura recusada na Autentique. Converse com o cliente, ajuste e envie de novo.' });
+}
+
+/** Confere na Autentique (webhook perdido ou botão "Verificar assinatura"). */
+async function verificarNaAutentique(db, { contrato }) {
+    if (contrato.status !== ESTADOS.ASSINATURA || !contrato.autentique_document_id) return { resultado: 'ignorado', status: contrato.status };
+    const info = await autentique().getDocumentFiles(contrato.autentique_document_id);
+    const todas = info.signatures || [];
+    const comAcao = todas.filter((s) => s.acao);
+    const sigs = comAcao.length ? comAcao.filter((s) => /^SIGN/i.test(String(s.acao))) : todas.filter((s) => s.assinou || s.recusou || s.email);
+    if (sigs.some((s) => s.recusou)) return recusado(db, { contrato });
+    if (sigs.length && sigs.every((s) => s.assinou)) {
+        if (!info.signed) return { resultado: 'pendente', motivo: 'Todos assinaram; a Autentique ainda está gerando o PDF assinado.' };
+        return concluir(db, { contrato, urlAssinado: info.signed });
+    }
+    return { resultado: 'pendente', assinaram: sigs.filter((s) => s.assinou).length, total: sigs.length };
+}
+
+async function verificar(db, tenant, id) {
+    const c = await db.dbGet('SELECT * FROM contratos WHERE id = ? AND COALESCE(tenant_id, ?) = ?', [id, tenant, tenant]);
+    if (!c) throw erro('CONTRATO_NAO_ENCONTRADO', 'Contrato não encontrado.', 404);
+    const r = await verificarNaAutentique(db, { contrato: c });
+    return { ...r, painel: await Esteira.painel(db, tenant, id) };
+}
+
+/** Rotina (a cada hora): contratos em assinatura, caso algum webhook não tenha chegado. */
+async function verificarEmAssinatura(db, { limite = 30 } = {}) {
+    const lista = await db.dbAll(`SELECT * FROM contratos WHERE status = ? AND autentique_document_id IS NOT NULL ORDER BY autentique_criado_em LIMIT ${Number(limite) | 0}`, [ESTADOS.ASSINATURA]);
+    const out = { avaliados: lista.length, concluidos: 0 };
+    for (const c of lista) {
+        try { const r = await verificarNaAutentique(db, { contrato: c }); if (['assinado', 'recusado'].includes(r.resultado)) out.concluidos++; }
+        catch (e) { console.warn('[contratos] verificação do contrato', c.id, 'na Autentique falhou:', e.message); }
+    }
+    return out;
+}
+
+/** Rotina diária: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio". */
+async function expirarVencidos(db, { agora = new Date() } = {}) {
+    const limite = new Date(agora.getTime() - PRAZO_DIAS * 86400000);
+    const lista = await db.dbAll(`SELECT * FROM contratos WHERE status IN (?, ?) AND enviado_em < ?`, [ESTADOS.ENVIADO, ESTADOS.ASSINATURA, limite]);
+    let expirados = 0;
+    for (const c of lista) {
+        try {
+            // assinou e o webhook não chegou: conclui em vez de expirar
+            if (c.status === ESTADOS.ASSINATURA && c.autentique_document_id) {
+                const r = await verificarNaAutentique(db, { contrato: c });
+                if (r.resultado !== 'pendente') continue;
+            }
+            const r = await voltarParaPronto(db, c.tenant_id || 'tnt_default', c, 'expirado', { nota: `Sem assinatura em ${PRAZO_DIAS} dias. Envie de novo se o cliente ainda quiser.` });
+            if (r.resultado === 'expirado') expirados++;
+        } catch (e) { console.warn('[contratos] expiração do contrato', c.id, 'falhou:', e.message); }
+    }
+    return { avaliados: lista.length, expirados };
+}
+
+module.exports = {
+    ESTADOS, PRAZO_DIAS,
+    enviarAoCliente, reenviarEmail, cancelarEnvio, garantirAcessoPortal, usoDoMes,
+    pdfParaCliente, aceitar, concluir, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
+    documento, _usarAutentique, _usarMailer,
+};

@@ -394,6 +394,28 @@ const STATEMENTS = [
         criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_contrato_eventos_contrato ON contrato_eventos(contrato_id, criado_em)`,
+    // Contratos, fase 3: envio ao cliente, aceite no portal e assinatura na Autentique
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS enviado_em TIMESTAMP`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS enviado_para TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS aceite_json TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS autentique_document_id TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS autentique_link_cliente TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS autentique_criado_em TIMESTAMP`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinado_em TIMESTAMP`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_erro TEXT`,
+    `CREATE INDEX IF NOT EXISTS idx_contratos_autentique ON contratos(autentique_document_id)`,
+    `CREATE TABLE IF NOT EXISTS contrato_documentos (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        contrato_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        nome TEXT,
+        tamanho INTEGER,
+        sha256 TEXT,
+        conteudo_base64 TEXT NOT NULL,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_contrato_documentos ON contrato_documentos(contrato_id, tipo)`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.

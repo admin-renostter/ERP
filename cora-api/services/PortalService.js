@@ -241,10 +241,13 @@ async function getContracts(portalUserId) {
     return await dbAll(
         `SELECT id, tipo_contrato, status, data_inicio, data_fim, valor_mensal,
                 frequencia_cobranca as periodicidade, titulo, observacoes,
-                renovacao_automatica
+                renovacao_automatica, enviado_em, assinado_em,
+                CASE WHEN status = 'Em assinatura' THEN autentique_link_cliente END AS link_assinatura,
+                (SELECT COUNT(*) FROM contrato_documentos d WHERE d.contrato_id = contratos.id AND d.tipo = 'assinado') AS tem_assinado
          FROM contratos
          WHERE cliente_id = ?
-         AND (status = 'Ativo'
+         AND COALESCE(status, '') NOT IN ('Rascunho', 'Aguardando aprovação', 'Pronto para envio')
+         AND (status IN ('Ativo', 'Enviado', 'Em assinatura')
               OR (data_fim IS NOT NULL AND date(data_fim) >= date('now', '-12 months')))
          ORDER BY data_inicio DESC`,
         [user.cliente_id]

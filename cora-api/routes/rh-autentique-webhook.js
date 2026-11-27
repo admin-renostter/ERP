@@ -78,3 +78,4 @@ router.post('/', async (req, res, next) => {
 
 module.exports = router;
 module.exports._lerEvento = lerEvento;
+module.exports._assinaturaValida = assinaturaValida;
