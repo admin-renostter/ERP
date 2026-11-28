@@ -1,0 +1,41 @@
+# IA do ERP: FreeLLMAPI (roteador de provedores de IA gratuitos). Projeto separado do ERP:
+#   docker compose -f docker-compose.ia.yml -p erp-ia up -d
+# Só rede interna: o ERP chama http://erp-ia:3001/v1 (chave em IA_API_KEY no .env do ERP).
+# O painel fica só em 127.0.0.1:3101 da VPS (acesso por túnel SSH). Ver ia/README.md.
+services:
+  ia:
+    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.47   # versão fixa: atualizar de propósito
+    container_name: erp-ia
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3101:3001"
+    env_file:
+      - ./ia/.env            # ENCRYPTION_KEY (gerada na VPS; nunca no Git)
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      TZ: America/Sao_Paulo
+    volumes:
+      - ia-data:/app/server/data
+    networks:
+      - erp-net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/ping').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  erp-net:
+    name: erp-net
+    external: true
+
+volumes:
+  ia-data:
+    name: erp-ia-data

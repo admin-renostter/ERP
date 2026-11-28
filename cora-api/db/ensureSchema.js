@@ -416,6 +416,23 @@ const STATEMENTS = [
         criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_contrato_documentos ON contrato_documentos(contrato_id, tipo)`,
+    // IA do ERP: registro de cada chamada (sem o texto enviado)
+    `CREATE TABLE IF NOT EXISTS ia_uso (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        tarefa TEXT NOT NULL,
+        usuario_id TEXT,
+        modelo TEXT,
+        ok INTEGER NOT NULL DEFAULT 0,
+        ms INTEGER,
+        tokens_entrada INTEGER,
+        tokens_saida INTEGER,
+        mascarados INTEGER DEFAULT 0,
+        erro TEXT,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_ia_uso_usuario ON ia_uso(usuario_id, criado_em)`,
+    `CREATE INDEX IF NOT EXISTS idx_ia_uso_data ON ia_uso(criado_em)`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.

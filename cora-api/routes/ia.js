@@ -1,0 +1,40 @@
+/**
+ * IA do ERP — status e teste (Admin).
+ *   GET  /api/ia/status   ligada? configurada? uso nas últimas 24h, modelos que responderam
+ *   POST /api/ia/teste    pergunta curta para conferir a conexão (dado pessoal de exemplo vai mascarado)
+ */
+const express = require('express');
+const db = require('../database');
+const { requireRole } = require('../middleware/authJWT');
+const IA = require('../services/ia/cliente');
+
+const router = express.Router();
+const GESTAO = requireRole('admin', 'superadmin');
+const usuarioDe = (req) => ({ id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null });
+const tenantDe = (req) => req.tenantId || req.auditInfo?.tenantId || 'tnt_default';
+
+function responder(fn) {
+    return async (req, res) => {
+        try { res.json({ success: true, data: await fn(req) }); }
+        catch (e) {
+            const status = e.status || 500;
+            if (status >= 500 && !e.code) console.error('[ia]', e);
+            res.status(status).json({ success: false, error: e.code ? e.message : 'Erro interno na IA.', code: e.code });
+        }
+    };
+}
+
+router.get('/status', GESTAO, responder(() => IA.situacao(db)));
+
+router.post('/teste', GESTAO, responder(async (req) => {
+    const r = await IA.perguntar(db, {
+        tarefa: 'ia.teste', usuario: usuarioDe(req), tenant: tenantDe(req), json: true, maxTokens: 200,
+        sistema: 'Você é o assistente do ERP da Renostter (climatização). Responda em português do Brasil.',
+        texto: 'Responda {"ok": true, "resumo": "<uma frase>"} resumindo: o cliente Padaria Exemplo (CNPJ 11.222.333/0001-81, '
+            + 'fone (11) 98888-7777) pediu higienização de 3 splits de 12.000 BTU.',
+        mascara: { nomes: ['Padaria Exemplo'] },
+    });
+    return { resposta: r.json, modelo: r.modelo, ms: r.ms };
+}));
+
+module.exports = router;

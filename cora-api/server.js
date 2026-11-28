@@ -430,6 +430,8 @@ app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao
 app.use('/api/contratos-config', require('./routes/contratos-config'));
+// IA do ERP (FreeLLMAPI interno, docker-compose.ia.yml): status e teste
+app.use('/api/ia', require('./routes/ia'));
 
 // ── MCP (Sprint 6 — endpoint HTTP para OpenClaw + LLM tools) ──
 app.use('/mcp', mcpRouter);
