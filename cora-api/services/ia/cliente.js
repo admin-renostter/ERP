@@ -85,8 +85,11 @@ async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascar
     }
     const m = criarMascara(mascara);
     const mensagens = [];
-    if (sistema) mensagens.push({ role: 'system', content: m.mascarar(sistema) + (json ? '\nResponda somente com JSON válido, sem texto antes ou depois.' : '') });
-    mensagens.push({ role: 'user', content: m.mascarar(texto) });
+    const usuarioMascarado = m.mascarar(texto);
+    const regras = (m.total ? '\nMarcadores como [CLIENTE_1] ou [CNPJ_1] substituem dados reais: repita-os exatamente assim, com colchetes, sem traduzir nem trocar por outras palavras.' : '')
+        + (json ? '\nResponda somente com JSON válido, sem texto antes ou depois.' : '');
+    if (sistema || regras) mensagens.push({ role: 'system', content: m.mascarar(sistema) + regras });
+    mensagens.push({ role: 'user', content: usuarioMascarado });
     const inicio = Date.now();
     const base = { tarefa, tenant, usuarioId: usuario.id, mascarados: m.total };
     let resposta;

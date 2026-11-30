@@ -11,6 +11,9 @@
  *   GET  /api/ia/contratos/:id/resumo           resumo em linguagem simples (e se está aprovado/atual)
  *   POST /api/ia/contratos/:id/resumo           gera de novo
  *   POST /api/ia/contratos/:id/resumo/aprovar   Admin libera para o portal
+ * IA-3 Financeiro:
+ *   GET  /api/ia/financeiro          números de agora + último resumo da IA
+ *   POST /api/ia/financeiro/resumo   gera o resumo da semana agora
  */
 const express = require('express');
 const db = require('../database');
@@ -18,6 +21,7 @@ const { requireRole } = require('../middleware/authJWT');
 const IA = require('../services/ia/cliente');
 const Chamados = require('../services/ia/chamados');
 const Contratos = require('../services/ia/contratos');
+const Financeiro = require('../services/ia/financeiro');
 
 const router = express.Router();
 const GESTAO = requireRole('admin', 'superadmin');
@@ -59,5 +63,8 @@ router.post('/contratos/:id/rascunho', COMERCIAL, responder((req) => Contratos.s
 router.get('/contratos/:id/resumo', COMERCIAL, responder((req) => Contratos.obterResumo(db, { contratoId: req.params.id, tenant: tenantDe(req) })));
 router.post('/contratos/:id/resumo', COMERCIAL, responder((req) => Contratos.gerarResumo(db, { contratoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
 router.post('/contratos/:id/resumo/aprovar', GESTAO, responder((req) => Contratos.aprovarResumo(db, { contratoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
+
+router.get('/financeiro', COMERCIAL, responder((req) => Financeiro.painel(db, { tenant: tenantDe(req) })));
+router.post('/financeiro/resumo', COMERCIAL, responder((req) => Financeiro.gerar(db, { tenant: tenantDe(req), usuario: usuarioDe(req) })));
 
 module.exports = router;

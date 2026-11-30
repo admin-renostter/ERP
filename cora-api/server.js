@@ -536,6 +536,14 @@ cron.schedule('17 * * * *', async () => {
     } catch (e) { console.error('[rh] verificação de contratos falhou:', e.message); }
 });
 
+// IA-3: resumo financeiro da semana (segunda 07:40) — vai para FINANCEIRO_RESUMO_EMAIL
+cron.schedule('40 7 * * 1', async () => {
+    try {
+        const r = await require('./services/ia/financeiro').rotinaSemanal(require('./database'));
+        console.log('[ia-financeiro] resumo semanal:', JSON.stringify(r));
+    } catch (e) { console.error('[ia-financeiro] resumo semanal falhou:', e.code || e.message); }
+}, { timezone: 'America/Sao_Paulo' });
+
 // Contratos fase 3: rede de segurança do webhook (contratos de clientes em assinatura)
 cron.schedule('47 * * * *', async () => {
     try {

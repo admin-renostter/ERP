@@ -54,7 +54,11 @@ function criarMascara({ nomes = [], enderecos = [], extras = [] } = {}) {
     }
 
     function restaurar(texto) {
-        return String(texto == null ? '' : texto).replace(/\[([A-Z]+)_(\d+)\]/g, (m) => (valorPorMarcador.has(m) ? valorPorMarcador.get(m) : m));
+        // aceita também "CLIENTE_1" sem colchetes e "[CLIENTE 1]", que alguns modelos devolvem
+        return String(texto == null ? '' : texto).replace(/\[?\b([A-Z]{3,})[_ ](\d+)\b\]?/g, (achado, tipo, n) => {
+            const m = `[${tipo}_${n}]`;
+            return valorPorMarcador.has(m) ? valorPorMarcador.get(m) : achado;
+        });
     }
 
     /** Restaura dentro de qualquer estrutura (resposta em JSON). */
