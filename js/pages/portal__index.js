@@ -214,11 +214,20 @@ async function loadDashboard() {
 
 function renderBillsTable(bills) {
   if (!bills.length) return '<div class="empty">Nenhuma cobrança encontrada.</div>';
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Valor</th><th>Vencimento</th><th>Status</th></tr></thead><tbody>${
+  const FORMA = { PIX: 'Pix', BOLETO: 'boleto', CREDIT_CARD: 'cartão', DEBIT_CARD: 'débito' };
+  const ROTULO = { PAID: 'Pago', PENDING: 'Em aberto', OPEN: 'Em aberto', OVERDUE: 'Vencido', CANCELLED: 'Cancelado' };
+  const pagar = (b) => {
+    if (!['PENDING', 'OPEN', 'OVERDUE'].includes(b.status)) return b.status === 'PAID' && b.metodo_pagamento ? `<span style="color:var(--text-secondary);font-size:.8rem">por ${escapeHtml(FORMA[b.metodo_pagamento] || b.metodo_pagamento)}</span>` : '';
+    if (b.link_pagamento) return `<a class="btn btn-sm" href="${escapeHtml(b.link_pagamento)}" target="_blank" rel="noopener">Pagar${b.forma_pagamento === 'UNDEFINED' ? ' (boleto, Pix ou cartão)' : ''}</a>`;
+    if (b.pdf_url) return `<a class="btn btn-sm btn-secondary" href="${escapeHtml(b.pdf_url)}" target="_blank" rel="noopener">Boleto</a>`;
+    return '';
+  };
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Valor</th><th>Vencimento</th><th>Status</th><th></th></tr></thead><tbody>${
     bills.map(b => `<tr>
-      <td><strong>${fmtCurrency(b.valor)}</strong></td>
+      <td><strong>${fmtCurrency(b.valor)}</strong>${Number(b.parcelas) > 1 ? ` <span style="color:var(--text-secondary);font-size:.8rem">em ${b.parcelas}x</span>` : ''}</td>
       <td>${fmtDate(b.data_vencimento)}</td>
-      <td>${statusBadge(b.status)}</td>
+      <td>${statusBadge(b.status).replace('>' + escapeHtml(b.status) + '<', '>' + escapeHtml(ROTULO[b.status] || b.status) + '<')}</td>
+      <td>${pagar(b)}</td>
     </tr>`).join('')
   }</tbody></table></div>`;
 }

@@ -264,7 +264,7 @@ async function getBills(portalUserId, { status = null, limit = 50 } = {}) {
     let sql = `
         SELECT id, contract_id, valor, data_vencimento, data_pagamento, status,
                barcode, linha_digitavel, pix_qrcode, pdf_url,
-               gateway_provider, created_at
+               gateway_provider, created_at, link_pagamento, forma_pagamento, metodo_pagamento, parcelas
         FROM cobrancas
         WHERE client_id = ?
     `;

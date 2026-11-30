@@ -91,7 +91,8 @@ router.post('/:id/devolver', GESTAO, rota((req, tenant, usuario) => Esteira.devo
 router.post('/:id/ativar-papel', GESTAO, rota(async (req, tenant, usuario) => {
     const p = await Esteira.ativarAssinadoEmPapel(db, tenant, req.params.id, usuario, req.body?.nota);
     await previsaoNoCaixa(p, tenant);
-    return p;
+    await require('../services/contratos/cobranca').aoAtivarContrato(db, tenant, req.params.id, usuario);
+    return Esteira.painel(db, tenant, req.params.id);
 }));
 
 router.post('/:id/enviar-cliente', EQUIPE, rota(async (req, tenant, usuario) => {

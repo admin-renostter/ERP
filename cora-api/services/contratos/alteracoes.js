@@ -420,7 +420,9 @@ async function aplicar(db, a, { agora = new Date() } = {}) {
         : `Valor ${brl(d.antes.valor)} → ${brl(d.depois.valor)}.`;
     await Esteira.registrarEvento(db, a.tenant_id, c.id, `${a.tipo}_aplicado`, { usuario: { nome: 'Rotina automática' }, nota: `${a.titulo} aplicado. ${nota}` });
     if (a.pedido_id) await db.dbRun(`UPDATE contrato_pedidos SET status = 'atendido', atualizado_em = ? WHERE id = ?`, [agora, a.pedido_id]);
-    // a cobrança recorrente lê valor_mensal do contrato; a previsão no caixa não é duplicada aqui (fase 5 liga a cobrança)
+    // fase 5a: boleto/Pix lê o valor do contrato a cada emissão; a assinatura no cartão (Asaas) recebe o valor novo aqui
+    try { await require('./cobranca').sincronizarValor(db, c.id); }
+    catch (e) { await Esteira.registrarEvento(db, a.tenant_id, c.id, 'cobranca_pendente', { usuario: { nome: 'Rotina automática' }, nota: `Valor novo não chegou à assinatura no Asaas: ${e.message}` }).catch(() => {}); }
     return { resultado: 'aplicado' };
 }
 
@@ -644,6 +646,14 @@ async function rotinaDiaria(db, { agora = new Date() } = {}) {
             }
             await Esteira.registrarEvento(db, tenant, c.id, 'aviso_vencimento', { usuario: { nome: 'Rotina automática' },
                 nota: `Aviso de vencimento (${marco} dias)${cliente ? `; cliente: ${cliente.mode}` : ''}.`, dados: { marco, data_fim: fim } });
+        });
+    }
+
+    // 5b) contrato que deixou de estar ativo não segue cobrando no cartão
+    for (const c of await db.dbAll(`SELECT id, tenant_id, status FROM contratos WHERE cobranca_status = 'ativa' AND status <> 'Ativo'`, [])) {
+        await tenta(`pausar cobrança ${c.id}`, async () => {
+            await require('./cobranca').pausar(db, c.tenant_id || 'tnt_default', c.id, { nome: 'Rotina automática' }, `Contrato ${c.status}: cobrança automática encerrada.`);
+            resumoEquipe.push(`Cobrança automática encerrada: <b>${esc(c.id)}</b> (${esc(c.status)}).`);
         });
     }
 

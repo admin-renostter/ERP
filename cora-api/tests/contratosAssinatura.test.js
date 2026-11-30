@@ -53,6 +53,7 @@ before(async () => {
     Assinatura._usarMailer(async (m) => { emails.push(m); return { mode: 'smtp' }; });
     process.env.CONTRATOS_REPRESENTANTE_EMAIL = 'diretoria@renostter.com';
     process.env.CONTRATOS_REPRESENTANTE_NOME = 'Renostter';
+    process.env.CONTRATOS_COBRANCA_AUTO = 'false'; // a cobrança automática (fase 5a) tem os próprios testes (asaas.test.js)
 });
 after(async () => {
     Assinatura._usarAutentique(null);

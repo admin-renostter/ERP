@@ -87,6 +87,7 @@ const contractTemplatesRouter = require('./routes/contract-templates');
 
 const CoraGateway = require('./gateways/CoraGateway');
 const ItauGateway = require('./gateways/ItauGateway');
+const AsaasGateway = require('./gateways/AsaasGateway');
 const CobrancaManager = require('./CobrancaManager');
 const { ChamadoManager, STATUS: CHAMADO_STATUS } = require('./ChamadoManager');
 const { PmocManager } = require('./PmocManager');
@@ -147,6 +148,12 @@ async function getGateway(provider = null) {
             `);
         }
 
+        if (!config && provider === 'asaas') {
+            // Asaas só pelo .env (ASAAS_API_KEY / ASAAS_AMBIENTE); sem chave fora de produção: simulado
+            const gw = new AsaasGateway({ apiKey: process.env.ASAAS_API_KEY || null, ambiente: process.env.ASAAS_AMBIENTE || 'sandbox' });
+            _gatewayCache.set(cacheKey, { gw, ts: Date.now() });
+            return gw;
+        }
         if (!config) {
             // Fallback para .env (apenas se for Cora e nada estiver no banco)
             if (provider === 'cora' || !provider) {
@@ -185,6 +192,12 @@ async function getGateway(provider = null) {
             });
         }
         
+        if (bankName.includes('asaas')) {
+            const gw = new AsaasGateway({ apiKey: clientSecret, ambiente: config.ambiente || 'sandbox', baseUrl: /^https:\/\/[\w.-]*asaas\.com\//.test(config.base_url || '') ? config.base_url : undefined });
+            _gatewayCache.set(cacheKey, { gw, ts: Date.now() });
+            return gw;
+        }
+
         if (bankName.includes('itau')) {
             const ItauGateway = require('./gateways/ItauGateway');
             return new ItauGateway({
@@ -204,6 +217,10 @@ async function getGateway(provider = null) {
 
 // ── Inicializar Manager (sem gateway fixo) ──
 const manager = new CobrancaManager();
+// Fase 5a: serviços (contratos, webhook do Asaas) pedem o gateway por aqui
+require('./services/pagamentos/gateways').definir(getGateway);
+/** Limpa o cache de gateways (troca de chave em Admin > Bancos vale na hora). */
+function limparCacheGateways() { _gatewayCache.clear(); }
 
 const app = express();
 
@@ -387,6 +404,7 @@ const webhookLimiter = new RateLimiter({ windowMs: 60_000, max: 500 });  // Cora
 app.use('/api/cobrancas/webhook', webhookLimiter.middleware());
 app.use('/api/webhooks/cora', webhookLimiter.middleware());
 app.use('/api/webhooks/crm', webhookLimiter.middleware());
+app.use('/api/webhooks/asaas', webhookLimiter.middleware());
 app.use('/health', new RateLimiter({ windowMs: 60_000, max: 60 }).middleware());  // SECURITY FIX V13: rate limit no /health
 
 // ═══════════════════════════════════════════════════════════════
@@ -427,6 +445,7 @@ app.use('/api/financeiro', financeiroRouter);
 const contratosRouter = require('./routes/contratos');
 // Contratos, fase 2: esteira (rascunho, validacao, aprovacao) antes do roteador principal
 app.use('/api/contratos', require('./routes/contratos-alteracoes')); // fase 4: aditivos, renovação, reajuste, pedidos
+app.use('/api/contratos', require('./routes/contratos-cobranca')); // fase 5a: cobrança automática (Asaas/Cora)
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao
@@ -445,6 +464,7 @@ app.use('/api/webhooks/autentique', require('./routes/rh-autentique-webhook'));
 app.use('/api/webhooks/autentique', require('./routes/contratos-autentique-webhook'));
 // CRM comercial (DeskcommCRM): negócio ganho → cliente no ERP (HMAC, docs/CRM-INTEGRACAO.md)
 app.use('/api/webhooks/crm', require('./routes/crm-webhook'));
+app.use('/api/webhooks/asaas', require('./routes/asaas-webhook')); // Fase 5a: baixa automática do Asaas
 // Webhook de assinatura fica em /api/webhooks (separado do /api/contracts/*)
 app.use('/api/webhooks', signatureWebhookRouter);
 
@@ -666,7 +686,11 @@ app.post('/api/cobrancas/emitir', requireRole('admin', 'superadmin', 'financeiro
     try {
         const { provider = 'cora' } = req.body;
         const gw = await getGateway(provider);
-        const result = await manager.emitirCobranca(gw, req.body, req.auditInfo);
+        const corpo = { ...req.body };
+        if (gw.providerName === 'asaas' && corpo.clientId) {
+            try { corpo.customerPayload = await require('./services/contratos/cobranca').clienteParaCobranca(require('./database'), corpo.clientId); } catch (_) { /* usa o que veio da tela */ }
+        }
+        const result = await manager.emitirCobranca(gw, corpo, req.auditInfo);
         res.json(result);
     } catch (error) {
         // Requisito 5: Retornar erro estruturado para o CRM
@@ -1034,7 +1058,7 @@ app.post('/api/bancos/cadastrados', requireRole('admin', 'superadmin'), async (r
             ]);
             
             if (is_primary == 1) await setPrimaryBank(id);
-            
+            limparCacheGateways();
             res.json({ success: true, message: 'Banco atualizado' });
         } else {
             // Insert
@@ -1051,6 +1075,7 @@ app.post('/api/bancos/cadastrados', requireRole('admin', 'superadmin'), async (r
             ]);
             
             if (is_primary == 1) await setPrimaryBank(result.lastID);
+            limparCacheGateways();
             
             res.json({ success: true, id: result.lastID });
         }
@@ -1094,6 +1119,15 @@ app.post('/api/bancos/testar', requireRole('admin', 'superadmin', 'financeiro'),
                 keyPath: key ? path.resolve(__dirname, key) : path.resolve(__dirname, 'certs/private-key.key'),
                 isStage: ambiente === 'stage'
             });
+        } else if (provLower.includes('asaas')) {
+            let chave = client_secret;
+            if (!chave) {
+                const cfg = await require('./services/pagamentos/gateways').configAsaas(require('./database'));
+                chave = cfg && cfg.client_secret_encrypted ? decrypt(cfg.client_secret_encrypted) : process.env.ASAAS_API_KEY;
+            }
+            if (!chave) return res.status(400).json({ success: false, error: 'Informe a chave de API do Asaas (Integrações > Chave de API no painel do Asaas).' });
+            const r = await new AsaasGateway({ apiKey: chave, ambiente: ambiente || 'sandbox' }).authenticate();
+            return res.json({ success: true, message: `Conexão com o Asaas (${(ambiente || 'sandbox')}) OK: ${r.conta}` });
         } else if (provLower.includes('itau')) {
             const ItauGateway = require('./gateways/ItauGateway');
             gw = new ItauGateway({
@@ -1161,7 +1195,8 @@ app.get('/api/configuracoes', requireRole('admin', 'superadmin', 'financeiro'), 
         // Mapear para o formato que cobrancas.html espera
         const legacyData = rows.map(b => ({
             id: b.id,
-            provider: b.nome_exibicao.toLowerCase().includes('cora') ? 'cora' : (b.nome_exibicao.toLowerCase().includes('itau') ? 'itau' : 'custom'),
+            provider: b.nome_exibicao.toLowerCase().includes('cora') ? 'cora' : (b.nome_exibicao.toLowerCase().includes('itau') ? 'itau' : (b.nome_exibicao.toLowerCase().includes('asaas') ? 'asaas' : 'custom')),
+            is_primary: b.is_primary,
             ambiente: b.ambiente,
             client_id_encrypted: b.client_id,
             ativo: b.ativo,

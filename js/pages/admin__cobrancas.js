@@ -370,9 +370,19 @@
                     } else {
                         sel.innerHTML = '<option value="cora">Cora Bank (Fallback)</option>';
                     }
+                    atualizarFormaAsaas();
                 }
             } catch (e) { console.error('Error loading banks for select:', e); }
         }
+
+        // Asaas: forma de pagamento e parcelas (parcelas só no cartão)
+        function atualizarFormaAsaas() {
+            const asaas = document.getElementById('emProvider').value === 'asaas';
+            document.getElementById('emFormaGrupo').hidden = !asaas;
+            document.getElementById('emParcelasGrupo').hidden = !asaas || document.getElementById('emForma').value !== 'CREDIT_CARD';
+        }
+        document.getElementById('emProvider').addEventListener('change', atualizarFormaAsaas);
+        document.getElementById('emForma').addEventListener('change', atualizarFormaAsaas);
 
         function setDefaultDueDate() {
             const d = new Date();
@@ -454,6 +464,8 @@
             try {
                 const res = await api('POST', '/api/cobrancas/emitir', {
                     provider: document.getElementById('emProvider').value,
+                    billingType: document.getElementById('emProvider').value === 'asaas' ? document.getElementById('emForma').value : undefined,
+                    installments: document.getElementById('emProvider').value === 'asaas' && document.getElementById('emForma').value === 'CREDIT_CARD' ? Number(document.getElementById('emParcelas').value) : undefined,
                     contractId, clientId, value, dueDate,
                     services: [servico],
                     observacoes: observacoes,
@@ -478,7 +490,7 @@
                 });
 
                 if (res.success) {
-                    toast('✅ Cobrança emitida!', res.duplicate ? 'Atenção: Boleto já existente detectado.' : `Operação realizada com sucesso. ID: ${res.cobrancaId}`, 'success');
+                    toast('✅ Cobrança emitida!', res.duplicate ? 'Atenção: Boleto já existente detectado.' : (res.linkPagamento ? `Link de pagamento enviado ao cliente. ID: ${res.cobrancaId}` : `Operação realizada com sucesso. ID: ${res.cobrancaId}`), 'success');
                     closeModal('modalEmitir');
                     await loadKPIs();
                     await loadCobrancas();

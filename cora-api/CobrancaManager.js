@@ -71,7 +71,7 @@ class CobrancaManager {
      * @param {string} [params.userId] - Quem emitiu
      * @returns {{ success, cobrancaId, chargeId, barcode, pdfUrl, ... }}
      */
-    async emitirCobranca(gateway, { contractId, clientId, value, dueDate, services, customerPayload, fineSettings, observacoes, userId }, auditInfo = null) {
+    async emitirCobranca(gateway, { contractId, clientId, value, dueDate, services, customerPayload, fineSettings, observacoes, userId, billingType = null, installments = null, description = null }, auditInfo = null) {
         const uId = userId || auditInfo?.userId || 'system';
         const uIp = auditInfo?.ip || null;
         // 1. Verificar duplicidade (idempotência)
@@ -88,7 +88,8 @@ class CobrancaManager {
                 barcode: existing.barcode,
                 digitableLine: existing.linha_digitavel,
                 pdfUrl: existing.pdf_url,
-                pixQrCode: existing.pix_qrcode
+                pixQrCode: existing.pix_qrcode,
+                linkPagamento: existing.link_pagamento || null
             };
         }
 
@@ -112,7 +113,11 @@ class CobrancaManager {
                     }
                 })
             },
-            notifications: { send_on_creation: true }
+            notifications: { send_on_creation: true },
+            // Asaas: forma (UNDEFINED = cliente escolhe), parcelas no cartão e descrição; o Cora ignora
+            ...(billingType && { billing_type: billingType }),
+            ...(installments && Number(installments) > 1 && { installments: Number(installments) }),
+            ...(description && { description })
         };
 
         // 3. Chamar gateway
@@ -129,14 +134,19 @@ class CobrancaManager {
             `INSERT INTO cobrancas
              (id, contract_id, client_id, gateway_provider, gateway_charge_id, gateway_invoice_id,
               valor, data_vencimento, status, barcode, linha_digitavel, pix_qrcode, pdf_url,
-              idempotency_key, emitido_por, observacoes, mock)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+              idempotency_key, emitido_por, observacoes, mock, link_pagamento, forma_pagamento, parcelas)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
             [cobrancaId, contractId, clientId, gateway.providerName || 'cora',
              result.chargeId, result.invoiceId,
              value, dueDate, finalStatus,
              result.barcode, result.digitableLine, result.pixQrCode, result.pdfUrl,
-             result.idempotencyKey, userId || null, result.mock ? 1 : 0]
+             result.idempotencyKey, userId || null, observacoes || null, result.mock ? 1 : 0,
+             result.invoiceUrl || null, result.billingType || null, result.installments || 1]
         );
+        // guarda o id do cliente no Asaas para as próximas cobranças
+        if (result.customerId && clientId && gateway.providerName === 'asaas') {
+            await dbRun('UPDATE clientes SET asaas_customer_id = ? WHERE id = ? AND asaas_customer_id IS NULL', [result.customerId, clientId]).catch(() => {});
+        }
 
         // 5. Log de auditoria (Enhanced as per Point 6)
         await this._audit(uId, 'emitir', 'cobranca', cobrancaId, {
@@ -157,7 +167,9 @@ class CobrancaManager {
                 linhaDigitavel: result.digitableLine,
                 pdfUrl: result.pdfUrl,
                 pixQrCode: result.pixQrCode,
-                cobrancaId
+                cobrancaId,
+                linkPagamento: result.invoiceUrl || null,
+                formas: { UNDEFINED: 'Boleto, Pix ou cartão de crédito', BOLETO: 'Boleto ou Pix', PIX: 'Pix', CREDIT_CARD: result.installments > 1 ? `Cartão de crédito em ${result.installments}x` : 'Cartão de crédito' }[result.billingType] || null
             }).catch(e => console.warn('[Email] Falha no envio automático:', e.message));
         }
 
@@ -169,6 +181,8 @@ class CobrancaManager {
             digitableLine: result.digitableLine,
             pixQrCode: result.pixQrCode,
             pdfUrl: result.pdfUrl,
+            linkPagamento: result.invoiceUrl || null,
+            formaPagamento: result.billingType || null,
             mock: result.mock || false
         };
     }
@@ -367,10 +381,14 @@ class CobrancaManager {
      */
     async executarRecorrencias(gatewayResolver) {
         const today = new Date().toISOString().split('T')[0];
+        const antecedencia = Math.max(0, Number(process.env.CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS ?? 10) || 0);
+        const limite = new Date(Date.now() + antecedencia * 86400000).toISOString().split('T')[0];
         const pendentes = await dbAll(
             'SELECT * FROM cobrancas_recorrentes WHERE active = 1 AND next_due_date <= ?',
-            [today]
+            [limite]
         );
+        const lerJson = (v, padrao) => { if (v == null) return padrao; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (_) { return padrao; } };
+        const ContratoCobranca = require('./services/contratos/cobranca');
 
         const CONCURRENCY = 5;
         const results = [];
@@ -381,18 +399,28 @@ class CobrancaManager {
             const chunkResults = await Promise.all(chunk.map(async rec => {
                 try {
                     const gateway = await gatewayResolver(rec.gateway_provider);
+                    const dueIso = rec.next_due_date instanceof Date ? rec.next_due_date.toISOString().slice(0, 10) : String(rec.next_due_date).slice(0, 10);
+                    // contrato do ERP: valor, forma e cliente vêm do contrato agora (não do que foi salvo na recorrência)
+                    const doContrato = await ContratoCobranca.dadosDaRecorrencia(require('./database'), rec, dueIso);
+                    if (doContrato && doContrato.parar) {
+                        await dbRun('UPDATE cobrancas_recorrentes SET active = 0 WHERE id = ?', [rec.id]);
+                        return { contractId: rec.contract_id, success: true, parado: doContrato.parar };
+                    }
                     const result = await this.emitirCobranca(gateway, {
                         contractId: rec.contract_id,
                         clientId: rec.client_id,
-                        value: rec.valor,
-                        dueDate: rec.next_due_date,
-                        services: JSON.parse(rec.services || '[]'),
-                        customerPayload: JSON.parse(rec.customer_payload || '{}'),
+                        value: doContrato ? doContrato.valor : Number(rec.valor),
+                        dueDate: dueIso,
+                        services: doContrato ? doContrato.services : lerJson(rec.services, []),
+                        customerPayload: doContrato ? doContrato.customer : lerJson(rec.customer_payload, {}),
+                        billingType: doContrato ? doContrato.billingType : null,
+                        description: doContrato ? doContrato.descricao : null,
+                        fineSettings: doContrato ? doContrato.multaJuros : undefined,
                         userId: 'cron_system'
                     });
 
                     // Avançar para próximo vencimento
-                    const nextDate = new Date(rec.next_due_date);
+                    const nextDate = new Date(dueIso + 'T12:00:00Z');
                     if (rec.frequency === 'monthly') nextDate.setMonth(nextDate.getMonth() + 1);
                     else if (rec.frequency === 'bimonthly') nextDate.setMonth(nextDate.getMonth() + 2);
                     else if (rec.frequency === 'quarterly') nextDate.setMonth(nextDate.getMonth() + 3);

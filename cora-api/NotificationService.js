@@ -48,7 +48,7 @@ class NotificationService {
      * @param {string} [params.cobrancaId]
      * @returns {{ success: boolean, messageId?: string, mode: 'smtp'|'log' }}
      */
-    async enviarCobranca({ to, clientName, valor, vencimento, barcode, linhaDigitavel, pdfUrl, pixQrCode, cobrancaId }) {
+    async enviarCobranca({ to, clientName, valor, vencimento, barcode, linhaDigitavel, pdfUrl, pixQrCode, cobrancaId, linkPagamento = null, formas = null }) {
         const fmtVal = v => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
         const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—';
 
@@ -78,7 +78,13 @@ class NotificationService {
                     <p style="margin:0;font-family:'Courier New',monospace;font-size:.85rem;color:#00AEEF;letter-spacing:1px;word-break:break-all">${linhaDigitavel}</p>
                 </div>` : ''}
 
-                ${pdfUrl ? `
+                ${linkPagamento ? `
+                <div style="text-align:center;margin:20px 0 8px">
+                    <a href="${linkPagamento}" style="display:inline-block;background:#22c55e;color:#0D1117;padding:13px 30px;border-radius:6px;text-decoration:none;font-size:.95rem;font-weight:700">Pagar agora</a>
+                    <p style="margin:8px 0 0;font-size:.78rem;color:#8B949E">${formas || 'Boleto, Pix ou cartão de crédito'} — página segura do Asaas</p>
+                </div>` : ''}
+
+                ${pdfUrl && pdfUrl !== linkPagamento ? `
                 <div style="text-align:center;margin:20px 0">
                     <a href="${pdfUrl}" style="display:inline-block;background:#00AEEF;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-size:.9rem;font-weight:600">📄 Baixar Boleto PDF</a>
                 </div>` : ''}
@@ -95,7 +101,7 @@ class NotificationService {
             </div>
         </div>`;
 
-        const textFallback = `Renostter — Cobrança\n\nOlá ${clientName},\n\nValor: ${fmtVal(valor)}\nVencimento: ${fmtDate(vencimento)}\n${linhaDigitavel ? `Linha Digitável: ${linhaDigitavel}\n` : ''}${pdfUrl ? `PDF: ${pdfUrl}\n` : ''}`;
+        const textFallback = `Renostter — Cobrança\n\nOlá ${clientName},\n\nValor: ${fmtVal(valor)}\nVencimento: ${fmtDate(vencimento)}\n${linhaDigitavel ? `Linha Digitável: ${linhaDigitavel}\n` : ''}${linkPagamento ? `Pagar (boleto, Pix ou cartão): ${linkPagamento}\n` : ''}${pdfUrl && pdfUrl !== linkPagamento ? `PDF: ${pdfUrl}\n` : ''}`;
 
         if (this.smtpConfigured && this.transporter) {
             try {

@@ -438,11 +438,27 @@
 
                     <!-- Coluna 2 -->
                     <div style="display:flex; flex-direction:column; gap:16px;">
-                        <div class="form-group" style="margin:0; display:none;">
-                            <label>Banco / Gateway</label>
+                        <div class="form-group" style="margin:0">
+                            <label for="emProvider">Banco / Gateway</label>
                             <select id="emProvider" class="form-select">
                                 <option value="cora">Cora Bank (Principal)</option>
-                                <option value="itau">Itaú API (Fase 2)</option>
+                                <option value="asaas">Asaas</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0" id="emFormaGrupo" hidden>
+                            <label for="emForma">Forma de pagamento (Asaas)</label>
+                            <select id="emForma" class="form-select">
+                                <option value="UNDEFINED">Cliente escolhe: boleto, Pix ou cartão</option>
+                                <option value="BOLETO">Boleto com Pix</option>
+                                <option value="PIX">Só Pix</option>
+                                <option value="CREDIT_CARD">Cartão de crédito</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin:0" id="emParcelasGrupo" hidden>
+                            <label for="emParcelas">Parcelas no cartão</label>
+                            <select id="emParcelas" class="form-select">
+                                <option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option>
+                                <option value="5">5x</option><option value="6">6x</option><option value="8">8x</option><option value="10">10x</option><option value="12">12x</option>
                             </select>
                         </div>
                         <div class="form-group" style="margin:0">

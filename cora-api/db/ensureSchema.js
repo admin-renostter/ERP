@@ -497,6 +497,24 @@ const STATEMENTS = [
         atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_contrato_pedidos_cliente ON contrato_pedidos(cliente_id, status)`,
+    // Fase 5a: cobrança automática do contrato + Asaas (link de pagamento, forma, parcelas, valor líquido, assinatura no cartão)
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS cobranca_gateway TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS cobranca_forma TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS cobranca_dia INTEGER`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS cobranca_status TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS cobranca_assinatura_id TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS cobranca_ativada_em TIMESTAMP`,
+    `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS asaas_customer_id TEXT`,
+    `ALTER TABLE cobrancas ADD COLUMN IF NOT EXISTS link_pagamento TEXT`,
+    `ALTER TABLE cobrancas ADD COLUMN IF NOT EXISTS forma_pagamento TEXT`,
+    `ALTER TABLE cobrancas ADD COLUMN IF NOT EXISTS parcelas INTEGER DEFAULT 1`,
+    `ALTER TABLE cobrancas ADD COLUMN IF NOT EXISTS valor_liquido NUMERIC(12, 2)`,
+    `ALTER TABLE webhooks_recebidos ADD COLUMN IF NOT EXISTS evento_id TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_webhooks_recebidos_evento ON webhooks_recebidos(evento_id) WHERE evento_id IS NOT NULL`,
+    `CREATE INDEX IF NOT EXISTS idx_cobrancas_gateway_invoice ON cobrancas(gateway_provider, gateway_invoice_id)`,
+    `INSERT INTO bancos_referencia (ispb, nome_reduzido, codigo_comp, nome_extenso, suporte_cobranca, ativo)
+        SELECT '19540550', 'ASAAS IP S.A.', '461', 'Asaas Gestão Financeira Instituição de Pagamento S.A.', 1, 1
+        WHERE NOT EXISTS (SELECT 1 FROM bancos_referencia WHERE ispb = '19540550')`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.

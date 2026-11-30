@@ -337,6 +337,8 @@ async function concluir(db, { contrato, urlAssinado = null }) {
             const painel = await Esteira.painel(db, tenant, contrato.id);
             await require('../../routes/contratos-esteira').previsaoNoCaixa(painel, tenant);
         } catch (e) { console.warn('[contratos] previsão no caixa após assinatura falhou:', e.message); }
+        // fase 5a: liga a cobrança automática (Asaas/Cora) no padrão da empresa
+        await require('./cobranca').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
     }
     return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
 }
