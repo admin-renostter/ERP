@@ -35,6 +35,7 @@ async function preparar(tenant) {
     if (preparados.has(tenant)) return;
     await Catalogo.garantirCatalogo(db, tenant, Modelos.CLAUSULAS_INICIAIS);
     await Modelos.garantirModeloBase(db);
+    await Modelos.atualizarClausulasPadrao(db, tenant);
     preparados.add(tenant);
 }
 
@@ -45,7 +46,8 @@ async function previsaoNoCaixa(painel, tenant) {
         const c = painel.contrato;
         await Financeiro.FluxoCaixa.criar({
             tipo: 'entrada', categoria: 'vendas', descricao: `Contrato ${c.id} - ${painel.cliente ? painel.cliente.nome : ''}`.trim(),
-            valor: c.valor_mensal, data: c.data_inicio, periodo: c.frequencia_cobranca === 'unique' ? 'unico' : 'mensal',
+            valor: require('../services/contratos/valor').porCobranca(c.valor_mensal, c.frequencia_cobranca), data: c.data_inicio,
+            periodo: ({ unique: 'unico', quarterly: 'trimestral', semiannual: 'semestral', annual: 'anual' })[c.frequencia_cobranca] || 'mensal',
             cliente_id: c.cliente_id, status: 'previsto', tenant_id: tenant,
         });
     } catch (e) {

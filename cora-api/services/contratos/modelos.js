@@ -97,6 +97,7 @@ function valorExtenso(v) {
     return partes.length ? partes.join(' e ') : 'zero real';
 }
 
+const Valor = require('./valor');
 const FREQ_TEXTO = { monthly: 'mensal', quarterly: 'trimestral', semiannual: 'semestral', annual: 'anual', unique: 'em pagamento único' };
 const UNID_TEXTO = { unidade: 'un.', aparelho: 'aparelho', btu: 'BTU', visita: 'visita', mes: 'mês', m2: 'm²', hora: 'hora' };
 
@@ -133,6 +134,10 @@ function montarDados({ contrato = {}, cliente = {}, tipo = {}, empresa = empresa
             data_inicio_fmt: dataBr(contrato.data_inicio),
             data_fim_fmt: dataBr(contrato.data_fim),
             frequencia_texto: FREQ_TEXTO[contrato.frequencia_cobranca] || contrato.frequencia_cobranca || '',
+            // opção A/B (services/contratos/valor.js): "por trimestre" ou "por mês, com cobrança trimestral"
+            periodo_texto: Valor.periodoTexto(contrato.frequencia_cobranca),
+            valor_mensal_equivalente_fmt: brl(Valor.mensal(valor, contrato.frequencia_cobranca)),
+            valor_por_cobranca_fmt: brl(Valor.porCobranca(valor, contrato.frequencia_cobranca)),
             renovacao_automatica: Number(contrato.renovacao_automatica) ? 'sim' : '',
         },
         cliente: { ...cliente, cnpj_cpf: cliente.cnpj_cpf || cliente.cnpj || cliente.cpf || '' },
@@ -204,7 +209,7 @@ const CLAUSULAS_INICIAIS = [
     { slug: 'objeto', titulo: 'Objeto', categoria: 'objeto', obrigatoria: true,
         texto_html: '<p>A CONTRATADA prestará à CONTRATANTE os serviços de climatização listados abaixo, no endereço {{cliente.endereco}}, {{cliente.cidade}}/{{cliente.estado}}, conforme o tipo de contrato {{tipo.nome}}.</p>{{itens.lista}}' },
     { slug: 'valor_pagamento', titulo: 'Valor e pagamento', categoria: 'financeiro', obrigatoria: true,
-        texto_html: '<p>A CONTRATANTE pagará {{contrato.valor_mensal_fmt}} ({{contrato.valor_mensal_extenso}}) por mês, com cobrança {{contrato.frequencia_texto}} por boleto ou Pix emitido pela CONTRATADA. Pagamento em atraso terá multa de 2% e juros de 1% ao mês sobre o valor em aberto.</p>' },
+        texto_html: '<p>A CONTRATANTE pagará {{contrato.valor_mensal_fmt}} ({{contrato.valor_mensal_extenso}}) {{contrato.periodo_texto}}, por boleto ou Pix emitido pela CONTRATADA. Pagamento em atraso terá multa de 2% e juros de 1% ao mês sobre o valor em aberto.</p>' },
     { slug: 'reajuste', titulo: 'Reajuste', categoria: 'financeiro',
         texto_html: '<p>O valor será reajustado a cada 12 meses pela variação acumulada do IPCA/IBGE no período, ou pelo índice oficial que o substituir.</p>' },
     { slug: 'vigencia', titulo: 'Vigência e renovação', categoria: 'prazo', obrigatoria: true,
@@ -407,7 +412,23 @@ async function contratoParaPdf(db, tenant, contratoId) {
     return { pdf, nomeArquivo: `contrato-${r.contrato.id}.pdf`, faltando: r.faltando, clausulasFaltando: r.clausulasFaltando, modelo: r.modelo };
 }
 
+/** Cláusulas-padrão que mudaram depois de semeadas. Só troca se a empresa não editou o texto. */
+const CLAUSULAS_ATUALIZADAS = [
+    { slug: 'valor_pagamento', de: '<p>A CONTRATANTE pagará {{contrato.valor_mensal_fmt}} ({{contrato.valor_mensal_extenso}}) por mês, com cobrança {{contrato.frequencia_texto}} por boleto ou Pix emitido pela CONTRATADA. Pagamento em atraso terá multa de 2% e juros de 1% ao mês sobre o valor em aberto.</p>' },
+];
+async function atualizarClausulasPadrao(db, tenant) {
+    const Catalogo = require('./catalogo');
+    for (const a of CLAUSULAS_ATUALIZADAS) {
+        const atual = await Catalogo.buscar(db, 'clausulas', tenant, a.slug);
+        const nova = CLAUSULAS_INICIAIS.find((c) => c.slug === a.slug);
+        if (atual && nova && atual.texto_html === a.de) {
+            await Catalogo.salvar(db, 'clausulas', tenant, { ...atual, texto_html: nova.texto_html }, 'sistema');
+        }
+    }
+}
+
 module.exports = {
+    atualizarClausulasPadrao,
     MODELO_BASE_SLUG, CLAUSULAS_INICIAIS, MODELO_BASE_HTML,
     escapar, valorExtenso, dataBr, dataExtenso, montarDados, preencher, podeAprovar,
     garantirModeloBase, listarModelos, listarVersoes, salvarRascunho, aprovarVersao, descartarRascunho,

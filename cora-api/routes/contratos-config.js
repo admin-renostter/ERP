@@ -38,6 +38,7 @@ async function preparar(req) {
     if (preparados.has(t)) return;
     await Catalogo.garantirCatalogo(db, t, Modelos.CLAUSULAS_INICIAIS);
     await Modelos.garantirModeloBase(db);
+    await Modelos.atualizarClausulasPadrao(db, t);
     preparados.add(t);
 }
 

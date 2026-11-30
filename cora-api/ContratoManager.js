@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const { dbRun, dbGet, dbAll } = require('./database');
 const { dbGetTenant } = require('./infra/tenantAwareDb');
+const Valor = require('./services/contratos/valor');
 
 const TIPOS_CONTRATO = {
     basico:      { label: 'Básico',       slaResposta: 48, slaResolucao: 120 },
@@ -156,12 +157,13 @@ class ContratoManager {
     // ═══════════════════════════════════════
 
     async getRMRMetrics(tenantId = null) {
+        const M = `COALESCE(SUM(${Valor.sqlMensal()}),0)`;
         // Sprint 14.1: filtra por tenant_id se fornecido
         const tt = tenantId ? ` AND tenant_id = '${tenantId}'` : '';
         const [total, ativos, cancelados, vencem30, vencem60] = await Promise.all([
-            dbGet(`SELECT COUNT(*) as c, COALESCE(SUM(valor_mensal),0) as valor FROM contratos WHERE 1=1${tt}`),
-            dbGet(`SELECT COUNT(*) as c, COALESCE(SUM(valor_mensal),0) as valor FROM contratos WHERE status = 'Ativo'${tt}`),
-            dbGet(`SELECT COUNT(*) as c, COALESCE(SUM(valor_mensal),0) as valor FROM contratos WHERE status = 'Cancelado'${tt}`),
+            dbGet(`SELECT COUNT(*) as c, ${M} as valor FROM contratos WHERE 1=1${tt}`),
+            dbGet(`SELECT COUNT(*) as c, ${M} as valor FROM contratos WHERE status = 'Ativo'${tt}`),
+            dbGet(`SELECT COUNT(*) as c, ${M} as valor FROM contratos WHERE status = 'Cancelado'${tt}`),
             dbGet(`SELECT COUNT(*) as c FROM contratos
                    WHERE status = 'Ativo' AND data_fim IS NOT NULL
                    AND date(data_fim) <= date('now', '+30 days')${tt}`),
@@ -175,20 +177,20 @@ class ContratoManager {
 
         // Receita perdida (contratos cancelados no mês)
         const churnedMes = await dbGet(
-            `SELECT COALESCE(SUM(valor_mensal),0) as valor FROM contratos
+            `SELECT ${M} as valor FROM contratos
              WHERE status = 'Cancelado'
              AND updated_at >= date('now', 'start of month')${tt}`
         );
 
         // Receita nova no mês
         const novoMes = await dbGet(
-            `SELECT COALESCE(SUM(valor_mensal),0) as valor FROM contratos
+            `SELECT ${M} as valor FROM contratos
              WHERE created_at >= date('now', 'start of month')${tt}`
         );
 
         // Expansão: contratos atualizados com valor maior este mês
         const expansao = await dbGet(
-            `SELECT COALESCE(SUM(valor_mensal),0) as valor FROM contratos
+            `SELECT ${M} as valor FROM contratos
              WHERE updated_at >= date('now', 'start of month')
              AND status = 'Ativo'${tt}`
         );
@@ -210,22 +212,24 @@ class ContratoManager {
     }
 
     async getRMRPorPlano(tenantId = null) {
+        const M = `COALESCE(SUM(${Valor.sqlMensal()}),0)`, MA = `COALESCE(AVG(${Valor.sqlMensal()}),0)`;
         // Sprint 14.1: filtra por tenant_id
         const tt = tenantId ? ` AND tenant_id = '${tenantId}'` : '';
         return dbAll(
             `SELECT tipo_contrato, COUNT(*) as quantidade,
-                    COALESCE(SUM(valor_mensal),0) as mrr,
-                    COALESCE(AVG(valor_mensal),0) as ticket_medio
+                    ${M} as mrr,
+                    ${MA} as ticket_medio
              FROM contratos WHERE status = 'Ativo' AND valor_mensal > 0${tt}
              GROUP BY tipo_contrato ORDER BY mrr DESC`
         );
     }
 
     async getReceitaHistorico(meses = 12) {
+        const M = `COALESCE(SUM(${Valor.sqlMensal()}),0)`;
         return dbAll(
             `SELECT strftime('%Y-%m', created_at) as mes,
                     COUNT(*) as novos_contratos,
-                    COALESCE(SUM(valor_mensal),0) as mrr_novo
+                    ${M} as mrr_novo
              FROM contratos
              WHERE created_at >= date('now', '-${meses} months')
              GROUP BY mes ORDER BY mes ASC`

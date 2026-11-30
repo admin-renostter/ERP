@@ -64,7 +64,7 @@
       : '<span style="color:var(--orange)">Aguardando aprovação de Admin para aparecer no portal.</span>';
     var f = r.fatos || {};
     h += '<div style="font-size:.78rem;margin-bottom:6px">' + selo + '</div>'
-      + '<div class="info"><div style="font-size:.8rem;margin-bottom:6px"><strong>Do contrato:</strong> ' + brl(f.valor) + ' · ' + esc(f.cobranca || '') + ' · ' + esc(dataBr(f.inicio)) + ' a ' + esc(dataBr(f.fim)) + (f.renova ? ' · renova sozinho' : '') + '</div>'
+      + '<div class="info"><div style="font-size:.8rem;margin-bottom:6px"><strong>Do contrato:</strong> ' + brl(f.valor) + ' ' + esc(f.periodo || f.cobranca || '') + ' · ' + esc(dataBr(f.inicio)) + ' a ' + esc(dataBr(f.fim)) + (f.renova ? ' · renova sozinho' : '') + '</div>'
       + r.pontos.map(function (p) { return '<div style="margin-top:6px"><strong>' + esc(p.titulo) + '</strong><div style="font-size:.84rem">' + esc(p.texto) + '</div></div>'; }).join('') + '</div>'
       + (r.avisos && r.avisos.length ? '<ul class="pend" style="margin-top:8px">' + r.avisos.map(function (a) { return '<li class="apr">' + esc(a) + '</li>'; }).join('') + '</ul>' : '')
       + '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sec pq" data-iac="resumo">Gerar de novo</button>'

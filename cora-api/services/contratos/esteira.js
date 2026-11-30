@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const Catalogo = require('./catalogo');
 const Modelos = require('./modelos');
+const Valor = require('./valor');
 
 const ESTADOS = {
     RASCUNHO: 'Rascunho', AGUARDANDO: 'Aguardando aprovação', PRONTO: 'Pronto para envio',
@@ -252,7 +253,7 @@ async function criarRascunho(db, tenant, dados = {}, usuario = {}, { origem = 'm
                     observacoes, itens_json, template_id, template_versao, origem, origem_id, tenant_id)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [id, cliente ? cliente.id : null, String(dados.titulo || `${tipo.nome}${cliente ? ' - ' + cliente.nome : ''}`).slice(0, 200),
-                    valor, arred(valor * 12), freq, tipo.slug,
+                    valor, Valor.anual(valor, freq), freq, tipo.slug,
                     dados.renovacao_automatica === undefined ? (tipo.renovacao_automatica ? 1 : 0) : (sim(dados.renovacao_automatica) ? 1 : 0),
                     Math.round(Number(dados.sla_resposta_horas)) || tipo.sla_resposta_horas, Math.round(Number(dados.sla_resolucao_horas)) || tipo.sla_resolucao_horas, ESTADOS.RASCUNHO, inicio, fim, usuario.id || 'sistema',
                     dados.observacoes ? String(dados.observacoes).slice(0, 2000) : null, JSON.stringify(itens),
@@ -307,11 +308,11 @@ async function salvarRascunho(db, tenant, id, dados = {}, usuario = {}) {
         set('itens_json', JSON.stringify(itens));
         const v = somaItens(itens);
         set('valor_mensal', v);
-        set('valor_anual', arred(v * 12));
+        set('valor_anual', Valor.anual(v, dados.frequencia_cobranca || c.frequencia_cobranca));
     } else if (dados.valor_mensal !== undefined) {
         const v = arred(Number(dados.valor_mensal) || 0);
         set('valor_mensal', v);
-        set('valor_anual', arred(v * 12));
+        set('valor_anual', Valor.anual(v, dados.frequencia_cobranca || c.frequencia_cobranca));
     }
     if (!sets.length) return painel(db, tenant, id);
     if (c.status !== ESTADOS.RASCUNHO) set('status', ESTADOS.RASCUNHO);

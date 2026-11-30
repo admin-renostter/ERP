@@ -139,6 +139,7 @@ function fatos(c) {
     return {
         valor: Number(c.valor_mensal) || 0,
         cobranca: FREQ[c.frequencia_cobranca] || c.frequencia_cobranca || null,
+        periodo: require('../contratos/valor').periodoTexto(c.frequencia_cobranca),
         inicio: c.data_inicio ? String(c.data_inicio).slice(0, 10) : null,
         fim: c.data_fim ? String(c.data_fim).slice(0, 10) : null,
         renova: !!Number(c.renovacao_automatica),
