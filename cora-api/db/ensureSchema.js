@@ -542,6 +542,7 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_resposta_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
+    `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
     `CREATE INDEX IF NOT EXISTS idx_chamados_sla_estado ON chamados(sla_estado, data_abertura)`,
     `CREATE TABLE IF NOT EXISTS crm_saida (
         id TEXT PRIMARY KEY,

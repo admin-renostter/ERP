@@ -50,7 +50,7 @@
       };
       h += '<div style="display:flex;gap:16px;flex-wrap:wrap">' + tabela('Por técnico', d.por_tecnico, 'tecnico') + tabela('Por cliente', d.por_cliente, 'cliente') + '</div>';
     }
-    h += '<div style="font-size:.72rem;color:var(--text-secondary,#8b949e);margin-top:8px">' + esc(d.regra) + ' Prazos do contrato ativo do cliente; sem contrato, 24h para responder e 72h para resolver. Visitas preventivas não entram.</div>';
+    h += '<div style="font-size:.72rem;color:var(--text-secondary,#8b949e);margin-top:8px">' + esc(d.regra) + ' Prazos do contrato ativo do cliente; sem contrato, ' + (d.sem_contrato ? d.sem_contrato.resposta + 'h para responder e ' + d.sem_contrato.solucao + 'h para resolver, já com prazo extra de ' + d.sem_contrato.tolerancia.resposta + 'h/' + d.sem_contrato.tolerancia.solucao + 'h para imprevistos' : '24h para responder e 72h para resolver') + '. Visitas preventivas não entram.</div>';
     caixa.innerHTML = h;
   }
 

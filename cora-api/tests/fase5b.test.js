@@ -62,7 +62,11 @@ T('SLA: prazos do contrato em horário comercial, resposta registrada, alerta ú
     assert.equal(ch1.sla_contrato_id, 'CT-P');
     assert.equal(new Date(ch1.sla_resposta_ate).toISOString(), sp('2026-12-05T10:00:00').toISOString(), 'sex 16h + 4h úteis = sáb 10h');
     const ch2 = await db.dbGet(`SELECT * FROM chamados WHERE id = 'ch2'`);
-    assert.equal(Number(ch2.sla_resposta_horas), 24, 'sem contrato: padrão');
+    assert.equal(Number(ch2.sla_resposta_horas), 32, 'sem contrato: 24h + 8h de prazo extra para imprevistos');
+    assert.equal(Number(ch2.sla_solucao_horas), 96, 'sem contrato: 72h + 24h de prazo extra');
+    assert.equal(Number(ch2.sla_tolerancia_horas), 24);
+    assert.equal(new Date(ch2.sla_resposta_ate).toISOString(), sp('2026-12-09T14:00:00').toISOString(), 'sex 2h + sáb 4h + seg 10h + ter 10h + qua 6h = qua 14h');
+    assert.equal(Number(ch1.sla_tolerancia_horas), 0, 'com contrato não tem prazo extra');
     const ch3 = await db.dbGet(`SELECT * FROM chamados WHERE id = 'ch3'`);
     assert.equal(new Date(ch3.sla_resposta_ate).toISOString(), sp('2026-12-06T00:00:00').toISOString(), 'crítico: 4h corridas no sábado à noite');
     // ch1 estourou a resposta (sábado 20h > 10h): um aviso só

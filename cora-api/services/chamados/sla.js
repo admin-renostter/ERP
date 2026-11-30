@@ -2,7 +2,9 @@
  * Fase 5b — SLA dos chamados (prazos do contrato do cliente, contados em horário comercial).
  *
  * Prazos: contrato ATIVO do cliente (sla_resposta_horas / sla_resolucao_horas); sem contrato, os padrões
- * SLA_SEM_CONTRATO_RESPOSTA_HORAS (24) e SLA_SEM_CONTRATO_SOLUCAO_HORAS (72). Prioridade Crítica conta horas corridas.
+ * SLA_SEM_CONTRATO_RESPOSTA_HORAS (24) e SLA_SEM_CONTRATO_SOLUCAO_HORAS (72) MAIS uma tolerância para imprevistos
+ * (SLA_SEM_CONTRATO_TOLERANCIA_RESPOSTA_HORAS = 8 e SLA_SEM_CONTRATO_TOLERANCIA_SOLUCAO_HORAS = 24, em horas úteis):
+ * sem contrato não há prioridade de agenda garantida. Prioridade Crítica conta horas corridas.
  * "Resposta" = técnico atribuído ou chamado saiu de Aberto. "Solução" = Resolvido/Fechado.
  * Visitas preventivas abertas pela agenda do contrato não entram no SLA (têm data marcada).
  *
@@ -33,14 +35,23 @@ function ehVisitaPreventiva(ch) {
     return d && d.origem === 'visita_contrato';
 }
 
+/** Prazo extra para atendimento sem contrato (imprevistos e atrasos intercorrentes), em horas úteis. */
+function tolerancia() {
+    const n = (v, padrao) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : padrao; };
+    return { resposta: n(process.env.SLA_SEM_CONTRATO_TOLERANCIA_RESPOSTA_HORAS, 8), solucao: n(process.env.SLA_SEM_CONTRATO_TOLERANCIA_SOLUCAO_HORAS, 24) };
+}
+
 /** Prazos que valem para o chamado (contrato ativo mais recente do cliente). */
 async function regraDoChamado(db, ch) {
     const c = ch.cliente_id ? await db.dbGet(`SELECT id, sla_resposta_horas, sla_resolucao_horas FROM contratos
         WHERE cliente_id = ? AND status = 'Ativo' AND sla_resposta_horas IS NOT NULL ORDER BY data_inicio DESC LIMIT 1`, [ch.cliente_id]) : null;
+    if (c) return { contrato_id: c.id, resposta: Number(c.sla_resposta_horas), solucao: Number(c.sla_resolucao_horas) || 72, tolerancia: 0, corrido: critico(ch.prioridade) };
+    const t = tolerancia();
     return {
-        contrato_id: c ? c.id : null,
-        resposta: Number(c && c.sla_resposta_horas) || Number(process.env.SLA_SEM_CONTRATO_RESPOSTA_HORAS) || 24,
-        solucao: Number(c && c.sla_resolucao_horas) || Number(process.env.SLA_SEM_CONTRATO_SOLUCAO_HORAS) || 72,
+        contrato_id: null,
+        resposta: (Number(process.env.SLA_SEM_CONTRATO_RESPOSTA_HORAS) || 24) + t.resposta,
+        solucao: (Number(process.env.SLA_SEM_CONTRATO_SOLUCAO_HORAS) || 72) + t.solucao,
+        tolerancia: t.solucao, tolerancia_resposta: t.resposta,
         corrido: critico(ch.prioridade),
     };
 }
@@ -84,13 +95,13 @@ async function rotina(db, { agora = new Date() } = {}) {
         const abertura = quando(ch.data_abertura);
         if (!abertura) continue;
         if (ehVisitaPreventiva(ch)) { await db.dbRun(`UPDATE chamados SET sla_estado = 'nao_aplica' WHERE id = ?`, [ch.id]); continue; }
-        if (!ch.sla_resposta_ate) {
+        if (!ch.sla_resposta_ate || (!ch.sla_contrato_id && ch.sla_tolerancia_horas == null)) {
             const r = await regraDoChamado(db, ch);
-            ch.sla_resposta_horas = r.resposta; ch.sla_solucao_horas = r.solucao;
+            ch.sla_resposta_horas = r.resposta; ch.sla_solucao_horas = r.solucao; ch.sla_contrato_id = r.contrato_id; ch.sla_tolerancia_horas = r.tolerancia;
             ch.sla_resposta_ate = Relogio.somarHoras(abertura, r.resposta, { corrido: r.corrido });
             ch.sla_solucao_ate = Relogio.somarHoras(abertura, r.solucao, { corrido: r.corrido });
-            await db.dbRun(`UPDATE chamados SET sla_contrato_id = ?, sla_resposta_horas = ?, sla_solucao_horas = ?, sla_resposta_ate = ?, sla_solucao_ate = ?, sla_estado = 'aberto' WHERE id = ?`,
-                [r.contrato_id, r.resposta, r.solucao, ch.sla_resposta_ate, ch.sla_solucao_ate, ch.id]);
+            await db.dbRun(`UPDATE chamados SET sla_contrato_id = ?, sla_resposta_horas = ?, sla_solucao_horas = ?, sla_resposta_ate = ?, sla_solucao_ate = ?, sla_tolerancia_horas = ?, sla_estado = 'aberto' WHERE id = ?`,
+                [r.contrato_id, r.resposta, r.solucao, ch.sla_resposta_ate, ch.sla_solucao_ate, r.tolerancia, ch.id]);
             out.prazos++;
         }
         const mudou = quando(ch.updated_at);
@@ -168,6 +179,7 @@ async function resumo(db, tenant, { dias = 30, agora = new Date() } = {}) {
         resposta: taxa(comEstado, 'r_res'), solucao: taxa(comEstado, 'r_sol'),
         atencao, por_cliente: agrupa('cliente', 'cliente'), por_tecnico: agrupa('tecnico', 'tecnico'),
         regra: 'Horário comercial: seg–sex 8h–18h, sábado 8h–12h, sem feriados nacionais. Crítica conta 24h.',
+        sem_contrato: (() => { const t = tolerancia(); return { resposta: (Number(process.env.SLA_SEM_CONTRATO_RESPOSTA_HORAS) || 24) + t.resposta, solucao: (Number(process.env.SLA_SEM_CONTRATO_SOLUCAO_HORAS) || 72) + t.solucao, tolerancia: t }; })(),
     };
 }
 
@@ -176,7 +188,7 @@ async function doChamado(db, tenant, id, { agora = new Date() } = {}) {
     if (!ch) { const e = new Error('Chamado não encontrado.'); e.status = 404; e.code = 'NAO_ENCONTRADO'; throw e; }
     if (ch.sla_estado === 'nao_aplica') return { aplica: false, motivo: 'Visita preventiva agendada pelo contrato.' };
     if (!ch.sla_resposta_ate) return { aplica: true, calculado: false };
-    return { aplica: true, calculado: true, contrato_id: ch.sla_contrato_id, critico: critico(ch.prioridade), ...situacaoAgora(ch, agora) };
+    return { aplica: true, calculado: true, contrato_id: ch.sla_contrato_id, tolerancia_horas: ch.sla_tolerancia_horas == null ? null : Number(ch.sla_tolerancia_horas), critico: critico(ch.prioridade), ...situacaoAgora(ch, agora) };
 }
 
-module.exports = { rotina, resumo, doChamado, situacaoAgora, regraDoChamado, _usarMailer };
+module.exports = { rotina, resumo, doChamado, situacaoAgora, regraDoChamado, tolerancia, _usarMailer };
