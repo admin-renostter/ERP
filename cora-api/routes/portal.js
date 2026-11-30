@@ -202,6 +202,48 @@ router.post('/contracts/:id/aceitar', portalAuthMiddleware, asyncHandler(async (
     }
 }));
 
+/* ---------- Contratos fase 4: termos aditivos, renovação, reajuste e pedidos de serviço ---------- */
+const Alteracoes = require('../services/contratos/alteracoes');
+function respostaFase4(res, e) {
+    if (!e.status) console.error('[portal] contratos fase 4:', e);
+    return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Não foi possível concluir agora. Tente de novo.', code: e.code });
+}
+router.get('/contracts/alteracoes', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try { return res.json({ success: true, data: await Alteracoes.doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+}));
+router.get('/contracts/servicos', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try { return res.json({ success: true, data: await Alteracoes.servicosPortal(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+}));
+router.post('/contracts/pedidos', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const b = req.body || {};
+        const r = await Alteracoes.criarPedido(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, servico: b.servico, contratoId: b.contrato_id || null, descricao: b.descricao });
+        return res.status(201).json({ success: true, data: r });
+    } catch (e) { return respostaFase4(res, e); }
+}));
+router.get('/contracts/alteracoes/:altId/pdf', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const d = await Alteracoes.pdfPortal(require('../database'), req.portalUser.cliente_id, req.params.altId);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${d.nome.replace(/[^\w.-]+/g, '_')}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(d.pdf);
+    } catch (e) { return respostaFase4(res, e); }
+}));
+router.post('/contracts/alteracoes/:altId/aceitar', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    if (req.body?.concordo !== true) return res.status(400).json({ success: false, error: 'Confirme que leu e concorda com o termo.', code: 'SEM_CONCORDANCIA' });
+    try {
+        const r = await Alteracoes.aceitarPortal(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.altId, ip: getClientIp(req), userAgent: req.headers['user-agent'] });
+        return res.json({ success: true, data: r });
+    } catch (e) { return respostaFase4(res, e); }
+}));
+router.post('/contracts/alteracoes/:altId/recusar', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const r = await Alteracoes.recusarPortal(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.altId, motivo: req.body?.motivo });
+        return res.json({ success: true, data: r });
+    } catch (e) { return respostaFase4(res, e); }
+}));
+
 router.get('/contracts/:id', portalAuthMiddleware, asyncHandler(async (req, res) => {
     const contracts = await PortalService.getContracts(req.portalUser.id);
     const found = contracts.find(c => c.id === req.params.id);

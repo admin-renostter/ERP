@@ -289,6 +289,7 @@ input, select, textarea {
     </div>
 
     <div id="avisoAssinar"></div>
+    <div id="avisoTermos"></div>
 
     <div class="tab-content active" id="tab-dashboard">
       <div class="stat-grid" id="statGrid"><div class="empty">Carregando…</div></div>
@@ -300,6 +301,13 @@ input, select, textarea {
       <div class="section">
         <h2>Meus Contratos</h2>
         <div id="contractsContent"><div class="empty">Carregando…</div></div>
+      </div>
+      <div class="section" id="secaoAlteracoes">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+          <h2 style="margin:0">Alterações, renovações e pedidos</h2>
+          <button type="button" class="btn btn-sm" data-pa="pedir">+ Adicionar serviço</button>
+        </div>
+        <div id="alteracoesContent"><div class="empty">Carregando…</div></div>
       </div>
     </div>
 
@@ -436,8 +444,49 @@ input, select, textarea {
   </div>
 </div>
 
+<!-- CONTRATOS FASE 4: aceite de termo aditivo / renovação -->
+<div class="modal-overlay" id="termoModal" role="dialog" aria-modal="true" aria-labelledby="termoTitulo">
+  <div class="modal">
+    <h3 id="termoTitulo">Termo do contrato</h3>
+    <dl class="resumo-ct" id="termoResumo"></dl>
+    <button type="button" class="btn btn-secondary" data-pa="ler">Ler o termo (PDF)</button>
+    <label class="concordo" for="termoConcordo">
+      <input type="checkbox" id="termoConcordo"/>
+      <span>Li o termo e concordo com as mudanças. O aceite aqui vale como assinatura deste termo.</span>
+    </label>
+    <div id="termoRecusa" hidden style="margin-top:12px">
+      <label for="termoMotivo" style="display:block;font-size:.82rem;color:var(--text-secondary);margin-bottom:6px">Conte o motivo (opcional): a Renostter recebe e entra em contato</label>
+      <textarea id="termoMotivo" maxlength="1000" style="width:100%;min-height:70px;border:1.5px solid var(--border);border-radius:10px;padding:10px;font:inherit"></textarea>
+    </div>
+    <div class="error" id="termoErro" style="display:none;background:rgba(239,68,68,.1);color:var(--red);padding:10px 14px;border-radius:8px;font-size:.85rem;margin-top:12px"></div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-pa="fechar">Agora não</button>
+      <button type="button" class="btn btn-secondary" data-pa="recusar" id="termoRecusar">Não aceito</button>
+      <button type="button" class="btn" data-pa="aceitar" id="termoAceitar" disabled>Aceitar</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONTRATOS FASE 4: pedido de serviço -->
+<div class="modal-overlay" id="pedidoModal" role="dialog" aria-modal="true" aria-labelledby="pedidoTitulo">
+  <div class="modal" style="max-width:520px">
+    <h3 id="pedidoTitulo">Adicionar serviço</h3>
+    <p style="margin:0 0 14px;color:var(--text-secondary);font-size:.88rem">Escolha o serviço e conte o que precisa. A Renostter prepara a proposta e envia aqui para o seu aceite.</p>
+    <div class="form-group"><label for="pedidoServico">Serviço *</label><select id="pedidoServico"></select></div>
+    <div class="form-group" id="pedidoContratoGrupo"><label for="pedidoContrato">Contrato</label><select id="pedidoContrato"></select></div>
+    <div class="form-group"><label for="pedidoDescricao">O que você precisa *</label>
+      <textarea id="pedidoDescricao" maxlength="2000" placeholder="Ex.: higienizar os 4 aparelhos do 2º andar a cada trimestre"></textarea></div>
+    <div class="error" id="pedidoErro" style="display:none;background:rgba(239,68,68,.1);color:var(--red);padding:10px 14px;border-radius:8px;font-size:.85rem"></div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-pa="fecharPedido">Cancelar</button>
+      <button type="button" class="btn" data-pa="enviarPedido" id="pedidoEnviar">Enviar pedido</button>
+    </div>
+  </div>
+</div>
+
 <div class="notification" id="notification"></div>
 
 <script src="../js/pages/portal__index.js"></script>
+<script src="../js/pages/portal-alteracoes.js"></script>
 </body>
 </html>

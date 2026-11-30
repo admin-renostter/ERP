@@ -426,6 +426,7 @@ app.use('/api/financeiro', financeiroRouter);
 // ── Contratos (Sprint 20 — UI + Pop-up Novo Contrato) ──
 const contratosRouter = require('./routes/contratos');
 // Contratos, fase 2: esteira (rascunho, validacao, aprovacao) antes do roteador principal
+app.use('/api/contratos', require('./routes/contratos-alteracoes')); // fase 4: aditivos, renovação, reajuste, pedidos
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao
@@ -557,6 +558,14 @@ cron.schedule('10 6 * * *', async () => {
         const r = await require('./services/contratos/assinatura').expirarVencidos(require('./database'));
         if (r.expirados) console.log(`[contratos] envios expirados: ${r.expirados}`);
     } catch (e) { console.error('[contratos] expiração de envios falhou:', e.message); }
+}, { timezone: 'America/Sao_Paulo' });
+
+// Contratos fase 4: aplica alterações na data, renova os automáticos, cria reajustes (IPCA), expira termos e avisa vencimentos
+cron.schedule('20 6 * * *', async () => {
+    try {
+        const r = await require('./services/contratos/alteracoes').rotinaDiaria(require('./database'));
+        console.log('[contratos-fase4] rotina diária:', JSON.stringify(r));
+    } catch (e) { console.error('[contratos-fase4] rotina diária falhou:', e.message); }
 }, { timezone: 'America/Sao_Paulo' });
 
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
@@ -2601,9 +2610,7 @@ cron.schedule(process.env.CRON_SCHEDULE || '0 3 * * *', async () => {
         // 4. Alertas de Garantia
         await verificarGarantiasProximas();
 
-        // 5. Renovação automática de contratos
-        const renovacoes = await contratoManager.executarRenovacoesAutomaticas();
-        if (renovacoes.length) console.log(`[Cron] ${renovacoes.length} contrato(s) renovados automaticamente.`);
+        // 5. Renovação automática de contratos: agora na rotina da fase 4 (06:20), registrada e com avisos
 
         console.log('[Cron] Todas as tarefas automáticas finalizadas.');
     } catch (e) { console.error('[Cron Error]', e); }
