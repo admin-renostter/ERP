@@ -29,7 +29,7 @@ const config = () => ({
     chave: process.env.IA_API_KEY || '',
     modelo: process.env.IA_MODELO || 'auto',
     limiteHora: Math.max(1, Number(process.env.IA_LIMITE_HORA) || 60),
-    timeoutMs: Math.max(3000, Number(process.env.IA_TIMEOUT_MS) || 45000),
+    timeoutMs: Math.max(3000, Number(process.env.IA_TIMEOUT_MS) || 60000),
 });
 
 let transporte = (url, opts) => fetch(url, opts);
@@ -97,7 +97,7 @@ async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascar
             // json: pede JSON ao roteador; modelo que ignora o formato é trocado por outro lá mesmo.
             // max_tokens com folga: modelos que "pensam" gastam parte da resposta raciocinando.
             body: JSON.stringify({
-                model: modelo || c.modelo, messages: mensagens, max_tokens: Math.max(maxTokens, 1200), temperature: temperatura,
+                model: modelo || c.modelo, messages: mensagens, max_tokens: Math.max(maxTokens, json ? 3000 : 1500), temperature: temperatura,
                 ...(json ? { response_format: { type: 'json_object' } } : {}),
             }),
             signal: AbortSignal.timeout(c.timeoutMs),
