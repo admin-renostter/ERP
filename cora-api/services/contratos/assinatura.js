@@ -201,6 +201,7 @@ async function voltarParaPronto(db, tenant, contrato, tipoEvento, { usuario = {}
     );
     if (!u.changes) return { resultado: 'ignorado' };
     await cancelarNaAutentique(contrato.autentique_document_id);
+    if (['recusado', 'expirado'].includes(tipoEvento)) await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: tipoEvento });
     await Esteira.registrarEvento(db, tenant, contrato.id, tipoEvento, { de: contrato.status, para: ESTADOS.PRONTO, usuario, nota });
     return { resultado: tipoEvento };
 }
@@ -339,6 +340,9 @@ async function concluir(db, { contrato, urlAssinado = null }) {
         } catch (e) { console.warn('[contratos] previsão no caixa após assinatura falhou:', e.message); }
         // fase 5a: liga a cobrança automática (Asaas/Cora) no padrão da empresa
         await require('./cobranca').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
+        // fase 5b: agenda das visitas preventivas/PMOC e aviso ao CRM (negócio fica em "Fechou")
+        await require('./visitas').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
+        await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: 'assinado' });
     }
     return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
 }

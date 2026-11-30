@@ -446,6 +446,8 @@ const contratosRouter = require('./routes/contratos');
 // Contratos, fase 2: esteira (rascunho, validacao, aprovacao) antes do roteador principal
 app.use('/api/contratos', require('./routes/contratos-alteracoes')); // fase 4: aditivos, renovação, reajuste, pedidos
 app.use('/api/contratos', require('./routes/contratos-cobranca')); // fase 5a: cobrança automática (Asaas/Cora)
+app.use('/api/contratos', require('./routes/contratos-visitas')); // fase 5b: visitas preventivas/PMOC
+app.use('/api/sla', require('./routes/sla')); // fase 5b: SLA dos chamados
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao
@@ -587,6 +589,20 @@ cron.schedule('20 6 * * *', async () => {
         console.log('[contratos-fase4] rotina diária:', JSON.stringify(r));
     } catch (e) { console.error('[contratos-fase4] rotina diária falhou:', e.message); }
 }, { timezone: 'America/Sao_Paulo' });
+
+// Fase 5b: visitas preventivas (agenda, chamado 7 dias antes, realizadas), SLA a cada 15 min, avisos ao CRM a cada 10 min
+cron.schedule('35 6 * * *', async () => {
+    try { console.log('[visitas] rotina:', JSON.stringify(await require('./services/contratos/visitas').rotinaDiaria(require('./database')))); }
+    catch (e) { console.error('[visitas] rotina falhou:', e.message); }
+}, { timezone: 'America/Sao_Paulo' });
+cron.schedule('*/15 * * * *', async () => {
+    try { const r = await require('./services/chamados/sla').rotina(require('./database')); if (r.alertas || r.prazos) console.log('[sla]', JSON.stringify(r)); }
+    catch (e) { console.error('[sla] rotina falhou:', e.message); }
+});
+cron.schedule('*/10 * * * *', async () => {
+    try { const r = await require('./services/crm/avisarCrm').enviarPendentes(require('./database')); if (r.enviados || r.falhas) console.log('[crm] avisos:', JSON.stringify(r)); }
+    catch (e) { console.error('[crm] avisos falharam:', e.message); }
+});
 
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
 if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {

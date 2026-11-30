@@ -43,7 +43,30 @@
     $('alteracoesContent').innerHTML = h || '<div class="empty">Nenhuma alteração por enquanto. Precisa de mais um serviço? Use "Adicionar serviço".</div>';
   }
 
+  /* fase 5b: próximas visitas preventivas/PMOC */
+  function carregarVisitas() {
+    return api('/contracts/visitas').then(function (r) {
+      var d = r.data || { proximas: [], ultimas: [] };
+      var el = $('visitasPortal');
+      if (!el) {
+        var sec = $('secaoAlteracoes');
+        if (!sec) return;
+        el = document.createElement('div'); el.className = 'section'; el.id = 'visitasPortal';
+        sec.parentNode.insertBefore(el, sec);
+      }
+      if (!d.proximas.length && !d.ultimas.length) { el.hidden = true; return; }
+      el.hidden = false;
+      var prox = d.proximas[0];
+      el.innerHTML = '<h2>Visitas preventivas</h2>'
+        + (prox ? '<p style="margin:0 0 10px;font-size:.95rem">Próxima visita: <strong>' + fmtDate(prox.data) + '</strong> (contrato ' + escapeHtml(prox.contrato_id) + ')'
+          + (prox.tecnico ? ' · técnico ' + escapeHtml(prox.tecnico) : prox.confirmada ? ' · a Renostter vai confirmar o técnico' : '') + '</p>' : '')
+        + (d.proximas.length > 1 ? '<p style="margin:0 0 6px;color:var(--text-secondary);font-size:.85rem">Depois: ' + d.proximas.slice(1).map(function (v) { return fmtDate(v.data); }).join(' · ') + '</p>' : '')
+        + (d.ultimas.length ? '<p style="margin:0;color:var(--text-secondary);font-size:.85rem">Realizadas: ' + d.ultimas.map(function (v) { return fmtDate(v.data); }).join(' · ') + '</p>' : '');
+    }).catch(function () { /* sem visitas: segue */ });
+  }
+
   function carregar() {
+    carregarVisitas();
     return api('/contracts/alteracoes').then(function (r) { dados = r.data || dados; render(); })
       .catch(function (e) { $('alteracoesContent').innerHTML = '<div class="empty">Erro: ' + escapeHtml(e.message) + '</div>'; });
   }

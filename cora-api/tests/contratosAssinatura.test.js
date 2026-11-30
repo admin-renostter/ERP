@@ -127,7 +127,8 @@ T('enviar -> aceite no portal -> Autentique -> assinado: ativo e PDF assinado no
     assert.equal(Number(noPortal.tem_assinado), 1);
 
     const eventos = (await Esteira.painel(db, TN, id)).eventos.map((e) => e.tipo).reverse();
-    assert.deepEqual(eventos, ['criado', 'submetido', 'enviado', 'aceite', 'autentique_criado', 'assinado']);
+    // fase 5b: contrato PMOC ativo já agenda as visitas preventivas
+    assert.deepEqual(eventos, ['criado', 'submetido', 'enviado', 'aceite', 'autentique_criado', 'assinado', 'visitas_agendadas']);
     assert.equal((await Assinatura.usoDoMes(db)).usados >= 1, true);
 });
 

@@ -211,6 +211,9 @@ function respostaFase4(res, e) {
 router.get('/contracts/alteracoes', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try { return res.json({ success: true, data: await Alteracoes.doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));
+router.get('/contracts/visitas', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try { return res.json({ success: true, data: await require('../services/contratos/visitas').doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+}));
 router.get('/contracts/servicos', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try { return res.json({ success: true, data: await Alteracoes.servicosPortal(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));

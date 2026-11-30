@@ -1,0 +1,182 @@
+/**
+ * Fase 5b — SLA dos chamados (prazos do contrato do cliente, contados em horário comercial).
+ *
+ * Prazos: contrato ATIVO do cliente (sla_resposta_horas / sla_resolucao_horas); sem contrato, os padrões
+ * SLA_SEM_CONTRATO_RESPOSTA_HORAS (24) e SLA_SEM_CONTRATO_SOLUCAO_HORAS (72). Prioridade Crítica conta horas corridas.
+ * "Resposta" = técnico atribuído ou chamado saiu de Aberto. "Solução" = Resolvido/Fechado.
+ * Visitas preventivas abertas pela agenda do contrato não entram no SLA (têm data marcada).
+ *
+ * A rotina (a cada 15 min) calcula os prazos de quem ainda não tem, registra resposta/solução,
+ * marca estouro e manda à equipe um aviso único por chamado aos 80% e ao estourar.
+ */
+const Relogio = require('./horarioComercial');
+
+const ABERTOS_FIM = ['Resolvido', 'Fechado', 'Cancelado'];
+const H = 3600000;
+
+function quando(v) {
+    if (!v) return null;
+    if (v instanceof Date) return v;
+    const s = String(v).trim();
+    const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+    return isNaN(d) ? null : d;
+}
+const critico = (p) => /cr[ií]tic/i.test(String(p || ''));
+const json = (s, padrao) => { try { return s ? (typeof s === 'object' ? s : JSON.parse(s)) : padrao; } catch (_) { return padrao; } };
+const fmt = (d) => d ? new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—';
+
+let carteiro = (m) => require('../Mailer').enviarEmail(m);
+function _usarMailer(f) { carteiro = f || ((m) => require('../Mailer').enviarEmail(m)); }
+
+function ehVisitaPreventiva(ch) {
+    const d = json(ch.dados_json, {});
+    return d && d.origem === 'visita_contrato';
+}
+
+/** Prazos que valem para o chamado (contrato ativo mais recente do cliente). */
+async function regraDoChamado(db, ch) {
+    const c = ch.cliente_id ? await db.dbGet(`SELECT id, sla_resposta_horas, sla_resolucao_horas FROM contratos
+        WHERE cliente_id = ? AND status = 'Ativo' AND sla_resposta_horas IS NOT NULL ORDER BY data_inicio DESC LIMIT 1`, [ch.cliente_id]) : null;
+    return {
+        contrato_id: c ? c.id : null,
+        resposta: Number(c && c.sla_resposta_horas) || Number(process.env.SLA_SEM_CONTRATO_RESPOSTA_HORAS) || 24,
+        solucao: Number(c && c.sla_resolucao_horas) || Number(process.env.SLA_SEM_CONTRATO_SOLUCAO_HORAS) || 72,
+        corrido: critico(ch.prioridade),
+    };
+}
+
+function situacaoAgora(ch, agora = new Date()) {
+    const corrido = critico(ch.prioridade);
+    const abertura = quando(ch.data_abertura);
+    const out = {};
+    for (const [k, ate, feito, horas] of [['resposta', ch.sla_resposta_ate, ch.sla_respondido_em, ch.sla_resposta_horas], ['solucao', ch.sla_solucao_ate, ch.sla_resolvido_em, ch.sla_solucao_horas]]) {
+        const limite = quando(ate);
+        if (!limite || !abertura) { out[k] = null; continue; }
+        const fim = quando(feito);
+        const usado = Relogio.horasEntre(abertura, fim || agora, { corrido });
+        const pct = Math.round((usado / Math.max(Number(horas) || 1, 0.01)) * 100);
+        out[k] = { ate: limite.toISOString(), feito_em: fim ? fim.toISOString() : null, horas: Number(horas), usado: Math.round(usado * 10) / 10, pct,
+            estado: fim ? (fim <= limite ? 'cumprido' : 'estourado') : (agora > limite ? 'estourado' : pct >= 80 ? 'em_risco' : 'no_prazo') };
+    }
+    return out;
+}
+
+async function avisarEquipe(linhas) {
+    const para = String(process.env.CHAMADOS_AVISOS_EMAIL || process.env.CONTRATOS_AVISOS_EMAIL || process.env.CONTRATOS_REPRESENTANTE_EMAIL || '')
+        .split(/[,;\s]+/).filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+    if (!para.length || !linhas.length) return { mode: 'sem_destinatario' };
+    const url = `${String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '')}/crm/admin/tickets.html`;
+    const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:600px;margin:auto;color:#12303f">
+<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
+<h2 style="margin:4px 0 12px">SLA dos chamados</h2><ul>${linhas.map((l) => `<li style="margin-bottom:6px">${l}</li>`).join('')}</ul>
+<p><a href="${url}">Abrir os chamados</a></p></div>`;
+    try { return (await carteiro({ to: para.join(','), subject: `SLA: ${linhas.length} chamado(s) pedem atenção`, html, text: linhas.map((l) => '- ' + l.replace(/<[^>]+>/g, '')).join('\n') })) || { mode: 'log' }; }
+    catch (e) { console.warn('[sla] e-mail falhou:', e.message); return { mode: 'falhou' }; }
+}
+
+async function rotina(db, { agora = new Date() } = {}) {
+    const out = { prazos: 0, respondidos: 0, resolvidos: 0, alertas: 0 };
+    const alertas = [];
+    const desde = new Date(agora.getTime() - 120 * 86400000);
+    const lista = await db.dbAll(`SELECT ch.*, c.nome AS cliente_nome FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id
+        WHERE COALESCE(ch.deleted, 0) = 0 AND (ch.sla_estado IS NULL OR ch.sla_estado = 'aberto') AND ch.data_abertura >= ? ORDER BY ch.data_abertura LIMIT 2000`, [desde]);
+    for (const ch of lista) {
+        const abertura = quando(ch.data_abertura);
+        if (!abertura) continue;
+        if (ehVisitaPreventiva(ch)) { await db.dbRun(`UPDATE chamados SET sla_estado = 'nao_aplica' WHERE id = ?`, [ch.id]); continue; }
+        if (!ch.sla_resposta_ate) {
+            const r = await regraDoChamado(db, ch);
+            ch.sla_resposta_horas = r.resposta; ch.sla_solucao_horas = r.solucao;
+            ch.sla_resposta_ate = Relogio.somarHoras(abertura, r.resposta, { corrido: r.corrido });
+            ch.sla_solucao_ate = Relogio.somarHoras(abertura, r.solucao, { corrido: r.corrido });
+            await db.dbRun(`UPDATE chamados SET sla_contrato_id = ?, sla_resposta_horas = ?, sla_solucao_horas = ?, sla_resposta_ate = ?, sla_solucao_ate = ?, sla_estado = 'aberto' WHERE id = ?`,
+                [r.contrato_id, r.resposta, r.solucao, ch.sla_resposta_ate, ch.sla_solucao_ate, ch.id]);
+            out.prazos++;
+        }
+        const mudou = quando(ch.updated_at);
+        const marco = mudou && mudou >= abertura && mudou <= agora ? mudou : agora;
+        if (!ch.sla_respondido_em && (ch.tecnico_id || !['Aberto', 'Reaberto'].includes(ch.status))) {
+            ch.sla_respondido_em = marco;
+            await db.dbRun('UPDATE chamados SET sla_respondido_em = ? WHERE id = ?', [marco, ch.id]);
+            out.respondidos++;
+        }
+        if (ABERTOS_FIM.includes(ch.status)) {
+            const fim = ch.status === 'Cancelado' ? null : (quando(ch.data_conclusao) || marco);
+            const s = situacaoAgora({ ...ch, sla_resolvido_em: fim }, agora);
+            await db.dbRun(`UPDATE chamados SET sla_resolvido_em = ?, sla_estado = ?, sla_resposta_resultado = ?, sla_solucao_resultado = ? WHERE id = ?`,
+                [fim, ch.status === 'Cancelado' ? 'cancelado' : 'encerrado', s.resposta && s.resposta.estado, ch.status === 'Cancelado' ? 'cancelado' : s.solucao && s.solucao.estado, ch.id]);
+            out.resolvidos++;
+            continue;
+        }
+        // alertas únicos: r80, r100, s80, s100
+        const s = situacaoAgora(ch, agora);
+        const flags = new Set(String(ch.sla_alertas || '').split(',').filter(Boolean));
+        const novos = [];
+        const nome = `<b>${ch.numero || ch.id}</b> ${String(ch.titulo || '').slice(0, 60)} (${ch.cliente_nome || 'sem cliente'})`;
+        if (s.resposta && !ch.sla_respondido_em) {
+            if (s.resposta.estado === 'estourado' && !flags.has('r100')) { novos.push('r100', 'r80'); alertas.push(`${nome}: <b>prazo de resposta estourado</b> (era ${fmt(s.resposta.ate)}). Atribua um técnico.`); }
+            else if (s.resposta.estado === 'em_risco' && !flags.has('r80')) { novos.push('r80'); alertas.push(`${nome}: resposta vence ${fmt(s.resposta.ate)} (${s.resposta.pct}% do prazo).`); }
+        }
+        if (s.solucao) {
+            if (s.solucao.estado === 'estourado' && !flags.has('s100')) { novos.push('s100', 's80'); alertas.push(`${nome}: <b>prazo de solução estourado</b> (era ${fmt(s.solucao.ate)}).`); }
+            else if (s.solucao.estado === 'em_risco' && !flags.has('s80')) { novos.push('s80'); alertas.push(`${nome}: solução vence ${fmt(s.solucao.ate)} (${s.solucao.pct}% do prazo).`); }
+        }
+        if (novos.length) {
+            novos.forEach((f) => flags.add(f));
+            await db.dbRun('UPDATE chamados SET sla_alertas = ? WHERE id = ?', [[...flags].join(','), ch.id]);
+            out.alertas++;
+        }
+    }
+    if (alertas.length) await avisarEquipe(alertas);
+    return out;
+}
+
+/** Painel: cumprimento no período e chamados abertos em risco/estourados. */
+async function resumo(db, tenant, { dias = 30, agora = new Date() } = {}) {
+    const desde = new Date(agora.getTime() - Math.min(Math.max(Number(dias) || 30, 1), 365) * 86400000);
+    const rows = await db.dbAll(`SELECT ch.id, ch.numero, ch.titulo, ch.prioridade, ch.status, ch.data_abertura, ch.tecnico_id, ch.cliente_id, ch.sla_resposta_ate, ch.sla_solucao_ate,
+            ch.sla_respondido_em, ch.sla_resolvido_em, ch.sla_resposta_horas, ch.sla_solucao_horas, ch.sla_estado, ch.sla_resposta_resultado, ch.sla_solucao_resultado,
+            c.nome AS cliente, COALESCE(u.name, u.nome) AS tecnico
+        FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
+        WHERE COALESCE(ch.tenant_id, ?) = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.sla_resposta_ate IS NOT NULL AND ch.data_abertura >= ?`, [tenant, tenant, desde]);
+    const taxa = (lista, campo) => {
+        const fechados = lista.filter((r) => r[campo] === 'cumprido' || r[campo] === 'estourado');
+        return { medidos: fechados.length, cumpridos: fechados.filter((r) => r[campo] === 'cumprido').length,
+            pct: fechados.length ? Math.round(fechados.filter((r) => r[campo] === 'cumprido').length / fechados.length * 100) : null };
+    };
+    const comEstado = rows.map((r) => {
+        const s = situacaoAgora(r, agora);
+        return { ...r, resposta: s.resposta, solucao: s.solucao, r_res: r.sla_resposta_resultado || (s.resposta && r.sla_respondido_em ? s.resposta.estado : null), r_sol: r.sla_solucao_resultado || null };
+    });
+    const agrupa = (chave, rotulo) => {
+        const m = new Map();
+        for (const r of comEstado) {
+            const k = r[chave] || '—';
+            if (!m.has(k)) m.set(k, []);
+            m.get(k).push(r);
+        }
+        return [...m.entries()].map(([k, l]) => ({ [rotulo]: k, chamados: l.length, resposta: taxa(l, 'r_res'), solucao: taxa(l, 'r_sol') }))
+            .sort((a, b) => b.chamados - a.chamados).slice(0, 15);
+    };
+    const abertos = comEstado.filter((r) => r.sla_estado === 'aberto' && !ABERTOS_FIM.includes(r.status));
+    const atencao = abertos.filter((r) => ['em_risco', 'estourado'].includes(r.solucao && r.solucao.estado) || (!r.sla_respondido_em && ['em_risco', 'estourado'].includes(r.resposta && r.resposta.estado)))
+        .map((r) => ({ id: r.id, numero: r.numero || r.id, titulo: r.titulo, cliente: r.cliente, tecnico: r.tecnico, prioridade: r.prioridade, status: r.status,
+            resposta: r.sla_respondido_em ? null : r.resposta, solucao: r.solucao }))
+        .sort((a, b) => String((a.resposta || a.solucao || {}).ate).localeCompare(String((b.resposta || b.solucao || {}).ate))).slice(0, 30);
+    return {
+        periodo_dias: Number(dias) || 30, chamados: rows.length, abertos: abertos.length,
+        resposta: taxa(comEstado, 'r_res'), solucao: taxa(comEstado, 'r_sol'),
+        atencao, por_cliente: agrupa('cliente', 'cliente'), por_tecnico: agrupa('tecnico', 'tecnico'),
+        regra: 'Horário comercial: seg–sex 8h–18h, sábado 8h–12h, sem feriados nacionais. Crítica conta 24h.',
+    };
+}
+
+async function doChamado(db, tenant, id, { agora = new Date() } = {}) {
+    const ch = await db.dbGet(`SELECT * FROM chamados WHERE id = ? AND COALESCE(tenant_id, ?) = ?`, [id, tenant, tenant]);
+    if (!ch) { const e = new Error('Chamado não encontrado.'); e.status = 404; e.code = 'NAO_ENCONTRADO'; throw e; }
+    if (ch.sla_estado === 'nao_aplica') return { aplica: false, motivo: 'Visita preventiva agendada pelo contrato.' };
+    if (!ch.sla_resposta_ate) return { aplica: true, calculado: false };
+    return { aplica: true, calculado: true, contrato_id: ch.sla_contrato_id, critico: critico(ch.prioridade), ...situacaoAgora(ch, agora) };
+}
+
+module.exports = { rotina, resumo, doChamado, situacaoAgora, regraDoChamado, _usarMailer };
