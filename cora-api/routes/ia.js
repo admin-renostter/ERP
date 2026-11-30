@@ -14,6 +14,9 @@
  * IA-3 Financeiro:
  *   GET  /api/ia/financeiro          números de agora + último resumo da IA
  *   POST /api/ia/financeiro/resumo   gera o resumo da semana agora
+ * IA-4 Pergunte ao ERP:
+ *   GET  /api/ia/perguntar   exemplos do seu perfil + suas últimas perguntas
+ *   POST /api/ia/perguntar   { pergunta } → a IA escolhe uma consulta pronta; volta resposta + tabela
  */
 const express = require('express');
 const db = require('../database');
@@ -22,11 +25,13 @@ const IA = require('../services/ia/cliente');
 const Chamados = require('../services/ia/chamados');
 const Contratos = require('../services/ia/contratos');
 const Financeiro = require('../services/ia/financeiro');
+const Pergunte = require('../services/ia/pergunte');
 
 const router = express.Router();
 const GESTAO = requireRole('admin', 'superadmin');
 const EQUIPE = requireRole('admin', 'superadmin', 'tech', 'financeiro');
 const ATENDE = requireRole('admin', 'superadmin', 'tech');
+const PERGUNTA = requireRole('admin', 'superadmin', 'tech', 'financeiro');
 const COMERCIAL = requireRole('admin', 'superadmin', 'financeiro');
 const usuarioDe = (req) => ({ id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null });
 const tenantDe = (req) => req.tenantId || req.auditInfo?.tenantId || 'tnt_default';
@@ -66,5 +71,9 @@ router.post('/contratos/:id/resumo/aprovar', GESTAO, responder((req) => Contrato
 
 router.get('/financeiro', COMERCIAL, responder((req) => Financeiro.painel(db, { tenant: tenantDe(req) })));
 router.post('/financeiro/resumo', COMERCIAL, responder((req) => Financeiro.gerar(db, { tenant: tenantDe(req), usuario: usuarioDe(req) })));
+
+const comPapel = (req) => ({ ...usuarioDe(req), role: (req.auditInfo && req.auditInfo.role) || (req.user && req.user.role) || null });
+router.get('/perguntar', PERGUNTA, responder((req) => Pergunte.inicio(db, { usuario: comPapel(req), tenant: tenantDe(req) })));
+router.post('/perguntar', PERGUNTA, responder((req) => Pergunte.perguntar(db, { pergunta: req.body && req.body.pergunta, usuario: comPapel(req), tenant: tenantDe(req) })));
 
 module.exports = router;
