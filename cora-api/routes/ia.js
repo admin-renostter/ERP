@@ -6,17 +6,24 @@
  *   GET  /api/ia/chamados/:id             últimas sugestões guardadas
  *   POST /api/ia/chamados/:id/classificar categoria, prioridade, equipamento, perguntas ao cliente
  *   POST /api/ia/chamados/:id/resumo      resumo para o cliente + registro técnico
+ * IA-2 Contratos:
+ *   POST /api/ia/contratos/:id/rascunho         { texto } → proposta de tipo, cobrança e itens (preço do catálogo)
+ *   GET  /api/ia/contratos/:id/resumo           resumo em linguagem simples (e se está aprovado/atual)
+ *   POST /api/ia/contratos/:id/resumo           gera de novo
+ *   POST /api/ia/contratos/:id/resumo/aprovar   Admin libera para o portal
  */
 const express = require('express');
 const db = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const IA = require('../services/ia/cliente');
 const Chamados = require('../services/ia/chamados');
+const Contratos = require('../services/ia/contratos');
 
 const router = express.Router();
 const GESTAO = requireRole('admin', 'superadmin');
 const EQUIPE = requireRole('admin', 'superadmin', 'tech', 'financeiro');
 const ATENDE = requireRole('admin', 'superadmin', 'tech');
+const COMERCIAL = requireRole('admin', 'superadmin', 'financeiro');
 const usuarioDe = (req) => ({ id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null });
 const tenantDe = (req) => req.tenantId || req.auditInfo?.tenantId || 'tnt_default';
 
@@ -47,5 +54,10 @@ router.post('/teste', GESTAO, responder(async (req) => {
 router.get('/chamados/:id', EQUIPE, responder((req) => Chamados.sugestoes(db, { chamadoId: req.params.id, tenant: tenantDe(req) })));
 router.post('/chamados/:id/classificar', ATENDE, responder((req) => Chamados.classificar(db, { chamadoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
 router.post('/chamados/:id/resumo', ATENDE, responder((req) => Chamados.resumir(db, { chamadoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
+
+router.post('/contratos/:id/rascunho', COMERCIAL, responder((req) => Contratos.sugerirRascunho(db, { contratoId: req.params.id, texto: req.body && req.body.texto, usuario: usuarioDe(req), tenant: tenantDe(req) })));
+router.get('/contratos/:id/resumo', COMERCIAL, responder((req) => Contratos.obterResumo(db, { contratoId: req.params.id, tenant: tenantDe(req) })));
+router.post('/contratos/:id/resumo', COMERCIAL, responder((req) => Contratos.gerarResumo(db, { contratoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
+router.post('/contratos/:id/resumo/aprovar', GESTAO, responder((req) => Contratos.aprovarResumo(db, { contratoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
 
 module.exports = router;

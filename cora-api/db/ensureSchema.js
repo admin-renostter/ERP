@@ -446,6 +446,10 @@ const STATEMENTS = [
         criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_ia_sugestoes_entidade ON ia_sugestoes(entidade, entidade_id, criado_em)`,
+    // IA-2: resumo do contrato em linguagem simples (aprovado por Admin antes de aparecer no portal)
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS resumo_cliente_json TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS resumo_aprovado_em TIMESTAMP`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS resumo_aprovado_por TEXT`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.

@@ -329,6 +329,17 @@ function abrirAceite(id) {
     ['Contrato', escapeHtml(c.id)], ['Valor', fmtCurrency(c.valor_mensal)], ['Cobrança', escapeHtml(freq)],
     ['Vigência', `${fmtDate(c.data_inicio)} a ${fmtDate(c.data_fim)}`],
   ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  // IA-2: resumo em linguagem simples, só quando a Renostter aprovou
+  const boxIA = document.getElementById('aceiteResumoIA');
+  boxIA.hidden = true; boxIA.innerHTML = '';
+  api(`/contracts/${encodeURIComponent(c.id)}/resumo`).then((r) => {
+    const d = r && r.data;
+    if (!d || !d.pontos || !d.pontos.length || contratoEmAceite !== c) return;
+    boxIA.innerHTML = '<strong style="display:block;margin-bottom:6px">Entenda o contrato em poucas linhas</strong>'
+      + d.pontos.map((p) => `<div style="margin-top:6px"><strong>${escapeHtml(p.titulo)}</strong><div>${escapeHtml(p.texto)}</div></div>`).join('')
+      + '<p style="margin:10px 0 0;font-size:.78rem;color:var(--text-secondary)">Este resumo ajuda a ler o contrato, mas não o substitui: vale o que está escrito no PDF.</p>';
+    boxIA.hidden = false;
+  }).catch(() => { /* sem resumo: segue só com o PDF */ });
   document.getElementById('aceiteConcordo').checked = false;
   document.getElementById('aceiteBtn').disabled = true;
   document.getElementById('aceiteErro').style.display = 'none';

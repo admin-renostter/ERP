@@ -181,6 +181,12 @@ router.get('/contracts/:id/pdf', portalAuthMiddleware, asyncHandler(async (req, 
     }
 }));
 
+/** IA-2: resumo do contrato em linguagem simples, só se a Renostter aprovou e o contrato não mudou. */
+router.get('/contracts/:id/resumo', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    const r = await require('../services/ia/contratos').resumoParaPortal(require('../database'), { clienteId: req.portalUser.cliente_id, contratoId: req.params.id });
+    return res.json({ success: true, data: r });
+}));
+
 /** Fase 3: "Aceitar e assinar" → registra o aceite e devolve o link de assinatura na Autentique. */
 router.post('/contracts/:id/aceitar', portalAuthMiddleware, asyncHandler(async (req, res) => {
     if (req.body?.concordo !== true) return res.status(400).json({ success: false, error: 'Confirme que leu e concorda com o contrato.', code: 'SEM_CONCORDANCIA' });
