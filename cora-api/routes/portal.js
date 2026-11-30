@@ -262,6 +262,8 @@ router.post('/tickets', portalAuthMiddleware, validate(schemas.portalTicket), as
     const result = await PortalService.createTicket(req.portalUser.id, {
         titulo, descricao, categoria, prioridade, equipamento_id,
     });
+    // IA-1: sugestão de categoria e prioridade para a equipe (não muda o chamado; não atrasa a resposta)
+    require('../services/ia/chamados').classificarEmSegundoPlano(require('../database'), { chamadoId: result && result.id });
     return res.status(201).json({ success: true, data: result });
 }));
 

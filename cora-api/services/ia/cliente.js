@@ -29,7 +29,7 @@ const config = () => ({
     chave: process.env.IA_API_KEY || '',
     modelo: process.env.IA_MODELO || 'auto',
     limiteHora: Math.max(1, Number(process.env.IA_LIMITE_HORA) || 60),
-    timeoutMs: Math.max(3000, Number(process.env.IA_TIMEOUT_MS) || 30000),
+    timeoutMs: Math.max(3000, Number(process.env.IA_TIMEOUT_MS) || 45000),
 });
 
 let transporte = (url, opts) => fetch(url, opts);
@@ -75,7 +75,7 @@ async function usosNaUltimaHora(db, usuarioId) {
  * Pergunta à IA. `texto` e `sistema` passam pela máscara; a resposta volta restaurada.
  * Com json=true, `json` traz o objeto (ou erro IA_RESPOSTA_INVALIDA se não vier JSON).
  */
-async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascara = {}, usuario = {}, tenant = 'tnt_default', maxTokens = 600, temperatura = 0.2 }) {
+async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascara = {}, usuario = {}, tenant = 'tnt_default', maxTokens = 600, temperatura = 0.2, modelo = null }) {
     const c = config();
     if (!c.ativa) throw erro('IA_DESLIGADA', 'A IA do ERP está desligada.', 503);
     if (!c.chave) throw erro('IA_SEM_CHAVE', 'A IA do ERP não está configurada (IA_API_KEY).', 503);
@@ -94,7 +94,12 @@ async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascar
         const r = await transporte(`${c.url}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.chave}` },
-            body: JSON.stringify({ model: c.modelo, messages: mensagens, max_tokens: maxTokens, temperature: temperatura }),
+            // json: pede JSON ao roteador; modelo que ignora o formato é trocado por outro lá mesmo.
+            // max_tokens com folga: modelos que "pensam" gastam parte da resposta raciocinando.
+            body: JSON.stringify({
+                model: modelo || c.modelo, messages: mensagens, max_tokens: Math.max(maxTokens, 1200), temperature: temperatura,
+                ...(json ? { response_format: { type: 'json_object' } } : {}),
+            }),
             signal: AbortSignal.timeout(c.timeoutMs),
         });
         const corpo = await r.json().catch(() => ({}));

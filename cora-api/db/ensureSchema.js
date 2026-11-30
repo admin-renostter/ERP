@@ -433,6 +433,19 @@ const STATEMENTS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_ia_uso_usuario ON ia_uso(usuario_id, criado_em)`,
     `CREATE INDEX IF NOT EXISTS idx_ia_uso_data ON ia_uso(criado_em)`,
+    // IA-1: sugestões guardadas (classificação e resumo de chamados); quem aplica é a pessoa
+    `CREATE TABLE IF NOT EXISTS ia_sugestoes (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        entidade TEXT NOT NULL,
+        entidade_id TEXT NOT NULL,
+        tarefa TEXT NOT NULL,
+        dados_json TEXT NOT NULL,
+        modelo TEXT,
+        usuario_id TEXT,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_ia_sugestoes_entidade ON ia_sugestoes(entidade, entidade_id, criado_em)`,
     // Coluna tenant_id nas tabelas filtradas por empresa (infra/tenantAwareDb.js →
     // KNOWN_TENANT_TABLES). Sem ela: "column tenant_id does not exist" (500) em
     // clientes, cobranças, aprovações... Registros existentes ficam na empresa padrão.

@@ -2,14 +2,21 @@
  * IA do ERP — status e teste (Admin).
  *   GET  /api/ia/status   ligada? configurada? uso nas últimas 24h, modelos que responderam
  *   POST /api/ia/teste    pergunta curta para conferir a conexão (dado pessoal de exemplo vai mascarado)
+ * IA-1 Chamados (equipe e técnico):
+ *   GET  /api/ia/chamados/:id             últimas sugestões guardadas
+ *   POST /api/ia/chamados/:id/classificar categoria, prioridade, equipamento, perguntas ao cliente
+ *   POST /api/ia/chamados/:id/resumo      resumo para o cliente + registro técnico
  */
 const express = require('express');
 const db = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const IA = require('../services/ia/cliente');
+const Chamados = require('../services/ia/chamados');
 
 const router = express.Router();
 const GESTAO = requireRole('admin', 'superadmin');
+const EQUIPE = requireRole('admin', 'superadmin', 'tech', 'financeiro');
+const ATENDE = requireRole('admin', 'superadmin', 'tech');
 const usuarioDe = (req) => ({ id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null });
 const tenantDe = (req) => req.tenantId || req.auditInfo?.tenantId || 'tnt_default';
 
@@ -36,5 +43,9 @@ router.post('/teste', GESTAO, responder(async (req) => {
     });
     return { resposta: r.json, modelo: r.modelo, ms: r.ms };
 }));
+
+router.get('/chamados/:id', EQUIPE, responder((req) => Chamados.sugestoes(db, { chamadoId: req.params.id, tenant: tenantDe(req) })));
+router.post('/chamados/:id/classificar', ATENDE, responder((req) => Chamados.classificar(db, { chamadoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
+router.post('/chamados/:id/resumo', ATENDE, responder((req) => Chamados.resumir(db, { chamadoId: req.params.id, usuario: usuarioDe(req), tenant: tenantDe(req) })));
 
 module.exports = router;
