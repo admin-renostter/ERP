@@ -46,7 +46,7 @@
     var igual = t && t.category === c.categoria && t.priority === c.prioridade;
     return '<div style="margin:6px 0">'
       + '<div style="font-size:.85rem"><strong>Sugestão:</strong> ' + esc(CAT[c.categoria] || c.categoria) + ' · prioridade <strong>' + esc(PRIO[c.prioridade] || c.prioridade) + '</strong>'
-      + (c.confianca != null ? ' <span style="color:var(--text-secondary);font-size:.75rem">(confiança ' + Math.round(c.confianca * 100) + '%)</span>' : '') + '</div>'
+      + (c.confianca > 0 ? ' <span style="color:var(--text-secondary);font-size:.75rem">(confiança ' + Math.round(c.confianca * 100) + '%)</span>' : '') + '</div>'
       + (c.motivo ? '<div style="font-size:.8rem;color:var(--text-secondary);margin-top:2px">' + esc(c.motivo) + '</div>' : '')
       + linhaEquip(c.equipamento)
       + (c.perguntas && c.perguntas.length ? '<div style="font-size:.8rem;margin-top:6px"><strong>Perguntar ao cliente:</strong><ul style="margin:4px 0 0 18px;padding:0">' + c.perguntas.map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ul></div>' : '')

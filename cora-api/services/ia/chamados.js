@@ -123,9 +123,14 @@ async function resumir(db, { chamadoId, usuario = {}, tenant = 'tnt_default' }) 
     const sistema = [
         'Você redige o fechamento de atendimentos da Renostter (climatização).',
         'A partir do histórico, escreva:',
-        '1) "resumo_cliente": 2 a 4 frases simples para o cliente, sem jargão, dizendo o que foi feito e o que ele deve observar;',
+        '1) "resumo_cliente": 2 a 4 frases simples para o cliente, sem jargão, na primeira pessoa do plural ("fizemos", "recomendamos"), dizendo o que foi feito e o que ele deve observar;',
         '2) "registro_tecnico": {"servicos_executados": [...], "pecas_e_materiais": [...], "medicoes": [...], "recomendacoes": [...], "pendencias": [...]}',
         '   (frases curtas; use listas vazias quando não houver; este registro alimenta o histórico do equipamento e o PMOC).',
+        '   - servicos_executados: o que foi feito, como substantivo ("Desentupimento do dreno", "Limpeza da bandeja").',
+        '   - pecas_e_materiais: SOMENTE peças trocadas ou materiais consumidos (ex.: capacitor novo, carga de gás R-410A, filtro novo).',
+        '     Componentes que só foram limpos ou testados e ferramentas usadas NÃO entram aqui.',
+        '   - medicoes: SOMENTE valores medidos com unidade (pressão em psi, temperatura em °C, corrente em A, tensão em V).',
+        '     Duração de teste ou de visita NÃO é medição.',
         'Use só o que está no histórico. Não invente medições, peças ou valores. Português do Brasil.',
     ].join('\n');
     const texto = `Chamado: ${corta(chamado.titulo, 200)}\nPedido do cliente: ${corta(chamado.descricao, 1500)}\nStatus: ${chamado.status}\n`
