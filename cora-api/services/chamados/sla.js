@@ -10,10 +10,17 @@
  *
  * A rotina (a cada 15 min) calcula os prazos de quem ainda não tem, registra resposta/solução,
  * marca estouro e manda à equipe um aviso único por chamado aos 80% e ao estourar.
+ *
+ * Onda 2 — pausa: em "Aguardando Peça" o relógio da SOLUÇÃO para (a espera é do fornecedor/cliente,
+ * não da equipe). Ao sair do status, as horas paradas (em horário comercial) são somadas a
+ * sla_pausa_horas e o prazo de solução anda para frente. Peça parada há mais de
+ * SLA_PAUSA_ALERTA_DIAS (padrão 5) dias corridos gera um aviso único à equipe.
  */
 const Relogio = require('./horarioComercial');
 
 const ABERTOS_FIM = ['Resolvido', 'Fechado', 'Cancelado'];
+const PAUSA = ['Aguardando Peça', 'Aguardando Peca'];
+const pausaAlertaDias = () => { const n = Number(process.env.SLA_PAUSA_ALERTA_DIAS); return Number.isFinite(n) && n > 0 ? n : 5; };
 const H = 3600000;
 
 function quando(v) {
@@ -64,10 +71,15 @@ function situacaoAgora(ch, agora = new Date()) {
         const limite = quando(ate);
         if (!limite || !abertura) { out[k] = null; continue; }
         const fim = quando(feito);
-        const usado = Relogio.horasEntre(abertura, fim || agora, { corrido });
+        // pausa (só na solução): horas já paradas + a pausa em andamento
+        const pausadoDesde = k === 'solucao' && !fim ? quando(ch.sla_pausado_desde) : null;
+        const pausa = k === 'solucao' ? (Number(ch.sla_pausa_horas) || 0) + (pausadoDesde ? Relogio.horasEntre(pausadoDesde, agora, { corrido }) : 0) : 0;
+        const limiteEfetivo = pausadoDesde ? Relogio.somarHoras(limite, Relogio.horasEntre(pausadoDesde, agora, { corrido }), { corrido }) : limite;
+        const usado = Math.max(0, Relogio.horasEntre(abertura, fim || agora, { corrido }) - pausa);
         const pct = Math.round((usado / Math.max(Number(horas) || 1, 0.01)) * 100);
-        out[k] = { ate: limite.toISOString(), feito_em: fim ? fim.toISOString() : null, horas: Number(horas), usado: Math.round(usado * 10) / 10, pct,
-            estado: fim ? (fim <= limite ? 'cumprido' : 'estourado') : (agora > limite ? 'estourado' : pct >= 80 ? 'em_risco' : 'no_prazo') };
+        out[k] = { ate: limiteEfetivo.toISOString(), feito_em: fim ? fim.toISOString() : null, horas: Number(horas), usado: Math.round(usado * 10) / 10, pct,
+            pausa_horas: Math.round(pausa * 10) / 10, pausado: !!pausadoDesde,
+            estado: fim ? (fim <= limite ? 'cumprido' : 'estourado') : pausadoDesde ? 'pausado' : (agora > limite ? 'estourado' : pct >= 80 ? 'em_risco' : 'no_prazo') };
     }
     return out;
 }
@@ -106,6 +118,23 @@ async function rotina(db, { agora = new Date() } = {}) {
         }
         const mudou = quando(ch.updated_at);
         const marco = mudou && mudou >= abertura && mudou <= agora ? mudou : agora;
+        // Onda 2: pausa do relógio da solução em "Aguardando Peça"
+        const corridoCh = critico(ch.prioridade);
+        if (PAUSA.includes(ch.status) && !ch.sla_pausado_desde) {
+            ch.sla_pausado_desde = marco;
+            await db.dbRun('UPDATE chamados SET sla_pausado_desde = ? WHERE id = ?', [marco, ch.id]);
+            out.pausados = (out.pausados || 0) + 1;
+        } else if (!PAUSA.includes(ch.status) && ch.sla_pausado_desde) {
+            const desde = quando(ch.sla_pausado_desde);
+            const parado = desde ? Relogio.horasEntre(desde, marco, { corrido: corridoCh }) : 0;
+            const total = (Number(ch.sla_pausa_horas) || 0) + parado;
+            const novoAte = ch.sla_solucao_ate ? Relogio.somarHoras(quando(ch.sla_solucao_ate), parado, { corrido: corridoCh }) : null;
+            const flags = String(ch.sla_alertas || '').split(',').filter((f) => f && f !== 's80' && f !== 'p');
+            await db.dbRun('UPDATE chamados SET sla_pausado_desde = NULL, sla_pausa_horas = ?, sla_solucao_ate = ?, sla_alertas = ? WHERE id = ?',
+                [Math.round(total * 100) / 100, novoAte, flags.join(','), ch.id]);
+            ch.sla_pausado_desde = null; ch.sla_pausa_horas = total; ch.sla_solucao_ate = novoAte; ch.sla_alertas = flags.join(',');
+            out.retomados = (out.retomados || 0) + 1;
+        }
         if (!ch.sla_respondido_em && (ch.tecnico_id || !['Aberto', 'Reaberto'].includes(ch.status))) {
             ch.sla_respondido_em = marco;
             await db.dbRun('UPDATE chamados SET sla_respondido_em = ? WHERE id = ?', [marco, ch.id]);
@@ -128,7 +157,13 @@ async function rotina(db, { agora = new Date() } = {}) {
             if (s.resposta.estado === 'estourado' && !flags.has('r100')) { novos.push('r100', 'r80'); alertas.push(`${nome}: <b>prazo de resposta estourado</b> (era ${fmt(s.resposta.ate)}). Atribua um técnico.`); }
             else if (s.resposta.estado === 'em_risco' && !flags.has('r80')) { novos.push('r80'); alertas.push(`${nome}: resposta vence ${fmt(s.resposta.ate)} (${s.resposta.pct}% do prazo).`); }
         }
-        if (s.solucao) {
+        if (s.solucao && s.solucao.pausado) {
+            const desde = quando(ch.sla_pausado_desde);
+            if (desde && agora - desde > pausaAlertaDias() * 86400000 && !flags.has('p')) {
+                novos.push('p');
+                alertas.push(`${nome}: aguardando peça há mais de ${pausaAlertaDias()} dias (desde ${fmt(desde)}). Confira o pedido com o fornecedor.`);
+            }
+        } else if (s.solucao) {
             if (s.solucao.estado === 'estourado' && !flags.has('s100')) { novos.push('s100', 's80'); alertas.push(`${nome}: <b>prazo de solução estourado</b> (era ${fmt(s.solucao.ate)}).`); }
             else if (s.solucao.estado === 'em_risco' && !flags.has('s80')) { novos.push('s80'); alertas.push(`${nome}: solução vence ${fmt(s.solucao.ate)} (${s.solucao.pct}% do prazo).`); }
         }
@@ -146,7 +181,7 @@ async function rotina(db, { agora = new Date() } = {}) {
 async function resumo(db, tenant, { dias = 30, agora = new Date() } = {}) {
     const desde = new Date(agora.getTime() - Math.min(Math.max(Number(dias) || 30, 1), 365) * 86400000);
     const rows = await db.dbAll(`SELECT ch.id, ch.numero, ch.titulo, ch.prioridade, ch.status, ch.data_abertura, ch.tecnico_id, ch.cliente_id, ch.sla_resposta_ate, ch.sla_solucao_ate,
-            ch.sla_respondido_em, ch.sla_resolvido_em, ch.sla_resposta_horas, ch.sla_solucao_horas, ch.sla_estado, ch.sla_resposta_resultado, ch.sla_solucao_resultado,
+            ch.sla_respondido_em, ch.sla_resolvido_em, ch.sla_resposta_horas, ch.sla_solucao_horas, ch.sla_estado, ch.sla_resposta_resultado, ch.sla_solucao_resultado, ch.sla_pausado_desde, ch.sla_pausa_horas,
             c.nome AS cliente, COALESCE(u.name, u.nome) AS tecnico
         FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
         WHERE COALESCE(ch.tenant_id, ?) = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.sla_resposta_ate IS NOT NULL AND ch.data_abertura >= ?`, [tenant, tenant, desde]);

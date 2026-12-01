@@ -89,6 +89,8 @@ async function processar(db, body = {}) {
     if (ev.invoiceUrl && !cob.link_pagamento) set('link_pagamento', ev.invoiceUrl);
     if (novo) set('status', novo);
     if (vals.length) await db.dbRun(`UPDATE cobrancas SET ${sets.join(', ')} WHERE id = ?`, [...vals, cob.id]);
+    // Onda 2: conta a receber + caixa realizado acompanham a cobrança
+    await require('../financeiro/recebiveis').sincronizarCobranca(db, cob.id);
 
     if (novo === 'PAID' && cob.status !== 'PAID' && cob.contract_id) {
         const c = await db.dbGet('SELECT tenant_id FROM contratos WHERE id = ?', [cob.contract_id]);

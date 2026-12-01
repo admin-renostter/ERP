@@ -29,6 +29,7 @@ const COLECOES = {
     notifications:        { rotulo: 'notificação', ler: STAFF, gravar: STAFF, excluir: STAFF, limite: 2000 },
     auditlog:             { rotulo: 'registro de auditoria', ler: ADMIN, gravar: STAFF, excluir: [], soInclusao: true, limite: 5000 },
     proposals:            { rotulo: 'proposta', ler: STAFF, gravar: STAFF, excluir: GESTAO },
+    financial_categories: { rotulo: 'categoria financeira', ler: GESTAO, gravar: GESTAO, excluir: GESTAO },
 };
 
 // ids dos dados de demonstração do js/storage.js (ex.: inv1, sm12, sup3, fcat2): nunca importados

@@ -173,6 +173,9 @@ class CobrancaManager {
             }).catch(e => console.warn('[Email] Falha no envio automático:', e.message));
         }
 
+        // Onda 2: a cobrança vira conta a receber no livro único (fin_contas)
+        await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), cobrancaId);
+
         return {
             success: true,
             cobrancaId,
@@ -308,6 +311,7 @@ class CobrancaManager {
         );
 
         await this._audit(uId, 'cancelar', 'cobranca', cobrancaId, { previousStatus: cob.status }, null, uIp);
+        await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), cobrancaId);
         return { success: true };
     }
 
@@ -343,6 +347,9 @@ class CobrancaManager {
                     `UPDATE cobrancas SET ${updateFields.join(', ')} WHERE gateway_charge_id = ?`,
                     updateParams
                 );
+                // Onda 2: baixa da cobrança → conta paga + entrada realizada no caixa
+                const cobs = await require('./database').dbAll('SELECT id FROM cobrancas WHERE gateway_charge_id = ?', [event.chargeId]).catch(() => []);
+                for (const c of cobs) await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), c.id);
             }
         }
 

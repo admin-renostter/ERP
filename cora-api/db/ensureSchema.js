@@ -543,6 +543,38 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 2: pausa do SLA em "Aguardando Peça" (services/chamados/sla.js)
+    `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_pausado_desde TIMESTAMP`,
+    `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_pausa_horas NUMERIC(10, 2) DEFAULT 0`,
+    // Onda 2: recebível único — fin_contas é o livro de contas a pagar/receber (cobranças + lançamentos) e fin_fluxo_caixa o caixa realizado
+    `CREATE TABLE IF NOT EXISTS fin_contas (
+        id SERIAL PRIMARY KEY, tipo TEXT NOT NULL, descricao TEXT NOT NULL, cliente_id TEXT, fornecedor TEXT,
+        valor_inicial REAL NOT NULL, valor_final REAL, juros_por_dia REAL DEFAULT 0, dias_atraso INTEGER DEFAULT 0,
+        data_vencimento DATE NOT NULL, data_pagamento DATE, status TEXT DEFAULT 'aberto', categoria TEXT, tenant_id TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS fin_fluxo_caixa (
+        id SERIAL PRIMARY KEY, tipo TEXT NOT NULL, categoria TEXT NOT NULL, descricao TEXT, valor REAL NOT NULL, data DATE NOT NULL,
+        data_realizado DATE, status TEXT DEFAULT 'previsto', periodo TEXT, cliente_id TEXT, fornecedor TEXT, tenant_id TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS origem TEXT DEFAULT 'manual'`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS cobranca_id TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS ref_externa TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS fornecedor_id TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS contrato_id TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS chamado_id TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS valor_pago REAL`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS forma_pagamento TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS observacoes TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS criado_por TEXT`,
+    `ALTER TABLE fin_contas ADD COLUMN IF NOT EXISTS atualizado_por TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_fin_contas_cobranca ON fin_contas(cobranca_id) WHERE cobranca_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_fin_contas_ref ON fin_contas(tenant_id, ref_externa) WHERE ref_externa IS NOT NULL`,
+    `ALTER TABLE fin_fluxo_caixa ADD COLUMN IF NOT EXISTS conta_id INTEGER`,
+    `ALTER TABLE fin_fluxo_caixa ADD COLUMN IF NOT EXISTS origem TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_fin_caixa_conta ON fin_fluxo_caixa(conta_id) WHERE conta_id IS NOT NULL`,
     // Onda 1: dados que eram só do navegador (services/colecoes.js)
     `CREATE TABLE IF NOT EXISTS erp_colecoes (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
@@ -557,6 +589,18 @@ const STATEMENTS = [
         PRIMARY KEY (tenant_id, colecao, id)
     )`,
     `CREATE INDEX IF NOT EXISTS idx_erp_colecoes_lista ON erp_colecoes(tenant_id, colecao, atualizado_em) WHERE excluido_em IS NULL`,
+    // Onda 2: categorias financeiras padrão (antes eram só os dados de demonstração do navegador)
+    `INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por) VALUES
+        ('tnt_default', 'financial_categories', 'fcat1', '{"id":"fcat1","name":"Manutenção","type":"receita","color":"#2EA043"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat2', '{"id":"fcat2","name":"Instalação","type":"receita","color":"#00AEEF"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat3', '{"id":"fcat3","name":"Peças","type":"receita","color":"#FF6B00"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat4', '{"id":"fcat4","name":"PMOC","type":"receita","color":"#8B949E"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat_cob', '{"id":"fcat_cob","name":"Cobranças de contratos","type":"receita","color":"#1F6FEB"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat5', '{"id":"fcat5","name":"Salários","type":"despesa","color":"#DA3633"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat6', '{"id":"fcat6","name":"Fornecedores","type":"despesa","color":"#DA3633"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat7', '{"id":"fcat7","name":"Impostos","type":"despesa","color":"#8B949E"}'::jsonb, 'sistema', 'sistema'),
+        ('tnt_default', 'financial_categories', 'fcat8', '{"id":"fcat8","name":"Aluguel/Contas","type":"despesa","color":"#DA3633"}'::jsonb, 'sistema', 'sistema')
+        ON CONFLICT (tenant_id, colecao, id) DO NOTHING`,
     // Onda 1: verificação em duas etapas no servidor (services/DoisFatores.js)
     `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_secret TEXT`,
     `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_pendente TEXT`,

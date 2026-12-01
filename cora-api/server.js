@@ -443,6 +443,7 @@ app.use('/api/uploads', uploadsRouter);
 
 // ── Financeiro (Sprint 19 — 9 módulos baseados nas planilhas Cora) ──
 const financeiroRouter = require('./routes/financeiro');
+app.use('/api/financeiro/lancamentos', require('./routes/financeiro-lancamentos')); // Onda 2: recebível único
 app.use('/api/financeiro', financeiroRouter);
 
 // ── Contratos (Sprint 20 — UI + Pop-up Novo Contrato) ──
@@ -573,6 +574,7 @@ Rotinas.agendar(cron, '20 6 * * *', 'contratos.rotina_diaria', (db) => require('
 // Fase 5b: visitas preventivas (agenda, chamado 7 dias antes, realizadas), SLA a cada 15 min, avisos ao CRM a cada 10 min
 Rotinas.agendar(cron, '35 6 * * *', 'contratos.visitas', (db) => require('./services/contratos/visitas').rotinaDiaria(db), { ...TZ, diaria: true });
 Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./services/chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
+Rotinas.agendar(cron, '*/10 * * * *', 'financeiro.sincronizar_cobrancas', (db) => require('./services/financeiro/recebiveis').sincronizarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 Rotinas.agendar(cron, '*/10 * * * *', 'crm.avisos', (db) => require('./services/crm/avisarCrm').enviarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)

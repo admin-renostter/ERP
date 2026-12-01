@@ -220,11 +220,11 @@
                                 <div>
                                     <strong>Vínculo:</strong><br>
                                     ${t.clientId ? `Cliente: <a href="clients.html?id=${t.clientId}">${esc(clients.find(c => c.id === t.clientId)?.fantasia)}</a>` : ''}
-                                    ${t.supplierId ? `Fornecedor: ${esc(sups.find(s => s.id === t.supplierId)?.name)}` : ''}
+                                    ${t.supplierId || t.supplierName ? `Fornecedor: ${esc(sups.find(s => s.id === t.supplierId)?.name || t.supplierName || '')}` : ''}
                                 </div>
                                 <div>
                                     <strong>Documento:</strong><br>
-                                    ${t.contractId ? `Contrato: ${t.contractId}` : 'Venda Avulsa'}
+                                    ${t.contractId ? `Contrato: ${esc(t.contractId)}` : 'Venda Avulsa'}${t.cobrancaId ? `<br>Cobrança: ${esc(t.cobrancaId)}` : ''}
                                     ${t.ticketId ? `<br>Chamado: ${t.ticketId}` : ''}
                                 </div>
                                 <div>
@@ -232,8 +232,10 @@
                                     <strong>Data de Pagamento:</strong> ${t.payDate ? fmt.date(t.payDate) : '—'}
                                 </div>
                                 <div style="display:flex; gap:10px; align-items:flex-end; justify-content:flex-end">
-                                    ${t.status !== 'pago' ? `<button class="btn btn-sm btn-green" data-on-click="baixar('${t.id}')">Baixar Pagamento</button>` : ''}
-                                    <button class="btn btn-sm btn-ghost" data-on-click="openEdit('${t.id}')">Editar</button>
+                                    ${t.somenteLeitura
+                                        ? `<span class="td-muted" style="font-size:.8rem">Vem da cobrança ${esc(t.cobrancaId || '')}: a baixa chega pelo banco.</span> <a class="btn btn-sm btn-ghost" href="cobrancas.html">Ver em Cobranças</a>`
+                                        : `${t.status !== 'pago' ? `<button class="btn btn-sm btn-green" data-on-click="baixar('${t.id}')">Baixar Pagamento</button>` : ''}
+                                    <button class="btn btn-sm btn-ghost" data-on-click="openEdit('${t.id}')">Editar</button>`}
                                 </div>
                             </div>
                         </td>

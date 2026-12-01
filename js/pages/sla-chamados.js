@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var caixa = null, dados = null, aberto = false;
-  var ESTADO = { no_prazo: ['No prazo', 'var(--green,#2ea043)'], em_risco: ['Em risco', 'var(--orange,#e37400)'], estourado: ['Estourado', 'var(--red,#da3633)'], cumprido: ['Cumprido', 'var(--green,#2ea043)'] };
+  var ESTADO = { no_prazo: ['No prazo', 'var(--green,#2ea043)'], em_risco: ['Em risco', 'var(--orange,#e37400)'], estourado: ['Estourado', 'var(--red,#da3633)'], cumprido: ['Cumprido', 'var(--green,#2ea043)'], pausado: ['Pausado (aguardando peça)', 'var(--text-secondary,#8b949e)'] };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function quando(d) { var x = new Date(d); return isNaN(x) ? '—' : x.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }); }

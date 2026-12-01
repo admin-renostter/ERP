@@ -19,7 +19,8 @@ function esc(str) {
 
 /* ─── Date/time formatting ─── */
 const fmt = {
-    date(iso) { if (!iso) return ''; try { return new Date(iso).toLocaleDateString('pt-BR'); } catch { return ''; } },
+    // Data pura (AAAA-MM-DD) é dia do calendário: não converte fuso (senão vira o dia anterior no Brasil)
+    date(iso) { if (!iso) return ''; var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso)); if (m) return m[3] + '/' + m[2] + '/' + m[1]; try { return new Date(iso).toLocaleDateString('pt-BR'); } catch { return ''; } },
     datetime(iso) { if (!iso) return ''; try { return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); } catch { return ''; } },
     relative(iso) {
         if (!iso) return '';

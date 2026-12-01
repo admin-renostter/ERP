@@ -21,14 +21,20 @@
 
   var COLECOES = ['inventory', 'stock_movements', 'suppliers', 'inventory_categories', 'product_history',
     'import_history', 'import_logs', 'transfers', 'history', 'csat', 'documents', 'knowledge_base',
-    'notifications', 'auditlog', 'proposals'];
+    'notifications', 'auditlog', 'proposals', 'financial_categories'];
   var GEN = {}; COLECOES.forEach(function (c) { GEN[c] = 1; });
   var NOME = {
     inventory: 'o produto', stock_movements: 'a movimentação de estoque', suppliers: 'o fornecedor',
     inventory_categories: 'a categoria', product_history: 'o histórico do produto', import_history: 'o histórico de importação',
     import_logs: 'o registro de importação', transfers: 'a transferência', history: 'o histórico',
     csat: 'a avaliação', documents: 'o documento', knowledge_base: 'o artigo', notifications: 'a notificação',
-    auditlog: 'o registro de auditoria', proposals: 'a proposta'
+    auditlog: 'o registro de auditoria', proposals: 'a proposta', financial_categories: 'a categoria financeira',
+    financial_transactions: 'o lançamento financeiro'
+  };
+  // Onda 2: coleções com API própria (livro único de contas a pagar/receber)
+  var ADAPT = {
+    financial_transactions: { carregar: '/api/financeiro/lancamentos', lote: '/api/financeiro/lancamentos/lote', demo: /^ft\d{1,3}$/,
+      papeis: ['admin', 'superadmin', 'financeiro'], marca: 'rcrm_financeiro_migrado' }
   };
   var MARCA_MIGRACAO = 'rcrm_colecoes_migradas';
   var ID_DEMO = /^[a-z]{1,5}\d{1,3}$/;
@@ -59,8 +65,25 @@
   var origGet = db.get;
   var estado = { carregado: false, erro: null, migracao: null, colecoes: {} };
 
+  function migrarAdaptadas() {
+    Object.keys(ADAPT).forEach(function (col) {
+      var a = ADAPT[col];
+      if (a.papeis.indexOf(s.role) < 0) return;
+      try { if (localStorage.getItem(a.marca)) return; } catch (e) { return; }
+      var reais = origGet.call(db, col).filter(function (r) { return r && r.id && !a.demo.test(String(r.id)); });
+      if (reais.length) {
+        var r = req('POST', a.lote, { upserts: reais, importar: true });
+        if (!r.ok) { avisar('Lançamentos deste navegador ainda não foram enviados', r.error + ' — vamos tentar de novo na próxima vez.'); return; }
+        var n = (r.data && r.data.incluidos) || 0;
+        if (n) avisar('Financeiro enviado ao servidor', n + ' lançamento(s) que estavam só neste navegador agora estão no banco.', 'success');
+      }
+      try { localStorage.setItem(a.marca, new Date().toISOString()); } catch (e) { /* */ }
+    });
+  }
+
   // ── 1. migração única dos dados que estavam só neste navegador ──
   function migrar() {
+    migrarAdaptadas();
     try { if (localStorage.getItem(MARCA_MIGRACAO)) return true; } catch (e) { return true; }
     var pacote = {}, total = 0;
     COLECOES.forEach(function (c) {
@@ -101,8 +124,15 @@
     return true;
   }
   function garantir(col) {
-    if (!GEN[col] || estado.colecoes[col] === 'ok' || !estado.carregado) return;
+    if ((!GEN[col] && !ADAPT[col]) || estado.colecoes[col] === 'ok' || !estado.carregado) return;
     if (estado.colecoes[col] === 'erro') return; // já falhou nesta página: não repete a cada leitura
+    if (ADAPT[col]) {
+      var r = req('GET', ADAPT[col].carregar);
+      origSet.call(db, col, r.ok ? (r.data || []) : []);
+      estado.colecoes[col] = r.ok ? 'ok' : 'erro';
+      if (!r.ok && r.status !== 403) avisar('Não foi possível carregar ' + NOME[col].replace(/^o /, 'os ') + 's', r.error);
+      return;
+    }
     carregar([col]);
   }
 
@@ -127,7 +157,7 @@
       avisar('Contratos são alterados na tela Contratos', 'Abra Contratos para criar ou mudar um contrato.');
       throw new Error('contratos são somente leitura aqui');
     }
-    if (!GEN[col]) return origSet.call(db, col, arr);
+    if (!GEN[col] && !ADAPT[col]) return origSet.call(db, col, arr);
     if (!estado.carregado || (garantir(col), estado.colecoes[col] !== 'ok')) {
       avisar('Não foi possível salvar ' + NOME[col], 'Os dados do servidor não carregaram (' + (estado.erro || 'sem conexão') + '). Recarregue a página e tente de novo.');
       throw new Error('dados do servidor não carregados');
@@ -143,7 +173,7 @@
     });
     var deletes = Object.keys(antes).filter(function (id) { return !vistos[id]; });
     if (upserts.length || deletes.length) {
-      var res = req('POST', '/api/colecoes/' + encodeURIComponent(col) + '/lote', { upserts: upserts, deletes: deletes });
+      var res = req('POST', ADAPT[col] ? ADAPT[col].lote : '/api/colecoes/' + encodeURIComponent(col) + '/lote', { upserts: upserts, deletes: deletes });
       if (!res.ok) {
         avisar('Não foi possível salvar ' + NOME[col], res.error);
         throw new Error(res.error);
