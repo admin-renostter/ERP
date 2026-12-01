@@ -2,11 +2,11 @@
 # Dockerfile — Renostter CRM (Sprint 22 — Fase 0)
 #
 # Multi-stage build para imagem final pequena (~150MB)
-# Node 20 Alpine, non-root user, healthcheck
+# Node 24 LTS Alpine (suporte até abr/2028), non-root user, healthcheck
 # ─────────────────────────────────────────────────────────────────────
 
 # ── Stage 1: deps ──
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 
 # Deps de sistema para módulos nativos (sqlite3, pg, bcryptjs)
 RUN apk add --no-cache \
@@ -26,10 +26,10 @@ WORKDIR /app
 # Copia apenas package.json primeiro (cache de camadas Docker)
 COPY cora-api/package.json cora-api/package-lock.json* ./cora-api/
 WORKDIR /app/cora-api
-RUN npm ci --only=production --no-audit --no-fund
+RUN npm ci --omit=dev --no-audit --no-fund
 
 # ── Stage 2: runner ──
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 
 # Labels
 LABEL maintainer="Renostter CRM <contato@renostter.com.br>"
@@ -65,10 +65,10 @@ COPY --from=deps --chown=renostter:nodejs /app/cora-api/node_modules ./node_modu
 # Copia código-fonte
 COPY --chown=renostter:nodejs cora-api/ ./
 
-COPY --chown=renostter:nodejs index.html 404.html forgot-password.html trocar-senha.html privacidade.html ./public/
+# Telas soltas na raiz: login, NPS (avaliar.html) e app offline do técnico (service worker + manifesto)
+COPY --chown=renostter:nodejs index.html 404.html forgot-password.html trocar-senha.html privacidade.html avaliar.html sw-tecnico.js manifest-tecnico.webmanifest ./public/
 COPY --chown=renostter:nodejs admin/ ./public/admin/
 COPY --chown=renostter:nodejs assets/ ./public/assets/
-COPY --chown=renostter:nodejs client/ ./public/client/
 COPY --chown=renostter:nodejs css/ ./public/css/
 COPY --chown=renostter:nodejs js/ ./public/js/
 COPY --chown=renostter:nodejs portal/ ./public/portal/
