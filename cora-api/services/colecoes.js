@@ -156,4 +156,41 @@ async function contagem(db, tenant) {
     return out;
 }
 
-module.exports = { COLECOES, ID_DEMO, carregar, gravarLote, importar, contagem, pode };
+/**
+ * Contratos para as telas antigas (Chamados, Clientes, Dashboard, Relatórios, Cobranças),
+ * que liam a lista `contracts` do navegador. Agora vem da tabela `contratos` (só leitura:
+ * contrato se cria e altera na tela Contratos). Técnico não recebe valores.
+ */
+async function contratosResumo(db, tenant, usuario) {
+    const veValor = GESTAO.includes(papelDe(usuario));
+    const rows = await db.dbAll(
+        `SELECT c.id, c.cliente_id, c.titulo, c.tipo_contrato, c.valor_mensal, c.status, c.data_inicio, c.data_fim,
+                c.sla_resposta_horas, c.sla_resolucao_horas, c.itens_json, c.created_at, cl.nome AS cliente_nome
+         FROM contratos c LEFT JOIN clientes cl ON cl.id = c.cliente_id
+         WHERE COALESCE(c.tenant_id, 'tnt_default') = ? ORDER BY c.created_at`, [tenant]);
+    const dia = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
+    return rows.map(r => {
+        let itens = [];
+        try { itens = (typeof r.itens_json === 'string' ? JSON.parse(r.itens_json || '[]') : r.itens_json) || []; } catch (_) { itens = []; }
+        const st = String(r.status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '_');
+        const c = {
+            id: r.id,
+            clientId: r.cliente_id,
+            clientName: r.cliente_nome || '',
+            title: r.titulo || '',
+            description: r.titulo || '',
+            type: r.tipo_contrato || '',
+            status: st,
+            startDate: dia(r.data_inicio),
+            endDate: dia(r.data_fim),
+            slaH: (r.sla_resposta_horas || r.sla_resolucao_horas) ? `${r.sla_resposta_horas || '-'}/${r.sla_resolucao_horas || '-'}` : '',
+            servicos: Array.isArray(itens) ? itens.map(i => i && (i.nome || i.servico)).filter(Boolean) : [],
+            createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+            origem: 'contratos',
+        };
+        if (veValor) c.value = Number(r.valor_mensal) || 0;
+        return c;
+    });
+}
+
+module.exports = { COLECOES, ID_DEMO, carregar, gravarLote, importar, contagem, pode, contratosResumo };

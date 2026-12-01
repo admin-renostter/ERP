@@ -26,6 +26,7 @@ const rota = (fn) => async (req, res) => {
 
 router.get('/', EQUIPE, rota((req, t, u) => Colecoes.carregar(db, t, u, String(req.query.nomes || '').split(',').map(s => s.trim()).filter(Boolean))));
 router.get('/contagem', ADMIN, rota((req, t) => Colecoes.contagem(db, t)));
+router.get('/contratos', EQUIPE, rota((req, t, u) => Colecoes.contratosResumo(db, t, u)));
 router.post('/importar', EQUIPE, rota(async (req, t, u) => {
     const r = await Colecoes.importar(db, t, u, (req.body && req.body.colecoes) || {});
     db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, 'importacao_navegador', 'erp_colecoes', ?, ?)`,

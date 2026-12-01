@@ -106,10 +106,27 @@
     carregar([col]);
   }
 
-  db.get = function (col) { garantir(col); return origGet.call(db, col); };
+  // Contratos: a lista antiga do navegador vem agora da tabela de contratos (só leitura).
+  var contratosOk = false;
+  function garantirContratos() {
+    if (contratosOk) return;
+    contratosOk = true;
+    var r = req('GET', '/api/colecoes/contratos');
+    origSet.call(db, 'contracts', r.ok ? (r.data || []) : []);
+    if (!r.ok) console.error('[db-colecoes] contratos não carregaram:', r.error);
+  }
+
+  db.get = function (col) {
+    if (col === 'contracts') garantirContratos(); else garantir(col);
+    return origGet.call(db, col);
+  };
 
   // ── 3. gravação: toda escrita passa por db.set → envia só a diferença ──
   db.set = function (col, arr) {
+    if (col === 'contracts' && contratosOk) {
+      avisar('Contratos são alterados na tela Contratos', 'Abra Contratos para criar ou mudar um contrato.');
+      throw new Error('contratos são somente leitura aqui');
+    }
     if (!GEN[col]) return origSet.call(db, col, arr);
     if (!estado.carregado || (garantir(col), estado.colecoes[col] !== 'ok')) {
       avisar('Não foi possível salvar ' + NOME[col], 'Os dados do servidor não carregaram (' + (estado.erro || 'sem conexão') + '). Recarregue a página e tente de novo.');

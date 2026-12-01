@@ -72,3 +72,15 @@ T('empresas separadas: um tenant não vê o outro', async () => {
     const d = await C.carregar(db, TN, ADM, ['inventory']);
     assert.ok(!d.inventory.find(x => x.id === 'p_out1'));
 });
+
+T('contratos para as telas antigas: vêm da tabela contratos; técnico não vê valor', async () => {
+    await db.dbRun(`INSERT INTO clientes (id, nome, tenant_id) VALUES ('c_ctr', 'Padaria Boa', '${TN}')`);
+    await db.dbRun(`INSERT INTO contratos (id, cliente_id, titulo, tipo_contrato, valor_mensal, frequencia_cobranca, status, data_inicio, data_fim, sla_resposta_horas, sla_resolucao_horas, itens_json, tenant_id)
+        VALUES ('CT-X1', 'c_ctr', 'PMOC mensal', 'pmoc', 900, 'monthly', 'Ativo', '2026-12-01', '2027-11-30', 4, 16, ?, '${TN}')`,
+        [JSON.stringify([{ servico: 'pmoc', nome: 'PMOC' }, { servico: 'higienizacao', nome: 'Higienização' }])]);
+    const a = (await C.contratosResumo(db, TN, ADM)).find(x => x.id === 'CT-X1');
+    assert.deepEqual([a.clientId, a.clientName, a.status, a.type, a.slaH, a.value, a.startDate], ['c_ctr', 'Padaria Boa', 'ativo', 'pmoc', '4/16', 900, '2026-12-01']);
+    assert.deepEqual(a.servicos, ['PMOC', 'Higienização']);
+    const t = (await C.contratosResumo(db, TN, TEC)).find(x => x.id === 'CT-X1');
+    assert.equal(t.value, undefined);
+});
