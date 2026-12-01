@@ -14,7 +14,9 @@ const mesDe = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Americ
 const custoHora = () => Number(process.env.CUSTO_HORA_TECNICO || 0);
 
 function periodo({ de, ate, agora = new Date() } = {}) {
-    const fim = ate ? new Date(`${String(ate).slice(0, 10)}T23:59:59-03:00`) : agora;
+    // Sem "ate": até agora + 1 min de folga — o relógio do banco (NOW() dos lançamentos) pode estar
+    // alguns ms à frente do relógio do Node, e o que acabou de ser gravado ficava fora do período.
+    const fim = ate ? new Date(`${String(ate).slice(0, 10)}T23:59:59-03:00`) : new Date(agora.getTime() + 60 * 1000);
     const ini = de ? new Date(`${String(de).slice(0, 10)}T00:00:00-03:00`) : (() => { const d = new Date(fim); d.setUTCMonth(d.getUTCMonth() - 11); d.setUTCDate(1); d.setUTCHours(3, 0, 0, 0); return d; })();
     return { ini, fim };
 }

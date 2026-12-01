@@ -24,6 +24,9 @@ async function prepararBanco() {
     const admin = new Client({ connectionString: URL_BASE });
     await admin.connect();
     await admin.query(`CREATE DATABASE ${nome}`);
+    // Mesmo fuso do banco de produção (container em UTC): NOW()/CURRENT_TIMESTAMP gravam a hora UTC.
+    // Sem isto, num Postgres local em America/Sao_Paulo as horas ficavam 3 h atrás (testes instáveis).
+    await admin.query(`ALTER DATABASE ${nome} SET timezone TO 'UTC'`);
     await admin.end();
 
     const url = urlComBanco(nome);
