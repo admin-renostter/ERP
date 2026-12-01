@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Segurança da conta - Renostter CRM</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <link rel="stylesheet" href="../css/dashboard.css" />
+    <style>
+        .sg-wrap { max-width: 760px; display: grid; gap: 18px; }
+        .sg-box { padding: 20px; }
+        .sg-titulo { font-size: 1rem; font-weight: 700; margin: 0 0 6px; }
+        .sg-texto { font-size: .88rem; color: var(--text-secondary, #8b949e); line-height: 1.55; margin: 0 0 14px; max-width: 62ch; }
+        .sg-estado { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+        .sg-on { background: rgba(46, 160, 67, .15); color: #3fb950; }
+        .sg-off { background: rgba(210, 153, 34, .15); color: #d29922; }
+        .sg-passos { display: grid; grid-template-columns: 236px 1fr; gap: 20px; align-items: start; }
+        @media (max-width: 640px) { .sg-passos { grid-template-columns: 1fr; } }
+        .sg-qr { background: #fff; border-radius: 10px; padding: 8px; width: 236px; max-width: 100%; }
+        .sg-qr img { display: block; width: 100%; height: auto; }
+        .sg-chave { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; letter-spacing: .04em; word-break: break-all; padding: 8px 10px; border-radius: 8px; background: var(--bg-secondary, rgba(56, 189, 248, .06)); }
+        .sg-linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-top: 12px; }
+        .sg-linha .form-input { max-width: 200px; font-variant-numeric: tabular-nums; letter-spacing: .12em; }
+        .sg-codigos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+        .sg-codigos li { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92rem; padding: 8px; text-align: center; border: 1px dashed var(--border-color, #30363d); border-radius: 8px; }
+        .sg-erro { color: var(--red, #da3633); font-size: .85rem; min-height: 1.2em; margin-top: 8px; }
+        .sg-aviso { border-left: 3px solid #d29922; padding: 10px 14px; background: rgba(210, 153, 34, .08); border-radius: 0 8px 8px 0; font-size: .88rem; }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label">Principal</div>
+                <a class="nav-item" href="dashboard.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg><span>Dashboard</span></a>
+                <a class="nav-item" href="pergunte.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
+                <a class="nav-item" href="financeiro.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Financeiro</span></a>
+                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg><span>Cobranças</span></a>
+                <a class="nav-item" href="clients.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg><span>Clientes</span></a>
+                <a class="nav-item" href="contracts.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg><span>Contratos</span></a>
+                <a class="nav-item" href="tickets.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg><span>Chamados</span></a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">Admin</strong>
+                        <span id="sidebarUserRole">Administrador</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <div class="topbar">
+                <div class="topbar-left">
+                    <span class="page-title">Segurança da conta</span>
+                    <span style="font-size:0.8rem;color:var(--text-secondary);margin-left:10px">Verificação em duas etapas</span>
+                </div>
+            </div>
+
+            <div class="page-body">
+                <div class="sg-wrap">
+                    <div class="sg-aviso" id="sgObrigatorio" hidden>Para o seu perfil a verificação em duas etapas é obrigatória. Ative agora para continuar usando o ERP com segurança.</div>
+
+                    <section class="card sg-box" id="sgSituacao">
+                        <h2 class="sg-titulo">Verificação em duas etapas <span class="sg-estado sg-off" id="sgEstado">Carregando…</span></h2>
+                        <p class="sg-texto">Além da senha, o login pede um código de 6 dígitos gerado no seu celular. Se alguém descobrir sua senha, ainda assim não entra.</p>
+                        <div id="sgAcoes"></div>
+                    </section>
+
+                    <section class="card sg-box" id="sgAtivacao" hidden>
+                        <h2 class="sg-titulo">Ativar em 2 passos</h2>
+                        <div class="sg-passos">
+                            <div class="sg-qr" id="sgQr"></div>
+                            <div>
+                                <p class="sg-texto"><b>1.</b> No celular, abra o Google Authenticator, Microsoft Authenticator ou Authy e leia o QR code. Sem câmera? Digite a chave:</p>
+                                <div class="sg-chave" id="sgChave"></div>
+                                <p class="sg-texto" style="margin-top:14px"><b>2.</b> Digite o código de 6 dígitos que aparece no aplicativo.</p>
+                                <form class="sg-linha" id="sgFormAtivar">
+                                    <label for="sgCodigo" style="position:absolute;left:-9999px">Código do aplicativo</label>
+                                    <input id="sgCodigo" class="form-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" />
+                                    <button type="submit" class="btn btn-primary">Ativar</button>
+                                </form>
+                                <div class="sg-erro" id="sgErroAtivar"></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="card sg-box" id="sgRecuperacao" hidden>
+                        <h2 class="sg-titulo">Guarde seus códigos de recuperação</h2>
+                        <p class="sg-texto">Cada código entra uma única vez, se você perder o celular. Eles não aparecem de novo: anote ou imprima e guarde em local seguro.</p>
+                        <ul class="sg-codigos" id="sgCodigos"></ul>
+                        <button class="btn btn-ghost btn-sm" type="button" data-sg="copiar">Copiar códigos</button>
+                        <button class="btn btn-primary btn-sm" type="button" data-sg="concluir">Já guardei</button>
+                    </section>
+
+                    <section class="card sg-box" id="sgGerenciar" hidden>
+                        <h2 class="sg-titulo">Gerenciar</h2>
+                        <p class="sg-texto">Para gerar novos códigos de recuperação ou desativar, confirme com o código atual do aplicativo.</p>
+                        <form class="sg-linha" id="sgFormGerenciar">
+                            <label for="sgCodigoAtual" style="position:absolute;left:-9999px">Código atual</label>
+                            <input id="sgCodigoAtual" class="form-input" maxlength="11" placeholder="Código do app" autocomplete="one-time-code" />
+                            <label for="sgSenha" style="position:absolute;left:-9999px">Senha</label>
+                            <input id="sgSenha" class="form-input" type="password" placeholder="Senha (para desativar)" autocomplete="current-password" style="max-width:220px;letter-spacing:normal" />
+                        </form>
+                        <div class="sg-linha">
+                            <button class="btn btn-ghost btn-sm" type="button" data-sg="novos">Gerar novos códigos</button>
+                            <button class="btn btn-ghost btn-sm" type="button" data-sg="desativar" id="sgBtnDesativar">Desativar</button>
+                        </div>
+                        <div class="sg-erro" id="sgErroGerenciar"></div>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/ia-menu.js"></script>
+    <script src="../js/pages/seguranca.js"></script>
+</body>
+
+</html>

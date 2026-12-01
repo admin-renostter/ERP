@@ -14,19 +14,10 @@
 })();
 /* ── fim do bloco gerado ── */
 
-        // ─── CONFIG ─────────────────────────────────────────────────────────
-        // Após o deploy do Worker, cole a URL aqui:
-        // Ex: https://renostter-crm-reset.SEU_USUARIO.workers.dev
-        const RESET_WORKER_URL = 'https://renostter-crm-reset.SEU_USUARIO.workers.dev';
-        // ────────────────────────────────────────────────────────────────────
-
         const existing = auth.current();
         if (existing) redirectToDashboard(existing.role);
 
         let resetEmailGlobal = '';
-        let resetTokenGlobal = '';
-        let resetCodeGlobal = '';   // apenas local após verificação com sucesso
-        let resetExpiresGlobal = 0;
 
         /* ─── Navegação entre steps ─── */
         function showStep(n) {
@@ -87,144 +78,8 @@
             }
         }
 
-        /* Fallback para desenvolvimento (Worker não configurado) */
-        function useFallback(email) {
-            const code = passwordReset.request(email);
-            resetEmailGlobal = email;
-            resetTokenGlobal = '__dev__';
-            document.getElementById('sentEmailLabel').textContent = email;
-
-            // Mostrar código na tela apenas em dev
-            const devBox = document.createElement('div');
-            devBox.className = 'info-box';
-            devBox.style.marginTop = '12px';
-            devBox.innerHTML = `⚠️ <strong>Modo desenvolvimento</strong> — Configure o Worker para email real.<br>Código: <strong style="font-family:monospace;font-size:1.1rem;color:var(--blue)">${code || 'E-mail não encontrado'}</strong>`;
-            document.getElementById('step2').insertBefore(devBox, document.getElementById('step2').firstChild);
-
-            showStep(2);
-            setTimeout(() => document.getElementById('resetCode')?.focus(), 150);
-        }
-
-        /* ─── STEP 2: Verificar código ─── */
-        async function verifyCode() {
-            const code = document.getElementById('resetCode').value.trim();
-            const errEl = document.getElementById('err2');
-            errEl.classList.remove('visible');
-
-            if (code.length !== 6) {
-                errEl.textContent = 'Digite o código de 6 dígitos.';
-                errEl.classList.add('visible');
-                return;
-            }
-
-            // Verificar expiração local (otimização: evita chamada ao Worker)
-            if (resetExpiresGlobal && Date.now() > resetExpiresGlobal) {
-                errEl.textContent = 'Código expirado. Solicite um novo.';
-                errEl.classList.add('visible');
-                return;
-            }
-
-            // Modo de desenvolvimento: verificar localmente
-            if (resetTokenGlobal === '__dev__') {
-                if (!passwordReset.verify(resetEmailGlobal, code)) {
-                    errEl.textContent = 'Código inválido.';
-                    errEl.classList.add('visible');
-                    return;
-                }
-                resetCodeGlobal = code;
-                showStep(3);
-                setTimeout(() => document.getElementById('newPass')?.focus(), 150);
-                return;
-            }
-
-            // Worker: verificar via API
-            setLoading('btnVerify', true, 'Verificando...');
-
-            try {
-                const res = await fetch(RESET_WORKER_URL + '/verify', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: resetEmailGlobal, code, token: resetTokenGlobal }),
-                });
-                const data = await res.json();
-
-                if (!data.ok || !data.valid) {
-                    errEl.textContent = 'Código inválido ou expirado. Tente novamente.';
-                    errEl.classList.add('visible');
-                    return;
-                }
-
-                resetCodeGlobal = code;
-                showStep(3);
-                setTimeout(() => document.getElementById('newPass')?.focus(), 150);
-
-            } catch {
-                errEl.textContent = 'Falha na verificação. Verifique sua conexão.';
-                errEl.classList.add('visible');
-            } finally {
-                setLoading('btnVerify', false, 'Verificar Código');
-            }
-        }
-
-        /* ─── Medidor de força ─── */
-        function checkStrength(pass) {
-            const fill = document.getElementById('strengthFill');
-            const label = document.getElementById('strengthLabel');
-            let score = 0;
-            if (pass.length >= 8) score++;
-            if (pass.length >= 12) score++;
-            if (/[A-Z]/.test(pass)) score++;
-            if (/[0-9]/.test(pass)) score++;
-            if (/[^A-Za-z0-9]/.test(pass)) score++;
-            const levels = [
-                { pct: 0, color: '', text: '' },
-                { pct: 20, color: '#DA3633', text: 'Muito fraca' },
-                { pct: 40, color: '#D29922', text: 'Fraca' },
-                { pct: 60, color: '#D29922', text: 'Razoável' },
-                { pct: 80, color: '#2EA043', text: 'Boa' },
-                { pct: 100, color: '#00AEEF', text: 'Excelente!' },
-            ];
-            const l = levels[score] || levels[0];
-            fill.style.width = l.pct + '%';
-            fill.style.background = l.color;
-            label.textContent = l.text;
-            label.style.color = l.color;
-        }
-
-        /* ─── STEP 3: Trocar senha ─── */
-        function changePassword() {
-            const newPass = document.getElementById('newPass').value;
-            const confirm = document.getElementById('confirmPass').value;
-            const errEl = document.getElementById('err3');
-            errEl.classList.remove('visible');
-
-            if (newPass.length < 8) {
-                errEl.textContent = 'A senha deve ter pelo menos 8 caracteres.';
-                errEl.classList.add('visible');
-                return;
-            }
-            if (newPass !== confirm) {
-                errEl.textContent = 'As senhas não coincidem.';
-                errEl.classList.add('visible');
-                return;
-            }
-
-            // Atualizar senha no localStorage
-            const ok = passwordReset.changePassword(resetEmailGlobal, resetCodeGlobal, newPass);
-            if (!ok && resetTokenGlobal !== '__dev__') {
-                // Worker confirmou o código — podemos forçar atualização direto
-                const users = db.get('users');
-                const idx = users.findIndex(u => u.email === resetEmailGlobal);
-                if (idx !== -1) {
-                    users[idx].password = newPass;
-                    users[idx].updatedAt = new Date().toISOString();
-                    db.set('users', users);
-                }
-            }
-
-            showStep(4);
-            toast('Senha atualizada!', 'Faça login com a nova senha.', 'success');
-        }
+        // A redefinição é feita pelo link enviado por e-mail (trocar-senha.html), conferido no servidor.
+        // O antigo fluxo de código guardado no navegador (localStorage) foi removido na Onda 1.
 
         function goLogin() { window.location.href = 'index.html'; }
     

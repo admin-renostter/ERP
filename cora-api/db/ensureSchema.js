@@ -543,6 +543,11 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 1: verificação em duas etapas no servidor (services/DoisFatores.js)
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_secret TEXT`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_pendente TEXT`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_recuperacao TEXT`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_ativado_em TIMESTAMP`,
     // Onda 0: histórico e trava das rotinas automáticas (services/rotinas.js)
     `CREATE TABLE IF NOT EXISTS rotinas_execucoes (
         id TEXT PRIMARY KEY,

@@ -19,3 +19,24 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
+
+/* Onda 1 - "Segurança da conta" (verificação em duas etapas) no menu de toda a equipe. */
+(function () {
+  'use strict';
+  function colocar() {
+    var nav = document.querySelector('.sidebar-nav');
+    if (!nav || nav.querySelector('a[href="seguranca.html"]')) return;
+    var s = null;
+    try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
+    if (!s || s.role === 'cliente') return;
+    var a = document.createElement('a');
+    a.className = 'nav-item' + (/seguranca\.html$/.test(location.pathname) ? ' active' : '');
+    a.href = 'seguranca.html';
+    a.title = 'Verificação em duas etapas';
+    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+      + '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+      + '<span>Segurança da conta</span>';
+    nav.appendChild(a);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
+})();

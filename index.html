@@ -169,22 +169,18 @@
                 <!-- STEP 2: 2FA -->
                 <div id="step2" style="display:none">
                     <h2>Verificação em 2 etapas 🔐</h2>
-                    <p>Para segurança da conta de administrador, insira o código abaixo.</p>
+                    <p>Abra o aplicativo autenticador (Google Authenticator, Microsoft Authenticator, Authy…) e digite o código de 6 dígitos da conta Renostter ERP.</p>
 
                     <div class="twofa-box">
-                        <p style="font-size:0.82rem;color:#8B949E;margin-bottom:8px">Código de verificação (simulado):
-                        </p>
-                        <div class="twofa-code-display" id="twofaDisplay">------</div>
-                        <p style="font-size:0.78rem;color:#8B949E;margin-bottom:16px">Digite o código acima no campo:
-                        </p>
+                        <p style="font-size:0.78rem;color:#8B949E;margin-bottom:16px">Sem o celular? Use um dos códigos de recuperação (formato XXXXX-XXXXX).</p>
 
                         <div class="login-form">
                             <div class="input-group">
                                 <label>Código de 6 dígitos</label>
                                 <div class="input-wrap">
                                     <div class="input-icon">🔢</div>
-                                    <input type="text" id="twofaInput" class="twofa-input" maxlength="6"
-                                        placeholder="000000" 
+                                    <input type="text" id="twofaInput" class="twofa-input" maxlength="11"
+                                        placeholder="000000" inputmode="numeric" autocomplete="one-time-code" 
                                          />
                                 </div>
                             </div>

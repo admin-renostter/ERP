@@ -429,6 +429,7 @@ app.use('/api/rh', require('./routes/rh'));
 app.use('/api/consulta', require('./routes/consulta'));
 
 // ── Router: Auth (Sprint 0 — login, refresh, me, logout) ──
+app.use('/api/auth/2fa', require('./routes/auth-2fa')); // Onda 1: 2FA no servidor
 app.use('/api/auth', authRouter);
 
 // ── Health checks (Sprint 4 — liveness/readiness para K8s) ──

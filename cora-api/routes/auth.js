@@ -47,6 +47,7 @@ const RateLimiter = require('../middleware/rateLimiter');
 const PasswordPolicy = require('../services/PasswordPolicy');
 const LoginGuard = require('../services/LoginGuard');
 const SecurityLogger = require('../services/SecurityLogger');
+const DoisFatores = require('../services/DoisFatores');
 
 // Troca de senha do primeiro acesso: 10 tentativas / 15 min / IP.
 const setPasswordLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 10, message: 'Muitas tentativas de troca de senha. Aguarde alguns minutos.' });
@@ -234,6 +235,12 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
  * Gera a sessão completa (access + refresh token) — usada pelo login e pela
  * troca de senha do primeiro acesso.
  */
+/** Papéis com 2FA obrigatório e ainda sem ativar: o front leva à tela de Segurança. */
+function comAviso2fa(sessao, user) {
+    if (sessao && DoisFatores.obrigatorio(user.role) && !DoisFatores.ativo(user)) sessao.twofaPendente = true;
+    return sessao;
+}
+
 async function buildSession(user, ip) {
     // Sprint 13: resolve o tenant ativo do usuário.
     // Ordem: (1) primeiro tenant ativo; (2) tenant default.
@@ -356,18 +363,17 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         const passwordOk = await verifyPassword(password, user.password);
         if (!passwordOk) return fail('wrong_password', user);
 
-        // 2FA — Sprint 1 vai implementar TOTP real. Por ora, aceita se o campo
-        // for nulo (legado) OU se bater com código válido do user.twofa_secret.
-        // (Sprint 1.7 vai tornar TOTP obrigatório para admin/superadmin)
-        if (user.twofa_secret && totp) {
-            const speakeasy = require('speakeasy');
-            const ok = speakeasy.totp.verify({
-                secret: user.twofa_secret,
-                encoding: 'base32',
-                token: totp,
-                window: 1,
-            });
-            if (!ok) return fail('invalid_2fa', user);
+        // Onda 1 — 2FA no servidor: com o segredo cadastrado, o código é obrigatório
+        // (aplicativo autenticador ou código de recuperação de uso único).
+        if (DoisFatores.ativo(user)) {
+            if (!totp) {
+                return res.status(401).json({ success: false, error: 'Digite o código do aplicativo autenticador.', code: 'TOTP_REQUIRED' });
+            }
+            const r2 = await DoisFatores.conferirLogin({ dbGet, dbRun }, user, totp);
+            if (!r2.ok) return fail('invalid_2fa', user);
+            if (r2.via === 'recuperacao') {
+                console.warn(`[Auth] login com código de recuperação (restam ${r2.restantes}) — usuário ${user.id}`);
+            }
         }
 
         // Sucesso — zera os contadores desta conta
@@ -386,7 +392,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         }
 
         SecurityLogger.loginSuccess({ userId: user.id, email: user.email, ip, userAgent }).catch(() => {});
-        return res.json(await buildSession(user, ip));
+        return res.json(comAviso2fa(await buildSession(user, ip), user));
     } catch (err) {
         console.error('[Auth] Erro no login:', err);
         return res.status(500).json({
@@ -499,7 +505,7 @@ router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) =
 
         user.password = newHash;
         user.must_change_password = 0;
-        return res.json(await buildSession(user, ip));
+        return res.json(comAviso2fa(await buildSession(user, ip), user));
     } catch (err) {
         console.error('[Auth] Erro ao definir senha:', err);
         return res.status(500).json({ success: false, error: 'Erro interno ao definir a senha.', code: 'SET_PASSWORD_ERROR' });

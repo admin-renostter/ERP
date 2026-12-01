@@ -58,25 +58,76 @@ async function doLogin() {
     // texto puro contra o localStorage do proprio navegador — ver
     // js/auth.js para detalhes e o achado de seguranca original.
     const session = await auth.login(email, pass);
+    concluirLogin(session);
+  } catch (err) {
+    if (err.code === 'TOTP_REQUIRED') { mostrar2FA(); return; }
+    mostrarErro(errEl, err);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = originalHtml;
+  }
+}
+
+function concluirLogin(session) {
     if (session.mustChangePassword) {
       // Primeiro acesso (ou senha resetada pelo admin): troca obrigatoria
       window.location.href = 'trocar-senha.html';
       return;
     }
+    // Onda 1: perfis com 2FA obrigatório ainda sem ativar vão para a tela de Segurança
+    if (session.twofaPendente && session.role !== 'cliente') {
+      window.location.href = 'admin/seguranca.html?ativar=1';
+      return;
+    }
     redirectToDashboard(session.role);
-  } catch (err) {
+}
+
+function mostrarErro(errEl, err) {
     const messages = {
       MISSING_CREDENTIALS: 'Preencha e-mail e senha.',
       TOO_MANY_ATTEMPTS: err.message || 'Muitas tentativas. Tente novamente em alguns minutos.',
       INVALID_CREDENTIALS: 'E-mail ou senha incorretos.',
-      INVALID_2FA: 'Codigo de verificacao invalido.',
-      NETWORK_ERROR: 'Nao foi possivel contatar o servidor. Verifique sua conexao.',
+      INVALID_2FA: 'Código de verificação inválido.',
+      NETWORK_ERROR: 'Não foi possível contatar o servidor. Verifique sua conexão.',
     };
-    errEl.textContent = messages[err.code] || err.message || 'Nao foi possivel entrar. Tente novamente.';
+    errEl.textContent = messages[err.code] || err.message || 'Não foi possível entrar. Tente novamente.';
     errEl.classList.add('visible');
+}
+
+// ---- Etapa 2: código do aplicativo autenticador (Onda 1 — conferido no servidor) ----
+function mostrar2FA() {
+  document.getElementById('step1').style.display = 'none';
+  document.getElementById('step2').style.display = '';
+  const inp = document.getElementById('twofaInput');
+  if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 50); }
+}
+
+function back2FA() {
+  document.getElementById('step2').style.display = 'none';
+  document.getElementById('step1').style.display = '';
+  document.getElementById('twofaError').classList.remove('visible');
+}
+
+async function verify2FA() {
+  const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+  const pass = document.getElementById('loginPassword').value.trim();
+  const codigo = document.getElementById('twofaInput').value.trim();
+  const errEl = document.getElementById('twofaError');
+  errEl.classList.remove('visible');
+  if (!/^\d{6}$/.test(codigo) && !/^[0-9A-Fa-f]{5}-?[0-9A-Fa-f]{5}$/.test(codigo)) {
+    errEl.textContent = 'Digite os 6 dígitos do aplicativo ou um código de recuperação.';
+    errEl.classList.add('visible');
+    return;
+  }
+  const btn = document.getElementById('btnVerify2FA');
+  const html = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = 'Verificando...';
+  try {
+    concluirLogin(await auth.login(email, pass, codigo));
+  } catch (err) {
+    mostrarErro(errEl, err);
   } finally {
-    btn.disabled = false;
-    btn.innerHTML = originalHtml;
+    btn.disabled = false; btn.innerHTML = html;
   }
 }
 
@@ -96,22 +147,17 @@ if (loginPasswordEl) {
 const btnLoginEl = document.getElementById('btnLogin');
 if (btnLoginEl) btnLoginEl.addEventListener('click', doLogin);
 
-// Etapa de 2FA: verify2FA()/back2FA() nao existem em nenhum arquivo do
-// projeto (ja era assim antes desta correcao — recurso incompleto/nao
-// finalizado). Mantido com guarda pra nao quebrar nada além do que já
-// estava quebrado.
+// Etapa de 2FA
 const twofaInputEl = document.getElementById('twofaInput');
 if (twofaInputEl) {
   twofaInputEl.addEventListener('input', function () {
-    this.value = this.value.replace(/\D/g, '');
+    this.value = this.value.replace(/[^0-9A-Fa-f-]/g, '').toUpperCase();
   });
-  twofaInputEl.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && typeof verify2FA === 'function') verify2FA();
-  });
+  twofaInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') verify2FA(); });
 }
 
 const btnVerify2FAEl = document.getElementById('btnVerify2FA');
-if (btnVerify2FAEl) btnVerify2FAEl.addEventListener('click', () => { if (typeof verify2FA === 'function') verify2FA(); });
+if (btnVerify2FAEl) btnVerify2FAEl.addEventListener('click', verify2FA);
 
 const btnBack2FAEl = document.getElementById('btnBack2FA');
-if (btnBack2FAEl) btnBack2FAEl.addEventListener('click', () => { if (typeof back2FA === 'function') back2FA(); });
+if (btnBack2FAEl) btnBack2FAEl.addEventListener('click', back2FA);
