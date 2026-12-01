@@ -373,6 +373,9 @@ app.use(cors({
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Cora-Signature', 'X-Idempotency-Key', 'X-User-Id', 'X-User-Name', 'X-User-Role']
 }));
 
+// Onda 1: /api/colecoes aceita lotes maiores (documentos e importação dos dados do navegador)
+app.use('/api/colecoes', express.json({ limit: '8mb' }));
+
 // 3. JSON body com captura do raw body para verificação de assinatura HMAC (C9)
 app.use(express.json({
     limit: '1mb',
@@ -449,6 +452,7 @@ app.use('/api/contratos', require('./routes/contratos-alteracoes')); // fase 4: 
 app.use('/api/contratos', require('./routes/contratos-cobranca')); // fase 5a: cobrança automática (Asaas/Cora)
 app.use('/api/contratos', require('./routes/contratos-visitas')); // fase 5b: visitas preventivas/PMOC
 app.use('/api/sla', require('./routes/sla')); // fase 5b: SLA dos chamados
+app.use('/api/colecoes', require('./routes/colecoes')); // Onda 1: dados que eram só do navegador
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao

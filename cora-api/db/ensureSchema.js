@@ -543,6 +543,20 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 1: dados que eram só do navegador (services/colecoes.js)
+    `CREATE TABLE IF NOT EXISTS erp_colecoes (
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        colecao TEXT NOT NULL,
+        id TEXT NOT NULL,
+        dados JSONB NOT NULL,
+        criado_por TEXT,
+        atualizado_por TEXT,
+        criado_em TIMESTAMPTZ DEFAULT NOW(),
+        atualizado_em TIMESTAMPTZ DEFAULT NOW(),
+        excluido_em TIMESTAMPTZ,
+        PRIMARY KEY (tenant_id, colecao, id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_erp_colecoes_lista ON erp_colecoes(tenant_id, colecao, atualizado_em) WHERE excluido_em IS NULL`,
     // Onda 1: verificação em duas etapas no servidor (services/DoisFatores.js)
     `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_secret TEXT`,
     `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS twofa_pendente TEXT`,

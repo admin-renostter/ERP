@@ -180,14 +180,14 @@
         function mvIcon(type) { const m = { entrada: 'mv-entrada', saida: 'mv-saida', ajuste: 'mv-ajuste', perda: 'mv-ajuste', devolucao: 'mv-entrada' }; const ic = { entrada: '⬆', saida: '⬇', ajuste: '🔧', perda: '🗑', devolucao: '↩' }; return `<div class="mv-icon ${m[type] || 'mv-ajuste'}">${ic[type] || '•'}</div>`; }
 
         function loadKpis() {
-            const items = db.get('inventory').filter(p => p.status === 'ativo');
+            const items = db.get('inventory').filter(p => String(p.status || 'ativo').toLowerCase() === 'ativo');
             const movs = db.get('stock_movements');
             const thirtyAgo = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
             const mov30 = movs.filter(m => m.createdAt >= thirtyAgo).length;
             const belowMin = items.filter(p => p.currentStock <= p.minStock).length;
             // Include stock value for ALL items, not just active ones
             const allItemsForValue = db.get('inventory');
-            const totalVal = allItemsForValue.reduce((s, p) => s + (p.currentStock * (p.costPrice || 0)), 0);
+            const totalVal = allItemsForValue.reduce((s, p) => s + ((Number(p.currentStock) || 0) * (Number(p.costPrice) || 0)), 0);
             const kpis = [
                 { label: 'Itens Ativos', value: items.length, icon: '📦', cls: 'blue' },
                 { label: 'Abaixo do Mínimo', value: belowMin, icon: '⚠️', cls: 'red', change: '⚠️ Ação necessária' },
@@ -199,6 +199,7 @@
 
             const crit = items.filter(p => p.currentStock <= p.minStock);
             const bar = document.getElementById('alertBar');
+            if (!bar) return; // a página não tem a barra de alerta
             if (crit.length) { bar.style.display = ''; bar.innerHTML = `⚠️ <strong>${crit.length} produto(s) abaixo do estoque mínimo:</strong> ${crit.map(p => `${p.name} (saldo: ${p.currentStock})`).join(' · ')}`; }
             else bar.style.display = 'none';
         }
