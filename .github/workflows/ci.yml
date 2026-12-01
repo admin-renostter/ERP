@@ -143,6 +143,9 @@ jobs:
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
             -subj "/CN=erp.renostter.com" \
             -keyout nginx/certs/privkey-le.pem -out nginx/certs/fullchain-le.pem 2>/dev/null
+          # crm.conf (CRM na mesma VPS) usa o certificado próprio de crm.renostter.com
+          cp nginx/certs/fullchain-le.pem nginx/certs/crm-fullchain.pem
+          cp nginx/certs/privkey-le.pem nginx/certs/crm-privkey.pem
           docker run --rm --add-host erp-app:127.0.0.1 \
             -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
             -v "$PWD/nginx/conf.d:/etc/nginx/conf.d:ro" \

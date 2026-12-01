@@ -1,5 +1,7 @@
 // RH Fase 3b — fila de eventos para o n8n e rotas que o n8n chama (PG real).
 const { test, before, after } = require('node:test');
+// PDF gerado pelo n8n vai para o disco: pasta temporária (o padrão /app/uploads/rh não existe no CI)
+process.env.RH_UPLOAD_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'rhev-'));
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const http = require('http');
