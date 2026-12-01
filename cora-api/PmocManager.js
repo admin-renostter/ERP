@@ -24,6 +24,12 @@ const FREQUENCIAS = {
 
 const TIPOS_MANUTENCAO = ['Trimestral', 'Semestral', 'Anual'];
 
+// Dia (AAAA-MM-DD, horário de Brasília) + N dias. proxima_data é TEXT no banco: comparar com
+// date('now') vira "text < date" no Postgres (erro). Texto ISO compara certo nos dois bancos.
+function diaISO(dias = 0) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + dias * 86400000));
+}
+
 class PmocManager {
     // ═══════════════════════════════════════
     // 1. Configurações
@@ -305,14 +311,14 @@ class PmocManager {
                    WHERE strftime('%Y-%m', proxima_data) = strftime('%Y-%m', 'now')`),
             dbGet('SELECT COUNT(*) as c FROM manutencoes_preventivas WHERE status = ?', ['Pendente']),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
-                   WHERE status = 'Pendente' AND proxima_data < date('now')`),
+                   WHERE status = 'Pendente' AND proxima_data < '${diaISO()}'`),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
                    WHERE status = 'Concluida'
                    AND strftime('%Y', ultima_data) = strftime('%Y', 'now')`),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
                    WHERE status = 'Pendente'
-                   AND proxima_data >= date('now')
-                   AND proxima_data <= date('now', '+${diasAlerta} days')`),
+                   AND proxima_data >= '${diaISO()}'
+                   AND proxima_data <= '${diaISO(diasAlerta)}'`),
         ]);
 
         return {
@@ -336,8 +342,8 @@ class PmocManager {
              JOIN equipamentos e ON m.equipamento_id = e.id
              LEFT JOIN clientes c ON e.cliente_id = c.id
              WHERE m.status = 'Pendente'
-               AND m.proxima_data >= date('now')
-               AND m.proxima_data <= date('now', '+${dias} days')
+               AND m.proxima_data >= '${diaISO()}'
+               AND m.proxima_data <= '${diaISO(dias)}'
              ORDER BY m.proxima_data ASC`
         );
     }
@@ -349,7 +355,7 @@ class PmocManager {
              FROM manutencoes_preventivas m
              JOIN equipamentos e ON m.equipamento_id = e.id
              LEFT JOIN clientes c ON e.cliente_id = c.id
-             WHERE m.status = 'Pendente' AND m.proxima_data < date('now')
+             WHERE m.status = 'Pendente' AND m.proxima_data < '${diaISO()}'
              ORDER BY m.proxima_data ASC`
         );
     }

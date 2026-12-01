@@ -97,7 +97,7 @@ jobs:
       - name: Subir o ERP
         working-directory: cora-api
         run: |
-          JWT_SECRET=$(openssl rand -hex 32) NODE_ENV=test PGSSLMODE=disable DB_DRIVER=postgres PORT=3000 \
+          JWT_SECRET=$(openssl rand -hex 32) AUTH_MODE=jwt NODE_ENV=test PGSSLMODE=disable DB_DRIVER=postgres PORT=3000 \
           CRM_FRONTEND_URL=http://127.0.0.1:3000 FRONTEND_DIR="$GITHUB_WORKSPACE" TWOFA_OBRIGATORIO_PAPEIS=nenhum \
           nohup node server.js > "$RUNNER_TEMP/erp.log" 2>&1 &
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:3000/health/live >/dev/null && exit 0; sleep 1; done

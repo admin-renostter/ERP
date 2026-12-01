@@ -56,7 +56,7 @@ app.get('/api/tecnico/localizacao', requireRole('admin', 'superadmin'), async (r
         const { since } = req.query; // ex: 30 = últimos 30 min
         // Retorna apenas a última localização de cada técnico
         let sql = `
-            SELECT l.*, u.nome as tecnico_nome, u.cargo
+            SELECT l.*, u.nome as tecnico_nome, u.role as cargo
             FROM tecnico_localizacao l
             INNER JOIN (
                 SELECT tecnico_id, MAX(recorded_at) as max_recorded
@@ -67,7 +67,9 @@ app.get('/api/tecnico/localizacao', requireRole('admin', 'superadmin'), async (r
             WHERE 1=1`;
         const params = [];
         if (since) {
-            sql += ` AND l.recorded_at >= datetime('now', '-${parseInt(since)} minutes')`;
+            // recorded_at é TEXT (NOW() em UTC): compara com texto no mesmo formato, não com timestamp
+            const desde = new Date(Date.now() - (parseInt(since) || 0) * 60000).toISOString().replace('T', ' ').slice(0, 19);
+            sql += ` AND l.recorded_at >= '${desde}'`;
         }
         sql += ` ORDER BY l.recorded_at DESC`;
         const locs = await dbAll(sql, params);

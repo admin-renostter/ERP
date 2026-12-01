@@ -39,6 +39,18 @@ const CACHE_TTL_SEC = 300;  // 5 min
  *   90d →  '-90 days'
  *   12m →  '-12 months'
  */
+/**
+ * Data de corte 'AAAA-MM-DD' (horário de Brasília) = hoje menos "N days|months".
+ * Vai como texto na SQL: created_at/data_abertura são TEXT em várias tabelas e date('now', ...) virava
+ * "text >= date" no Postgres (erro 500 no BI). Texto ISO compara certo com TEXT e com DATE/TIMESTAMP.
+ */
+function corte(expr) {
+    const [, n, un] = String(expr).match(/^(\d+)\s+(day|month)s?$/) || [null, 12, 'month'];
+    const d = new Date();
+    if (un === 'day') d.setUTCDate(d.getUTCDate() - Number(n)); else d.setUTCMonth(d.getUTCMonth() - Number(n));
+    return "'" + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d) + "'";
+}
+
 function periodToExpr(period) {
     const map = { '7d': '7 days', '30d': '30 days', '90d': '90 days', '12m': '12 months' };
     return map[period] || '12 months';
@@ -123,8 +135,9 @@ async function getOverview(req, opts = {}) {
         }
     }
 
-    const sinceExpr = `date('now', '-${periodToExpr(period)}')`;
-    const prevExpr = period === '12m' ? `date('now', '-24 months', '+12 months')` : `date('now', '-${periodToExpr(period)}', '-${periodToExpr(period)}')`;
+    const sinceExpr = corte(periodToExpr(period));
+    // início do período anterior = hoje - 2× o período (date() com 3 argumentos não existe no Postgres)
+    const prevExpr = corte(periodToExpr(period).replace(/^\d+/, (n) => 2 * n));
     const tt = (allTenants || !tenantId) ? '' : ` AND tenant_id = '${tenantId}'`;
 
     const [
@@ -148,7 +161,7 @@ async function getOverview(req, opts = {}) {
          FROM cobrancas WHERE created_at >= ${prevExpr} AND created_at < ${sinceExpr}${tt}`),
         dbGet(`SELECT COUNT(*) as total,
             COUNT(CASE WHEN status = 'Concluida' THEN 1 END) as concluidas,
-            COUNT(CASE WHEN status = 'Pendente' AND proxima_data < date('now') THEN 1 END) as vencidas,
+            COUNT(CASE WHEN status = 'Pendente' AND proxima_data < '${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())}' THEN 1 END) as vencidas,
             COUNT(CASE WHEN status = 'Pendente' THEN 1 END) as pendentes
          FROM manutencoes_preventivas WHERE 1=1${tt}`),
         contratoManager.getRMRMetrics(allTenants ? null : tenantId),
@@ -208,7 +221,7 @@ async function getOverview(req, opts = {}) {
          FROM cotacao_itens ci
          JOIN cotacoes c ON c.id = ci.cotacao_id
          WHERE ci.tipo = 'equipamento' AND c.created_at >= ${sinceExpr}${tt.replace("tenant_id", "c.tenant_id")}
-         GROUP BY ci.sku ORDER BY vezes_cotado DESC LIMIT 10`),
+         GROUP BY ci.sku, ci.descricao, ci.categoria ORDER BY vezes_cotado DESC LIMIT 10`),
         dbAll(`SELECT origem, COUNT(*) as total,
                 COUNT(CASE WHEN status IN ('ganho','convertido') THEN 1 END) as convertidos
          FROM leads WHERE created_at >= ${sinceExpr}${tt}
@@ -223,7 +236,7 @@ async function getOverview(req, opts = {}) {
          LEFT JOIN chamados ch ON ch.cliente_id = c.id AND ch.data_abertura >= ${sinceExpr}
          ${allTenants || !tenantId ? '' : `WHERE c.tenant_id = '${tenantId}'`}
          GROUP BY c.id
-         HAVING receita_paga > 0 OR qtd_chamados > 0
+         HAVING SUM(CASE WHEN co.status = 'PAID' THEN co.valor ELSE 0 END) > 0 OR COUNT(DISTINCT ch.id) > 0
          ORDER BY receita_paga DESC, qtd_chamados DESC
          LIMIT 10`),
         dbAll(`SELECT u.id, u.nome,
@@ -231,8 +244,8 @@ async function getOverview(req, opts = {}) {
                 COUNT(CASE WHEN ch.status IN ('Resolvido','Fechado') THEN 1 END) as resolvidos,
                 COUNT(CASE WHEN ch.status NOT IN ('Resolvido','Fechado','Cancelado') THEN 1 END) as em_aberto
          FROM usuarios u
-         LEFT JOIN chamados ch ON ch.tecnico_id = u.id AND ch.data_abertura >= ${sinceExpr}${tt}
-         WHERE u.role = 'tecnico' AND u.ativo = 1
+         LEFT JOIN chamados ch ON ch.tecnico_id = u.id AND ch.data_abertura >= ${sinceExpr}${tt.replace("tenant_id", "ch.tenant_id")}
+         WHERE u.role IN ('tecnico', 'tech') AND u.ativo = 1
          GROUP BY u.id
          ORDER BY total_chamados DESC
          LIMIT 10`),
@@ -353,7 +366,7 @@ async function drillDown(req, metric, opts = {}) {
     const period = opts.period || '90d';
     const limit = Math.min(opts.limit || 100, 500);
     const status = opts.status || null;
-    const sinceExpr = `date('now', '-${periodToExpr(period)}')`;
+    const sinceExpr = corte(periodToExpr(period));
     const tt = (allTenants || !tenantId) ? '' : ` AND tenant_id = '${tenantId}'`;
     const statusFilter = status ? ` AND status = '${status}'` : '';
 
@@ -582,7 +595,7 @@ async function detectAnomalies(req, opts = {}) {
             query: `SELECT strftime('%Y-%m', created_at) as mes,
                     COALESCE(SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END), 0) as valor
              FROM cobrancas
-             WHERE created_at >= date('now', '-${lookbackMonths} months')${tt}
+             WHERE created_at >= ${corte(lookbackMonths + ' months')}${tt}
              GROUP BY mes ORDER BY mes ASC`,
             label: 'revenue',
         },
@@ -590,7 +603,7 @@ async function detectAnomalies(req, opts = {}) {
             name: 'Chamados criados',
             query: `SELECT strftime('%Y-%m', data_abertura) as mes, COUNT(*) as valor
              FROM chamados
-             WHERE data_abertura >= date('now', '-${lookbackMonths} months')${tt}
+             WHERE data_abertura >= ${corte(lookbackMonths + ' months')}${tt}
              GROUP BY mes ORDER BY mes ASC`,
             label: 'tickets',
         },
@@ -598,7 +611,7 @@ async function detectAnomalies(req, opts = {}) {
             name: 'Leads captados',
             query: `SELECT strftime('%Y-%m', created_at) as mes, COUNT(*) as valor
              FROM leads
-             WHERE created_at >= date('now', '-${lookbackMonths} months')${tt}
+             WHERE created_at >= ${corte(lookbackMonths + ' months')}${tt}
              GROUP BY mes ORDER BY mes ASC`,
             label: 'leads',
         },
