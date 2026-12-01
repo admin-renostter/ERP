@@ -37,8 +37,14 @@ router.get('/minha', CAMPO, rota((req, t, u) => {
 }));
 router.post('/', CAMPO, rota((req, t, u) => Agenda.criar(db, t, req.body || {}, u), 201));
 router.patch('/:id', CAMPO, rota((req, t, u) => Agenda.atualizar(db, t, req.params.id, req.body || {}, u)));
-router.post('/:id/checkin', CAMPO, rota((req, t, u) => Agenda.checkin(db, t, req.params.id, u)));
-router.post('/:id/checkout', CAMPO, rota((req, t, u) => Agenda.checkout(db, t, req.params.id, u)));
+// Feito sem internet: o app manda o horário real ("em"), aceito até 48 h atrás e nunca no futuro.
+function quandoFeito(req) {
+    const em = req.body && req.body.em ? new Date(req.body.em) : null;
+    const agora = new Date();
+    return em && !isNaN(em) && em <= new Date(agora.getTime() + 60000) && agora - em <= 48 * 3600000 ? em : agora;
+}
+router.post('/:id/checkin', CAMPO, rota((req, t, u) => Agenda.checkin(db, t, req.params.id, u, { agora: quandoFeito(req) })));
+router.post('/:id/checkout', CAMPO, rota((req, t, u) => Agenda.checkout(db, t, req.params.id, u, { agora: quandoFeito(req) })));
 void GESTAO;
 
 module.exports = router;

@@ -40,3 +40,32 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
+
+/* Onda 3 - "Painel executivo" (gestão) e "Agenda" (equipe; no técnico abre a própria agenda). */
+(function () {
+  'use strict';
+  function item(href, texto, svg, ativo) {
+    var a = document.createElement('a');
+    a.className = 'nav-item' + (ativo ? ' active' : '');
+    a.href = href;
+    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' + svg + '</svg><span>' + texto + '</span>';
+    return a;
+  }
+  function colocar() {
+    var nav = document.querySelector('.sidebar-nav');
+    if (!nav) return;
+    var s = null;
+    try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
+    if (!s || s.role === 'cliente') return;
+    var tecnico = /\/tech\//.test(location.pathname);
+    var depois = nav.querySelector('a[href="pergunte.html"]') || nav.querySelector('a[href="dashboard.html"]');
+    var poe = function (a) { if (depois && depois.nextSibling) nav.insertBefore(a, depois.nextSibling); else nav.appendChild(a); depois = a; };
+    if (!tecnico && ['admin', 'superadmin', 'financeiro'].indexOf(s.role) >= 0 && !nav.querySelector('a[href="executivo.html"]')) {
+      poe(item('executivo.html', 'Painel executivo', '<line x1="4" y1="20" x2="4" y2="10"/><line x1="10" y1="20" x2="10" y2="4"/><line x1="16" y1="20" x2="16" y2="13"/><line x1="22" y1="20" x2="2" y2="20"/>', /executivo\.html$/.test(location.pathname)));
+    }
+    if (!nav.querySelector('a[href="agenda.html"]')) {
+      poe(item('agenda.html', tecnico ? 'Minha agenda' : 'Agenda dos técnicos', '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>', /agenda\.html$/.test(location.pathname)));
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
+})();

@@ -1,0 +1,14 @@
+{
+  "name": "Renostter — Técnico",
+  "short_name": "Renostter",
+  "description": "Agenda, chamados e checklist PMOC do técnico, mesmo sem internet.",
+  "start_url": "tech/agenda.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "assets/icone-tecnico.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

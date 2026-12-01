@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Painel executivo - Renostter CRM</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <link rel="stylesheet" href="../css/dashboard.css" />
+    <style>
+        .ex-wrap { display: grid; gap: 18px; max-width: 1280px; }
+        .ex-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .ex-filtros label { font-size: .8rem; color: var(--text-secondary, #8b949e); display: flex; gap: 6px; align-items: center; }
+        .ex-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+        .ex-kpi { padding: 14px 16px; border: 1px solid var(--border-color, #30363d); border-radius: 12px; background: var(--bg-card, #161b22); }
+        .ex-kpi .r { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); }
+        .ex-kpi .v { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+        .ex-kpi .s { font-size: .74rem; color: var(--text-secondary, #8b949e); margin-top: 2px; }
+        .ex-grade { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
+        @media (max-width: 980px) { .ex-grade { grid-template-columns: 1fr; } }
+        .ex-card { padding: 16px; }
+        .ex-card h2 { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); margin: 0 0 12px; }
+        .ex-tab { width: 100%; border-collapse: collapse; font-size: .84rem; }
+        .ex-tab th, .ex-tab td { padding: 7px 8px; border-bottom: 1px solid var(--border-color, #30363d); text-align: left; font-variant-numeric: tabular-nums; }
+        .ex-tab th { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary, #8b949e); font-weight: 600; }
+        .ex-tab td.n, .ex-tab th.n { text-align: right; }
+        .ex-rolagem { overflow-x: auto; }
+        .ex-neg { color: var(--red, #f85149); }
+        .ex-pos { color: var(--green, #3fb950); }
+        .ex-aviso { border-left: 3px solid #d29922; padding: 8px 12px; background: rgba(210, 153, 34, .08); border-radius: 0 8px 8px 0; font-size: .85rem; }
+        .ex-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .85rem; }
+        .ex-lista li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border-color, #30363d); padding-bottom: 6px; }
+        .ex-grafico { position: relative; height: 280px; }
+
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label">Principal</div>
+                <a class="nav-item" href="dashboard.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg><span>Dashboard</span></a>
+                <a class="nav-item" href="pergunte.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
+                <a class="nav-item" href="financeiro.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Financeiro</span></a>
+                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg><span>Cobranças</span></a>
+                <a class="nav-item" href="clients.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg><span>Clientes</span></a>
+                <a class="nav-item" href="contracts.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg><span>Contratos</span></a>
+                <a class="nav-item" href="tickets.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg><span>Chamados</span></a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">Admin</strong>
+                        <span id="sidebarUserRole">Administrador</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <div class="topbar">
+                <div class="topbar-left">
+                    <span class="page-title">Painel executivo</span>
+                    <span style="font-size:0.8rem;color:var(--text-secondary);margin-left:10px">Receita, margem, churn e satisfação em uma tela</span>
+                </div>
+            </div>
+
+            <div class="page-body">
+                <div class="ex-wrap">
+                    <div class="ex-filtros">
+                        <label for="exDe">De <input type="date" id="exDe" class="form-input" style="width:auto"></label>
+                        <label for="exAte">até <input type="date" id="exAte" class="form-input" style="width:auto"></label>
+                        <button class="btn btn-ghost btn-sm" type="button" id="exAtualizar">Atualizar</button>
+                        <span id="exPeriodo" style="font-size:.8rem;color:var(--text-secondary)"></span>
+                    </div>
+                    <div id="exAvisos"></div>
+                    <div class="ex-kpis" id="exKpis"><div class="ex-kpi"><div class="r">Carregando…</div></div></div>
+                    <div class="ex-grade">
+                        <section class="card ex-card"><h2>Receita, despesas e MRR por mês</h2><div class="ex-grafico"><canvas id="exGrafico" aria-label="Receita e despesas realizadas por mês, com a receita recorrente mensal"></canvas></div></section>
+                        <section class="card ex-card"><h2>Contratos vencendo (60 dias)</h2><ul class="ex-lista" id="exVencendo"></ul></section>
+                    </div>
+                    <div class="ex-grade">
+                        <section class="card ex-card"><h2>Margem por contrato (piores primeiro)</h2><div class="ex-rolagem"><table class="ex-tab" id="exContratos"></table></div><p id="exPremissa" style="font-size:.75rem;color:var(--text-secondary);margin:10px 0 0"></p></section>
+                        <section class="card ex-card"><h2>Clientes que mais dão resultado</h2><ul class="ex-lista" id="exClientes"></ul></section>
+                    </div>
+                    <section class="card ex-card"><h2>Churn e receita recorrente</h2><div class="ex-rolagem"><table class="ex-tab" id="exChurn"></table></div></section>
+                    <section class="card ex-card"><h2>Mensagens ao cliente (e-mail e WhatsApp)</h2><div id="exMensagens">Carregando…</div></section>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/db-colecoes.js"></script>
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/ia-menu.js"></script>
+    <script src="../js/pages/executivo.js"></script>
+</body>
+
+</html>

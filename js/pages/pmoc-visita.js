@@ -83,9 +83,14 @@
       var itens = Object.keys(rascunho[eq] || {}).map(function (k) { return { chave: k, resultado: rascunho[eq][k].resultado, observacao: rascunho[eq][k].observacao }; });
       if (!itens.length) { msg.className = 'pm-msg'; msg.textContent = 'Nada mudou neste equipamento.'; return; }
       b.disabled = true; msg.className = 'pm-msg'; msg.textContent = 'Salvando…';
-      api('/visita/' + encodeURIComponent(dados.visita.id) + '/equipamento/' + encodeURIComponent(eq), { itens: itens })
-        .then(function () { delete rascunho[eq]; return carregar(); })
-        .then(function () { var m = $('msg-' + eq); if (m) { m.className = 'pm-msg ok'; m.textContent = 'Salvo.'; } })
+      // Onda 3: sem internet, a fila offline guarda e envia quando a conexão voltar
+      var envio = window.filaOffline
+        ? window.filaOffline.enviar('/api/pmoc-visitas/visita/' + encodeURIComponent(dados.visita.id) + '/equipamento/' + encodeURIComponent(eq), 'POST', { itens: itens })
+        : api('/visita/' + encodeURIComponent(dados.visita.id) + '/equipamento/' + encodeURIComponent(eq), { itens: itens });
+      envio.then(function (r) {
+          if (r && r.offline) { b.disabled = false; msg.className = 'pm-msg ok'; msg.textContent = 'Guardado no celular: envia quando a internet voltar.'; return null; }
+          delete rascunho[eq]; return carregar().then(function () { var m = $('msg-' + eq); if (m) { m.className = 'pm-msg ok'; m.textContent = 'Salvo.'; } });
+        })
         .catch(function (e) { b.disabled = false; msg.className = 'pm-msg erro'; msg.textContent = e.message; });
       return;
     }

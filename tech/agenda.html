@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0d1117" />
+    <title>Minha agenda - Renostter</title>
+    <link rel="manifest" href="../manifest-tecnico.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <style>
+        body { background: var(--bg-primary, #0d1117); }
+        .ma-wrap { max-width: 720px; margin: 0 auto; padding: 16px 16px 60px; display: grid; gap: 14px; }
+        .ma-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .ma-topo a { color: var(--primary, #38bdf8); text-decoration: none; font-size: .88rem; }
+        .ma-topo h1 { font-size: 1.25rem; margin: 0; }
+        .ma-dia { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); margin: 8px 0 0; }
+        .ma-card { background: var(--bg-card, #161b22); border: 1px solid var(--border-color, #30363d); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+        .ma-card.em_andamento { border-color: #d29922; }
+        .ma-card.concluido { opacity: .75; }
+        .ma-hora { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .ma-sub { color: var(--text-secondary, #8b949e); font-size: .86rem; }
+        .ma-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+        .ma-acoes .btn { min-height: 40px; }
+        .ma-estado { font-size: .74rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(56, 189, 248, .12); color: #58a6ff; justify-self: start; }
+        .ma-estado.em_andamento { background: rgba(210, 153, 34, .15); color: #d29922; }
+        .ma-estado.concluido { background: rgba(46, 160, 67, .15); color: #3fb950; }
+        .ma-off { border-left: 3px solid #d29922; padding: 8px 12px; background: rgba(210, 153, 34, .08); border-radius: 0 8px 8px 0; font-size: .85rem; }
+        .ma-msg { font-size: .85rem; min-height: 1.2em; }
+        .ma-msg.erro { color: var(--red, #f85149); }
+        [hidden] { display: none !important; }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="ma-wrap">
+        <div class="ma-topo">
+            <h1>Minha agenda</h1>
+            <a href="tickets.html">Meus chamados →</a>
+        </div>
+        <div class="ma-off" id="maOff" hidden>Sem internet: mostrando a última agenda baixada. Check-in e check-out ficam guardados e são enviados quando a conexão voltar.</div>
+        <p class="ma-msg" id="maMsg" role="status"></p>
+        <div id="maLista"><p class="ma-sub">Carregando…</p></div>
+    </div>
+    <script src="../js/offline-tecnico.js"></script>
+    <script src="../js/pages/tech-agenda.js"></script>
+</body>
+
+</html>
