@@ -67,6 +67,9 @@ async function convidarEncerrados(db, { agora = new Date() } = {}) {
         const corpo = corpoConvite({ cliente: ch.cliente_nome, chamado: `${ch.numero || ch.id} — ${String(ch.titulo || '').slice(0, 80)}`, tecnico: primeiroNome(ch.tecnico_nome), link });
         try { await carteiro({ to: ch.cliente_email, subject: 'Como foi o nosso atendimento? (1 minuto)', ...corpo }); convidados++; }
         catch (e) { await db.dbRun(`UPDATE avaliacao_convites SET status = 'falhou' WHERE id = ?`, [id]); console.warn('[nps] e-mail falhou:', e.message); }
+        // Onda 3: o mesmo convite por WhatsApp para quem autorizou (o e-mail já saiu acima)
+        await require('../mensagens').enviar(db, { modelo: 'nps_convite', cliente_id: ch.cliente_id, canais: ['whatsapp'],
+            dados: { cliente: primeiroNome(ch.cliente_nome) || ch.cliente_nome, chamado: ch.numero || ch.id, link }, referencia: `nps:${ch.id}` }).catch(() => null);
     }
     return { convidados, sem_email };
 }

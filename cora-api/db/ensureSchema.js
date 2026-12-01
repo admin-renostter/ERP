@@ -543,6 +543,29 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 3: agenda e capacidade dos técnicos (services/agenda.js)
+    `CREATE TABLE IF NOT EXISTS agenda_tecnico (
+        id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', tecnico_id TEXT NOT NULL, chamado_id TEXT, visita_id TEXT,
+        tipo TEXT NOT NULL DEFAULT 'atendimento', titulo TEXT, inicio TIMESTAMPTZ NOT NULL, fim TIMESTAMPTZ NOT NULL,
+        status TEXT NOT NULL DEFAULT 'agendado', observacao TEXT, check_in_em TIMESTAMPTZ, check_out_em TIMESTAMPTZ, horas_trabalhadas NUMERIC(8, 2),
+        criado_por TEXT, criado_em TIMESTAMPTZ DEFAULT NOW(), atualizado_em TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_agenda_tecnico_periodo ON agenda_tecnico(tecnico_id, inicio, fim)`,
+    `CREATE INDEX IF NOT EXISTS idx_agenda_tecnico_chamado ON agenda_tecnico(chamado_id)`,
+    // Onda 3: mensagens ao cliente por e-mail e WhatsApp (services/mensagens.js)
+    `CREATE TABLE IF NOT EXISTS mensagens_saida (
+        id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', cliente_id TEXT, canal TEXT NOT NULL, modelo TEXT NOT NULL,
+        destino TEXT, referencia TEXT NOT NULL, conteudo TEXT, parametros_json TEXT, status TEXT NOT NULL DEFAULT 'pendente',
+        tentativas INTEGER DEFAULT 0, erro TEXT, externo_id TEXT, proxima_em TIMESTAMPTZ, enviado_em TIMESTAMPTZ,
+        criado_em TIMESTAMPTZ DEFAULT NOW(), atualizado_em TIMESTAMPTZ
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_mensagens_saida_ref ON mensagens_saida(referencia, canal)`,
+    `CREATE INDEX IF NOT EXISTS idx_mensagens_saida_fila ON mensagens_saida(canal, status, proxima_em)`,
+    `CREATE INDEX IF NOT EXISTS idx_mensagens_saida_externo ON mensagens_saida(externo_id) WHERE externo_id IS NOT NULL`,
+    `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS whatsapp_autorizado SMALLINT DEFAULT 0`,
+    `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS whatsapp_autorizado_em TIMESTAMP`,
+    `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS whatsapp_autorizado_por TEXT`,
+    `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS celular TEXT`,
     // Onda 2: NFS-e pelo Asaas (services/financeiro/nfse.js)
     `CREATE TABLE IF NOT EXISTS notas_fiscais (
         id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', cobranca_id TEXT NOT NULL, contrato_id TEXT, cliente_id TEXT,

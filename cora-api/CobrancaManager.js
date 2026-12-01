@@ -173,6 +173,12 @@ class CobrancaManager {
             }).catch(e => console.warn('[Email] Falha no envio automático:', e.message));
         }
 
+        // Onda 3: aviso por WhatsApp para cliente que autorizou (o e-mail sai acima)
+        if (clientId && (result.invoiceUrl || result.pdfUrl)) {
+            require('./services/mensagens').enviar(require('./database'), { modelo: 'cobranca_emitida', cliente_id: clientId, canais: ['whatsapp'],
+                dados: { cliente: customerPayload.name || 'cliente', valor: Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+                    vencimento: String(dueDate).slice(0, 10).split('-').reverse().join('/'), link: result.invoiceUrl || result.pdfUrl }, referencia: `cobranca:${cobrancaId}` }).catch(() => null);
+        }
         // Onda 2: a cobrança vira conta a receber no livro único (fin_contas)
         await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), cobrancaId);
 
