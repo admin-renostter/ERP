@@ -75,6 +75,7 @@ const CUSTOM_AUTH_PATHS = [
     '/api/webhooks/crm',
     '/api/webhooks/asaas',  // Asaas: cabeçalho asaas-access-token (routes/asaas-webhook.js)  // CRM comercial: negócio ganho (HMAC, routes/crm-webhook.js)
     '/api/portal',  // Sprint 15: portal tem sua própria auth
+    '/api/avaliar',  // Onda 2: NPS por link de uso único (token no e-mail, routes/nps.js)
     '/api/rh/integracao',  // RH Fase 2: site de Carreiras (HMAC + ator, routes/rh-integracao.js)
 ];
 

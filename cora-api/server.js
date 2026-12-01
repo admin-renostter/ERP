@@ -453,6 +453,8 @@ app.use('/api/contratos', require('./routes/contratos-alteracoes')); // fase 4: 
 app.use('/api/contratos', require('./routes/contratos-cobranca')); // fase 5a: cobrança automática (Asaas/Cora)
 app.use('/api/contratos', require('./routes/contratos-visitas')); // fase 5b: visitas preventivas/PMOC
 app.use('/api/sla', require('./routes/sla')); // fase 5b: SLA dos chamados
+app.use('/api/avaliar', require('./routes/nps').publico); // Onda 2: NPS (link do e-mail, sem login)
+app.use('/api/nps', require('./routes/nps').equipe);
 app.use('/api/colecoes', require('./routes/colecoes')); // Onda 1: dados que eram só do navegador
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
@@ -574,6 +576,7 @@ Rotinas.agendar(cron, '20 6 * * *', 'contratos.rotina_diaria', (db) => require('
 // Fase 5b: visitas preventivas (agenda, chamado 7 dias antes, realizadas), SLA a cada 15 min, avisos ao CRM a cada 10 min
 Rotinas.agendar(cron, '35 6 * * *', 'contratos.visitas', (db) => require('./services/contratos/visitas').rotinaDiaria(db), { ...TZ, diaria: true });
 Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./services/chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
+Rotinas.agendar(cron, '*/15 * * * *', 'chamados.nps_convites', (db) => require('./services/chamados/nps').convidarEncerrados(db), { silenciosa: quieta, travaMin: 10 });
 Rotinas.agendar(cron, '*/10 * * * *', 'financeiro.sincronizar_cobrancas', (db) => require('./services/financeiro/recebiveis').sincronizarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 Rotinas.agendar(cron, '*/10 * * * *', 'crm.avisos', (db) => require('./services/crm/avisarCrm').enviarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 

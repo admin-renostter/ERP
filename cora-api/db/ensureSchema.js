@@ -543,6 +543,23 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 2: NPS ao encerrar o chamado (services/chamados/nps.js)
+    `CREATE TABLE IF NOT EXISTS avaliacoes (
+        id TEXT PRIMARY KEY, chamado_id TEXT NOT NULL, cliente_id TEXT, tecnico_id TEXT,
+        nota INTEGER CHECK(nota >= 1 AND nota <= 5), comentario TEXT, tempo_resposta TEXT, qualidade_equipamento INTEGER,
+        recomendaria INTEGER, responded_at TEXT DEFAULT (NOW()), created_at TEXT DEFAULT (NOW())
+    )`,
+    `ALTER TABLE avaliacoes ADD COLUMN IF NOT EXISTS nps INTEGER`,
+    `ALTER TABLE avaliacoes ADD COLUMN IF NOT EXISTS origem TEXT`,
+    `ALTER TABLE avaliacoes ADD COLUMN IF NOT EXISTS convite_id TEXT`,
+    `ALTER TABLE avaliacoes ADD COLUMN IF NOT EXISTS tenant_id TEXT DEFAULT 'tnt_default'`,
+    `CREATE TABLE IF NOT EXISTS avaliacao_convites (
+        id TEXT PRIMARY KEY, chamado_id TEXT NOT NULL, cliente_id TEXT, tecnico_id TEXT, tenant_id TEXT DEFAULT 'tnt_default',
+        token_hash TEXT, email TEXT, status TEXT NOT NULL DEFAULT 'enviado', criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expira_em TIMESTAMP, respondido_em TIMESTAMP
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_avaliacao_convites_chamado ON avaliacao_convites(chamado_id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_avaliacao_convites_token ON avaliacao_convites(token_hash) WHERE token_hash IS NOT NULL`,
     // Onda 2: pausa do SLA em "Aguardando Peça" (services/chamados/sla.js)
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_pausado_desde TIMESTAMP`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_pausa_horas NUMERIC(10, 2) DEFAULT 0`,
