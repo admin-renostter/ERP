@@ -36,7 +36,7 @@ let chartPlano = null;
 let chartMov = null;
 
 document.addEventListener('DOMContentLoaded', () => {
-  initSidebar();
+  if (typeof initSidebar === 'function') initSidebar(); // a página não carrega utils.js
   loadRmrKpis();
   loadClientesForFilter();
   loadContratos();

@@ -36,7 +36,6 @@
             loadSummary();
             loadOptions();
             loadTransactions();
-            setupAutocomplete();
 
             // Carregar saldo Cora assincronamente
             setTimeout(async () => {

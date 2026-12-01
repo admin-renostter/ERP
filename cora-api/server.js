@@ -251,7 +251,8 @@ const cspDirectives = {
     styleSrc: [
         "'self'",
         "'unsafe-inline'",  // mantido por causa de style="" inline
-        "https://fonts.googleapis.com"
+        "https://fonts.googleapis.com",
+        "https://cdn.jsdelivr.net"  // CSS do Leaflet (despacho) e do Quill (base de conhecimento)
     ],
     imgSrc: ["'self'", "data:", "https:"],
     connectSrc: [
@@ -265,6 +266,7 @@ const cspDirectives = {
         "https://fonts.gstatic.com"
     ],
     fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+    workerSrc: ["'self'", "blob:"],  // leitor de PDF (pdf.js) da importação de estoque
     objectSrc: ["'none'"],
     mediaSrc: ["'self'"],
     frameSrc: ["'none'"],
@@ -549,66 +551,8 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 // Sprint 9 — Inicia cron de lembretes diários
 dailyRemindersCron.start();
 
-// Onda 0: todas as rotinas passam por services/rotinas.js (registro em rotinas_execucoes,
-// trava contra execução dupla, recuperação das diárias perdidas e alerta por e-mail se falharem).
-const Rotinas = require('./services/rotinas');
-const TZ = { timezone: 'America/Sao_Paulo' };
-const temAlgo = (r) => !!(r && Object.values(r).some(v => (typeof v === 'number' && v > 0) || (Array.isArray(v) && v.length)));
-const quieta = (r) => !temAlgo(r); // não loga quando não houve nada a fazer
-
-// RH Fase 4: alertas de vencimento de certificações (30/7/0 dias), todo dia às 07:00 (Brasília)
-if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
-    Rotinas.agendar(cron, '0 7 * * *', 'rh.alertas_certificacoes',
-        (db) => require('./services/rh/alertasCertificacoes').rodarAlertas({ dbAll: db.dbAll, dbGet: db.dbGet, dbRun: db.dbRun }),
-        { ...TZ, diaria: true });
-}
-
-// RH Fase 3b: entrega dos eventos para o n8n (só com N8N_WEBHOOK_URL e RH_EVENTS_SECRET)
-Rotinas.agendar(cron, '* * * * *', 'rh.eventos_n8n', (db) => require('./services/rh/eventos').entregar(db), { silenciosa: quieta, travaMin: 5 });
-
-// RH Fase 3b: rede de segurança — confere na Autentique os contratos enviados (webhook perdido)
-Rotinas.agendar(cron, '17 * * * *', 'rh.verificar_contratos', (db) => require('./services/rh/contratos').verificarEnviados(db), { silenciosa: quieta });
-
-// IA-3: resumo financeiro da semana (segunda 07:40) — vai para FINANCEIRO_RESUMO_EMAIL
-Rotinas.agendar(cron, '40 7 * * 1', 'ia.resumo_financeiro', (db) => require('./services/ia/financeiro').rotinaSemanal(db), TZ);
-
-// Contratos fase 3: rede de segurança do webhook (contratos de clientes em assinatura)
-Rotinas.agendar(cron, '47 * * * *', 'contratos.verificar_assinatura', (db) => require('./services/contratos/assinatura').verificarEmAssinatura(db), { silenciosa: quieta });
-// Contratos fase 3: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio"
-Rotinas.agendar(cron, '10 6 * * *', 'contratos.expirar_envios', (db) => require('./services/contratos/assinatura').expirarVencidos(db), { ...TZ, diaria: true });
-
-// Contratos fase 4: aplica alterações na data, renova os automáticos, cria reajustes (IPCA), expira termos e avisa vencimentos
-Rotinas.agendar(cron, '20 6 * * *', 'contratos.rotina_diaria', (db) => require('./services/contratos/alteracoes').rotinaDiaria(db), { ...TZ, diaria: true });
-
-// Fase 5b: visitas preventivas (agenda, chamado 7 dias antes, realizadas), SLA a cada 15 min, avisos ao CRM a cada 10 min
-Rotinas.agendar(cron, '35 6 * * *', 'contratos.visitas', (db) => require('./services/contratos/visitas').rotinaDiaria(db), { ...TZ, diaria: true });
-Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./services/chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
-Rotinas.agendar(cron, '*/15 * * * *', 'chamados.nps_convites', (db) => require('./services/chamados/nps').convidarEncerrados(db), { silenciosa: quieta, travaMin: 10 });
-Rotinas.agendar(cron, '* * * * *', 'mensagens.whatsapp', (db) => require('./services/mensagens').entregarWhatsapp(db), { silenciosa: quieta, travaMin: 5 });
-Rotinas.agendar(cron, '5 17 * * *', 'agenda.lembretes', (db) => require('./services/agenda').lembretes(db), { ...TZ, diaria: true });
-Rotinas.agendar(cron, '*/15 * * * *', 'financeiro.nfse', (db) => require('./services/financeiro/nfse').emitirPendentes(db), { silenciosa: quieta, travaMin: 14 });
-Rotinas.agendar(cron, '*/10 * * * *', 'financeiro.sincronizar_cobrancas', (db) => require('./services/financeiro/recebiveis').sincronizarPendentes(db), { silenciosa: quieta, travaMin: 10 });
-Rotinas.agendar(cron, '*/10 * * * *', 'crm.avisos', (db) => require('./services/crm/avisarCrm').enviarPendentes(db), { silenciosa: quieta, travaMin: 10 });
-
-// RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
-if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
-    Rotinas.agendar(cron, '0 6 * * *', 'rh.expirar_contratos', (db) => require('./services/rh/contratos').expirarVencidos(db), { ...TZ, diaria: true });
-}
-
-// RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
-if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
-    Rotinas.agendar(cron, '30 3 * * *', 'rh.retencao_lgpd', (db) => {
-        const { dbAll, dbGet, dbRun } = db;
-        const auditar = (acao, entidade, id, det) => dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES ('sistema', 'Rotina de retenção', ?, ?, ?, ?)`,
-            [acao, entidade, id, JSON.stringify(det || {})]).catch(() => {});
-        return require('./services/rh/retencao').rodarRetencao({ dbAll, dbGet, dbRun }, { auditar });
-    }, { ...TZ, diaria: true });
-}
-
-// Onda 0: validade do certificado HTTPS (07:05) e limpeza do histórico de rotinas (04:15)
-Rotinas.agendar(cron, '5 7 * * *', 'infra.certificado_https', () => require('./services/certificado').verificar(), { ...TZ, diaria: true });
-Rotinas.agendar(cron, '15 4 * * *', 'infra.limpar_historico_rotinas', (db) => Rotinas.limparAntigas(db), { ...TZ, diaria: true });
+// Rotinas agendadas: services/agendamentos.js (registro, trava, recuperação e alerta via services/rotinas.js)
+const Rotinas = require('./services/agendamentos').registrar(cron);
 
 // ═══════════════════════════════════════════
 // ENDPOINTS NOVOS (/api/cobrancas/*)

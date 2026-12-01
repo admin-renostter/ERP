@@ -1673,7 +1673,7 @@
             reader.onload = async function () {
                 updateProgress(20, 'Carregando motor PDF...');
                 const typedarray = new Uint8Array(this.result);
-                pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+                pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/build/pdf.worker.min.js';
                 const pdf = await pdfjsLib.getDocument(typedarray).promise;
                 let rows = [];
 
