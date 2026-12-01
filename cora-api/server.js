@@ -375,6 +375,7 @@ app.use(cors({
 
 // Onda 1: /api/colecoes aceita lotes maiores (documentos e importação dos dados do navegador)
 app.use('/api/colecoes', express.json({ limit: '8mb' }));
+app.use('/api/pmoc-visitas', express.json({ limit: '8mb' })); // Onda 2: PDF da ART
 
 // 3. JSON body com captura do raw body para verificação de assinatura HMAC (C9)
 app.use(express.json({
@@ -456,6 +457,7 @@ app.use('/api/sla', require('./routes/sla')); // fase 5b: SLA dos chamados
 app.use('/api/avaliar', require('./routes/nps').publico); // Onda 2: NPS (link do e-mail, sem login)
 app.use('/api/nps', require('./routes/nps').equipe);
 app.use('/api/colecoes', require('./routes/colecoes')); // Onda 1: dados que eram só do navegador
+app.use('/api/pmoc-visitas', require('./routes/pmoc-visitas')); // Onda 2: checklist PMOC, relatório e ART
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);
 // Contratos > Configuracoes (fase 1): tipos, servicos, clausulas e modelos com versao

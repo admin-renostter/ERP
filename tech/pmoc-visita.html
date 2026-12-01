@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Checklist PMOC - Renostter</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <style>
+        body { background: var(--bg-primary, #0d1117); }
+        .pm-wrap { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; display: grid; gap: 16px; }
+        .pm-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .pm-topo a { color: var(--primary, #38bdf8); text-decoration: none; font-size: .88rem; }
+        .pm-card { background: var(--bg-card, #161b22); border: 1px solid var(--border-color, #30363d); border-radius: 12px; padding: 16px; }
+        .pm-titulo { font-size: 1.2rem; font-weight: 700; margin: 0 0 4px; }
+        .pm-sub { color: var(--text-secondary, #8b949e); font-size: .86rem; margin: 0; }
+        .pm-barra { height: 8px; border-radius: 4px; background: var(--border-color, #30363d); overflow: hidden; margin: 12px 0 4px; }
+        .pm-barra span { display: block; height: 100%; background: var(--green, #2ea043); }
+        .pm-eq { padding: 0; overflow: hidden; }
+        .pm-eq > button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: none; border: 0; color: inherit; font: inherit; padding: 14px 16px; cursor: pointer; text-align: left; }
+        .pm-eq > button strong { font-size: .98rem; }
+        .pm-chip { font-size: .74rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .pm-chip.ok { background: rgba(46, 160, 67, .15); color: #3fb950; }
+        .pm-chip.meio { background: rgba(210, 153, 34, .15); color: #d29922; }
+        .pm-chip.nc { background: rgba(218, 54, 51, .15); color: #f85149; }
+        .pm-itens { border-top: 1px solid var(--border-color, #30363d); padding: 6px 16px 16px; }
+        .pm-item { padding: 12px 0; border-bottom: 1px solid var(--border-color, #30363d); display: grid; gap: 8px; }
+        .pm-item:last-of-type { border-bottom: 0; }
+        .pm-desc { font-size: .9rem; }
+        .pm-desc small { color: var(--text-secondary, #8b949e); display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; }
+        .pm-opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
+        .pm-opcoes button { border: 1px solid var(--border-color, #30363d); background: transparent; color: var(--text-secondary, #8b949e); border-radius: 8px; padding: 7px 11px; font: inherit; font-size: .8rem; cursor: pointer; min-height: 36px; }
+        .pm-opcoes button[aria-pressed="true"][data-r="ok"] { background: #238636; border-color: #238636; color: #fff; }
+        .pm-opcoes button[aria-pressed="true"][data-r="corrigido"] { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+        .pm-opcoes button[aria-pressed="true"][data-r="nao_conforme"] { background: #da3633; border-color: #da3633; color: #fff; }
+        .pm-opcoes button[aria-pressed="true"][data-r="nao_aplica"] { background: #6e7681; border-color: #6e7681; color: #fff; }
+        .pm-obs { width: 100%; font: inherit; font-size: .85rem; }
+        .pm-acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+        .pm-msg { font-size: .85rem; min-height: 1.2em; }
+        .pm-msg.erro { color: var(--red, #f85149); }
+        .pm-msg.ok { color: var(--green, #3fb950); }
+        [hidden] { display: none !important; }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="pm-wrap">
+        <div class="pm-topo">
+            <a href="tickets.html" id="pmVoltar">← Voltar ao chamado</a>
+            <span class="pm-sub" id="pmUsuario"></span>
+        </div>
+        <section class="pm-card" id="pmCabecalho"><p class="pm-sub">Carregando…</p></section>
+        <div id="pmEquipamentos" style="display:grid;gap:12px"></div>
+        <section class="pm-card" id="pmRodape" hidden>
+            <strong>Relatório da visita</strong>
+            <p class="pm-sub" id="pmRelInfo">O relatório em PDF é gerado sozinho quando o chamado for resolvido e fica disponível no portal do cliente.</p>
+            <div class="pm-acoes">
+                <button class="btn btn-primary btn-sm" type="button" id="pmGerar">Gerar relatório agora</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="pmBaixar" hidden>Abrir relatório</button>
+                <span class="pm-msg" id="pmRelMsg"></span>
+            </div>
+        </section>
+    </div>
+    <script src="../js/pages/pmoc-visita.js"></script>
+</body>
+
+</html>

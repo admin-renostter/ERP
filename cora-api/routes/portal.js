@@ -211,6 +211,19 @@ function respostaFase4(res, e) {
 router.get('/contracts/alteracoes', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try { return res.json({ success: true, data: await Alteracoes.doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));
+// Onda 2: relatórios PMOC das visitas e ART do contrato
+router.get('/contracts/pmoc-documentos', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try { return res.json({ success: true, data: await require('../services/contratos/pmocVisita').doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+}));
+router.get('/contracts/pmoc-documentos/:id/pdf', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const d = await require('../services/contratos/pmocVisita').pdfDoCliente(require('../database'), req.portalUser.cliente_id, req.params.id);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${d.nome.replace(/[^\w.-]+/g, '_')}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(d.pdf);
+    } catch (e) { return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Erro ao abrir o documento', code: e.code }); }
+}));
 router.get('/contracts/visitas', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try { return res.json({ success: true, data: await require('../services/contratos/visitas').doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));

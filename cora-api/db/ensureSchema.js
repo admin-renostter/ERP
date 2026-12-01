@@ -543,6 +543,17 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 2: PMOC na visita — checklist por equipamento, relatório e ART (services/contratos/pmocVisita.js)
+    `CREATE TABLE IF NOT EXISTS visita_checklist (
+        id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', visita_id TEXT NOT NULL, equipamento_id TEXT NOT NULL,
+        item_chave TEXT NOT NULL, resultado TEXT NOT NULL, observacao TEXT, executado_por TEXT, executado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_visita_checklist_item ON visita_checklist(visita_id, equipamento_id, item_chave)`,
+    `ALTER TABLE contrato_visitas ADD COLUMN IF NOT EXISTS relatorio_doc_id TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS pmoc_rt_nome TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS pmoc_rt_registro TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS pmoc_art_numero TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS pmoc_art_validade DATE`,
     // Onda 2: NPS ao encerrar o chamado (services/chamados/nps.js)
     `CREATE TABLE IF NOT EXISTS avaliacoes (
         id TEXT PRIMARY KEY, chamado_id TEXT NOT NULL, cliente_id TEXT, tecnico_id TEXT,

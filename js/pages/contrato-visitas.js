@@ -45,12 +45,13 @@
     var mostrar = todas ? lista : futuras.slice(0, 6).concat(lista.filter(function (v) { return v.status === 'realizada'; }).slice(-3));
     mostrar.sort(function (a, b) { return a.data_prevista.localeCompare(b.data_prevista); });
     if (mostrar.length) {
-      h += '<div class="itens" style="margin-top:12px"><table><thead><tr><th>Data</th><th>Situação</th><th>Chamado</th><th>Técnico</th></tr></thead><tbody>'
+      h += '<div class="itens" style="margin-top:12px"><table><thead><tr><th>Data</th><th>Situação</th><th>Chamado</th><th>Técnico</th><th>Checklist</th></tr></thead><tbody>'
         + mostrar.map(function (v) {
           var st = STATUS[v.status] || [v.status, 'var(--muted)'];
           return '<tr><td class="num" style="text-align:left">' + dataBr(v.data_prevista) + '</td><td><span style="color:' + st[1] + ';font-weight:600">' + st[0] + '</span></td>'
             + '<td>' + (v.chamado_id ? '<a href="tickets.html?id=' + encodeURIComponent(v.chamado_id) + '" style="color:var(--blue)">' + esc(v.chamado_numero || v.chamado_id) + '</a> <span style="color:var(--text-2);font-size:.76rem">' + esc(v.chamado_status || '') + '</span>' : '—') + '</td>'
-            + '<td>' + esc(v.tecnico || (v.chamado_id ? 'a atribuir' : '—')) + '</td></tr>';
+            + '<td>' + esc(v.tecnico || (v.chamado_id ? 'a atribuir' : '—')) + '</td>'
+            + '<td>' + (v.chamado_id && v.status !== 'cancelada' ? '<a href="../tech/pmoc-visita.html?visita=' + encodeURIComponent(v.id) + '" style="color:var(--blue)">' + (v.status === 'realizada' ? 'Ver' : 'Preencher') + '</a>' : '—') + '</td></tr>';
         }).join('') + '</tbody></table></div>'
         + '<button class="btn sec pq" style="margin-top:8px" data-vis="todas">' + (todas ? 'Ver resumo' : 'Ver todas (' + dados.visitas.length + ')') + '</button>';
     }

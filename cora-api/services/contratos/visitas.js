@@ -130,7 +130,7 @@ function textoDoChamado(contrato, visita, equipamentos, cliente) {
     } else {
         linhas.push('', 'Nenhum equipamento cadastrado para este cliente: cadastre-os no módulo PMOC durante a visita.');
     }
-    if (contrato.tipo_contrato === 'pmoc') linhas.push('', 'Preencha o checklist do PMOC de cada equipamento (módulo PMOC) e registre as medições.');
+    if (contrato.tipo_contrato === 'pmoc') linhas.push('', 'Preencha o checklist do PMOC de cada equipamento (botão "Checklist PMOC" neste chamado) e anote as medições. O relatório vai para o cliente quando o chamado for resolvido.');
     if (cliente && cliente.endereco) linhas.push('', `Endereço: ${cliente.endereco}${cliente.cidade ? `, ${cliente.cidade}` : ''}`);
     return linhas.join('\n');
 }
@@ -178,6 +178,8 @@ async function rotinaDiaria(db, { agora = new Date() } = {}) {
             if (v.st === 'Cancelado') { await db.dbRun(`UPDATE contrato_visitas SET status = 'cancelada', motivo = 'Chamado cancelado' WHERE id = ?`, [v.id]); out.canceladas++; return; }
             await db.dbRun(`UPDATE contrato_visitas SET status = 'realizada', realizada_em = ? WHERE id = ?`, [v.data_conclusao || v.updated_at || agora, v.id]);
             out.realizadas++;
+            // Onda 2: relatório PMOC/preventiva em PDF (vai para o portal do cliente)
+            if (await require('./pmocVisita').aoRealizarVisita(db, v.id)) out.relatorios = (out.relatorios || 0) + 1;
         });
     }
     return out;
