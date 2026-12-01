@@ -5,7 +5,7 @@
 /* Helper to resolve root path regardless of nesting depth
  * Works correctly with file:// on Windows and served URLs.
  * CRM structure: root level (index.html, forgot-password.html)
- *               or one level deep (admin/*, tech/*, client/*)
+ *               or one level deep (admin/*, tech/*, portal/*)
  */
 function rootPath() {
     const path = window.location.pathname.replace(/\\/g, '/');
@@ -20,8 +20,10 @@ function redirectToDashboard(role) {
     const base = rootPath();
     if (role === 'superadmin' || role === 'admin') window.location.href = base + 'admin/dashboard.html';
     else if (role === 'rh') window.location.href = base + 'admin/rh-vagas.html';
-    else if (role === 'tecnico' || role === 'tech') window.location.href = base + 'tech/dashboard.html';
-    else window.location.href = base + 'client/dashboard.html';
+    else if (role === 'tecnico' || role === 'tech') window.location.href = base + 'tech/agenda.html';
+    else if (role === 'financeiro') window.location.href = base + 'admin/financeiro.html';
+    // Onda 3: o portal antigo (client/, dados no navegador) saiu; cliente usa o Portal do Cliente
+    else window.location.href = base + 'portal/';
 }
 
 /**
