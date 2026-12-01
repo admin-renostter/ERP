@@ -264,7 +264,8 @@ async function getBills(portalUserId, { status = null, limit = 50 } = {}) {
     let sql = `
         SELECT id, contract_id, valor, data_vencimento, data_pagamento, status,
                barcode, linha_digitavel, pix_qrcode, pdf_url,
-               gateway_provider, created_at, link_pagamento, forma_pagamento, metodo_pagamento, parcelas
+               gateway_provider, created_at, link_pagamento, forma_pagamento, metodo_pagamento, parcelas,
+               (SELECT n.pdf_url FROM notas_fiscais n WHERE n.cobranca_id = cobrancas.id AND n.status = 'AUTHORIZED' ORDER BY n.criado_em DESC LIMIT 1) AS nota_fiscal_url
         FROM cobrancas
         WHERE client_id = ?
     `;

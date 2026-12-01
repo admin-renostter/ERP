@@ -543,6 +543,15 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_alertas TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_tolerancia_horas NUMERIC(8, 2)`,
+    // Onda 2: NFS-e pelo Asaas (services/financeiro/nfse.js)
+    `CREATE TABLE IF NOT EXISTS notas_fiscais (
+        id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', cobranca_id TEXT NOT NULL, contrato_id TEXT, cliente_id TEXT,
+        asaas_invoice_id TEXT, status TEXT NOT NULL, numero TEXT, pdf_url TEXT, xml_url TEXT, valor NUMERIC(12, 2), erro TEXT,
+        tentativa_auto SMALLINT DEFAULT 0, criado_por TEXT, emitida_em TIMESTAMP,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_notas_fiscais_cobranca ON notas_fiscais(cobranca_id, criado_em)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_notas_fiscais_asaas ON notas_fiscais(asaas_invoice_id) WHERE asaas_invoice_id IS NOT NULL`,
     // Onda 2: PMOC na visita — checklist por equipamento, relatório e ART (services/contratos/pmocVisita.js)
     `CREATE TABLE IF NOT EXISTS visita_checklist (
         id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', visita_id TEXT NOT NULL, equipamento_id TEXT NOT NULL,

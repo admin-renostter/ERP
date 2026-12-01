@@ -217,7 +217,8 @@ function renderBillsTable(bills) {
   const FORMA = { PIX: 'Pix', BOLETO: 'boleto', CREDIT_CARD: 'cartão', DEBIT_CARD: 'débito' };
   const ROTULO = { PAID: 'Pago', PENDING: 'Em aberto', OPEN: 'Em aberto', OVERDUE: 'Vencido', CANCELLED: 'Cancelado' };
   const pagar = (b) => {
-    if (!['PENDING', 'OPEN', 'OVERDUE'].includes(b.status)) return b.status === 'PAID' && b.metodo_pagamento ? `<span style="color:var(--text-secondary);font-size:.8rem">por ${escapeHtml(FORMA[b.metodo_pagamento] || b.metodo_pagamento)}</span>` : '';
+    const nota = b.nota_fiscal_url ? ` <a class="btn btn-sm btn-secondary" href="${escapeHtml(b.nota_fiscal_url)}" target="_blank" rel="noopener">Nota fiscal</a>` : '';
+    if (!['PENDING', 'OPEN', 'OVERDUE'].includes(b.status)) return (b.status === 'PAID' && b.metodo_pagamento ? `<span style="color:var(--text-secondary);font-size:.8rem">por ${escapeHtml(FORMA[b.metodo_pagamento] || b.metodo_pagamento)}</span>` : '') + nota;
     if (b.link_pagamento) return `<a class="btn btn-sm" href="${escapeHtml(b.link_pagamento)}" target="_blank" rel="noopener">Pagar${b.forma_pagamento === 'UNDEFINED' ? ' (boleto, Pix ou cartão)' : ''}</a>`;
     if (b.pdf_url) return `<a class="btn btn-sm btn-secondary" href="${escapeHtml(b.pdf_url)}" target="_blank" rel="noopener">Boleto</a>`;
     return '';

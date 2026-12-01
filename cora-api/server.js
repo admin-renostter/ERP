@@ -445,6 +445,7 @@ app.use('/api/uploads', uploadsRouter);
 // ── Financeiro (Sprint 19 — 9 módulos baseados nas planilhas Cora) ──
 const financeiroRouter = require('./routes/financeiro');
 app.use('/api/financeiro/lancamentos', require('./routes/financeiro-lancamentos')); // Onda 2: recebível único
+app.use('/api/financeiro/nfse', require('./routes/nfse')); // Onda 2: NFS-e pelo Asaas
 app.use('/api/financeiro', financeiroRouter);
 
 // ── Contratos (Sprint 20 — UI + Pop-up Novo Contrato) ──
@@ -579,6 +580,7 @@ Rotinas.agendar(cron, '20 6 * * *', 'contratos.rotina_diaria', (db) => require('
 Rotinas.agendar(cron, '35 6 * * *', 'contratos.visitas', (db) => require('./services/contratos/visitas').rotinaDiaria(db), { ...TZ, diaria: true });
 Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./services/chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
 Rotinas.agendar(cron, '*/15 * * * *', 'chamados.nps_convites', (db) => require('./services/chamados/nps').convidarEncerrados(db), { silenciosa: quieta, travaMin: 10 });
+Rotinas.agendar(cron, '*/15 * * * *', 'financeiro.nfse', (db) => require('./services/financeiro/nfse').emitirPendentes(db), { silenciosa: quieta, travaMin: 14 });
 Rotinas.agendar(cron, '*/10 * * * *', 'financeiro.sincronizar_cobrancas', (db) => require('./services/financeiro/recebiveis').sincronizarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 Rotinas.agendar(cron, '*/10 * * * *', 'crm.avisos', (db) => require('./services/crm/avisarCrm').enviarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 

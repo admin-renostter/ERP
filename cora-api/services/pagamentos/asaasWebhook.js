@@ -63,6 +63,8 @@ async function processar(db, body = {}) {
         if (/unique|duplicate/i.test(e.message)) return { recebido: true, duplicado: true, evento: ev.evento };
         throw e;
     }
+    // Onda 2: eventos de nota fiscal (INVOICE_*) atualizam notas_fiscais
+    if (/^INVOICE_/.test(String(body.event || ''))) return { recebido: true, evento: ev.evento, ...(await require('../financeiro/nfse').processarWebhook(db, body)) };
     if (!ev.paymentId || ev.eventType === 'UNKNOWN') return { recebido: true, ignorado: true, evento: ev.evento };
 
     let cob = await acharCobranca(db, ev);

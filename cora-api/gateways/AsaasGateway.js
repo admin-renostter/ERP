@@ -204,6 +204,19 @@ class AsaasGateway extends PaymentGatewayInterface {
         return lista.find((p) => p.status === 'PENDING') || lista[0] || null;
     }
 
+    /* ---------- nota fiscal de serviço (NFS-e) — Onda 2 ----------
+     * A conta Asaas precisa das informações fiscais cadastradas (certificado/senha da prefeitura).
+     * Fluxo: agenda (POST /invoices) e emite na hora (POST /invoices/{id}/authorize).
+     */
+    async agendarNotaFiscal(corpo) { return this._request('POST', '/invoices', corpo); }
+    async emitirNotaFiscal(invoiceId) { return this._request('POST', `/invoices/${invoiceId}/authorize`, {}); }
+    async cancelarNotaFiscal(invoiceId) { return this._request('POST', `/invoices/${invoiceId}/cancel`, {}); }
+    async buscarNotaFiscal(invoiceId) { return this._request('GET', `/invoices/${invoiceId}`); }
+    async servicosMunicipais(descricao = '') {
+        const r = await this._request('GET', `/fiscalInfo/services?limit=100${descricao ? '&description=' + encodeURIComponent(descricao) : ''}`);
+        return (r && r.data) || [];
+    }
+
     /* ---------- webhook ---------- */
 
     parseWebhookEvent(raw = {}) {
@@ -241,6 +254,13 @@ class AsaasGateway extends PaymentGatewayInterface {
         if (caminho === '/subscriptions' && metodo === 'POST') return { id: id('sub'), status: 'ACTIVE' };
         if (caminho.includes('/subscriptions/') && caminho.endsWith('/payments')) return { data: [{ id: id('pay'), status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/mock' }] };
         if (caminho.startsWith('/finance/balance')) return { balance: 0 };
+        if (caminho === '/invoices' && metodo === 'POST') return { id: id('inv'), status: 'SCHEDULED', value: corpo.value, payment: corpo.payment || null, pdfUrl: null, xmlUrl: null, number: null };
+        if (/^\/invoices\/[^/]+\/authorize$/.test(caminho)) {
+            const iid = caminho.split('/')[2];
+            return { id: iid, status: 'AUTHORIZED', number: String(1000 + Math.floor(Math.random() * 9000)), pdfUrl: `https://sandbox.asaas.com/nfse/${iid}.pdf`, xmlUrl: `https://sandbox.asaas.com/nfse/${iid}.xml` };
+        }
+        if (/^\/invoices\/[^/]+\/cancel$/.test(caminho)) return { id: caminho.split('/')[2], status: 'PROCESSING_CANCELLATION' };
+        if (caminho.startsWith('/fiscalInfo/services')) return { data: [{ id: 'svc_mock1', description: '14.01 - Manutenção de máquinas e equipamentos', issTax: 3 }] };
         return { id: id('obj'), deleted: metodo === 'DELETE' };
     }
 }

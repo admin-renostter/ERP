@@ -129,7 +129,14 @@ function paraLancamento(r) {
 async function listar(db, tenant) {
     const rows = await db.dbAll(
         `SELECT * FROM fin_contas WHERE COALESCE(tenant_id, 'tnt_default') = ? AND status <> 'cancelado' ORDER BY data_vencimento, id`, [tenant]);
-    return rows.map(paraLancamento);
+    const lista = rows.map(paraLancamento);
+    // Onda 2: situação da NFS-e das cobranças
+    const ids = lista.filter((l) => l.cobrancaId).map((l) => l.cobrancaId);
+    if (ids.length) {
+        const notas = await require('./nfse').porCobrancas(db, ids).catch(() => ({}));
+        lista.forEach((l) => { if (l.cobrancaId) l.nfse = notas[l.cobrancaId] || null; });
+    }
+    return lista;
 }
 
 async function acharPorRef(db, tenant, ref) {

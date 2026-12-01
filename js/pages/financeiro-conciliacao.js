@@ -75,3 +75,45 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 })();
+
+/* Onda 2 - NFS-e na tela Financeiro: botão "Emitir NFS-e" nas cobranças pagas e situação da configuração. */
+(function () {
+  'use strict';
+  var papel = null;
+  try { papel = (JSON.parse(sessionStorage.getItem('rcrm_session') || 'null') || {}).role; } catch (e) { papel = null; }
+  if (['admin', 'superadmin', 'financeiro'].indexOf(papel) < 0) return;
+
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-nfse]');
+    if (!b) return;
+    b.disabled = true; b.textContent = 'Emitindo…';
+    fetch('/api/financeiro/nfse/cobranca/' + encodeURIComponent(b.getAttribute('data-nfse')) + '/emitir', { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.success) {
+          if (typeof toast === 'function') toast('NFS-e', j.data.numero ? 'Nota nº ' + j.data.numero + ' emitida.' : 'Nota enviada à prefeitura (' + j.data.rotulo + ').', 'success');
+          if (window.dbColecoes) { try { window.dbColecoes.estado.colecoes.financial_transactions = null; } catch (e) { /* */ } }
+          setTimeout(function () { location.reload(); }, 900);
+        } else {
+          if (typeof toast === 'function') toast('NFS-e não emitida', j.error || 'Tente de novo.', 'error');
+          b.disabled = false; b.textContent = 'Tentar NFS-e de novo';
+        }
+      })
+      .catch(function () { b.disabled = false; b.textContent = 'Emitir NFS-e'; });
+  });
+
+  function aviso() {
+    var card = document.getElementById('concCard');
+    if (!card) return setTimeout(aviso, 400);
+    fetch('/api/financeiro/nfse/situacao').then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.success) return;
+      var d = j.data, p = document.createElement('p');
+      p.style.cssText = 'margin:10px 0 0;font-size:.82rem;color:var(--text-secondary)';
+      p.textContent = !d.configurada
+        ? 'NFS-e: falta configurar o serviço municipal (NFSE_SERVICO_ID ou NFSE_SERVICO_CODIGO) para emitir pelo Asaas.'
+        : 'NFS-e pelo Asaas: ' + (d.automatico ? 'emissão automática ao receber o pagamento' : 'emissão manual (botão em cada cobrança paga)') + ' · este mês: ' + d.mes.emitidas + ' emitida(s)' + (d.mes.erros ? ', ' + d.mes.erros + ' com erro' : '') + '.';
+      card.appendChild(p);
+    }).catch(function () { /* sem NFS-e: segue */ });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aviso); else aviso();
+})();

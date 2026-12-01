@@ -234,6 +234,9 @@
                                 <div style="display:flex; gap:10px; align-items:flex-end; justify-content:flex-end">
                                     ${t.somenteLeitura
                                         ? `<span class="td-muted" style="font-size:.8rem">Vem da cobrança ${esc(t.cobrancaId || '')}: a baixa chega pelo banco.</span> <a class="btn btn-sm btn-ghost" href="cobrancas.html">Ver em Cobranças</a>`
+                                          + (t.nfse ? ` <span class="badge ${t.nfse.status === 'AUTHORIZED' ? 'badge-green' : t.nfse.status === 'ERROR' ? 'badge-red' : 'badge-yellow'}" title="${esc(t.nfse.erro || '')}">NFS-e ${esc(t.nfse.numero ? 'nº ' + t.nfse.numero : t.nfse.rotulo)}</span>` : '')
+                                          + (t.nfse && t.nfse.pdf ? ` <a class="btn btn-sm btn-ghost" href="${esc(t.nfse.pdf)}" target="_blank" rel="noopener">Abrir NFS-e</a>` : '')
+                                          + ((!t.nfse || t.nfse.status === 'ERROR') && t.status === 'pago' ? ` <button class="btn btn-sm btn-ghost" data-nfse="${esc(t.cobrancaId)}">${t.nfse ? 'Tentar NFS-e de novo' : 'Emitir NFS-e'}</button>` : '')
                                         : `${t.status !== 'pago' ? `<button class="btn btn-sm btn-green" data-on-click="baixar('${t.id}')">Baixar Pagamento</button>` : ''}
                                     <button class="btn btn-sm btn-ghost" data-on-click="openEdit('${t.id}')">Editar</button>`}
                                 </div>
