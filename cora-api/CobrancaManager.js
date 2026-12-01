@@ -611,7 +611,7 @@ class CobrancaManager {
         const uId = userId || auditInfo?.userId || 'system';
         const uIp = auditInfo?.ip || null;
         const fat = await this.buscarFatura(faturaId);
-        if (!fat) throw new Error('Fatura não encontrada');
+        if (!fat) throw Object.assign(new Error('Fatura não encontrada'), { status: 404 });
         if (fat.status !== 'AGUARDANDO_AUTORIZACAO') throw new Error('Fatura não está pendente de autorização');
 
         // 1. Gerar cobrança real no gateway

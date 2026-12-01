@@ -36,8 +36,8 @@ jobs:
       run:
         working-directory: cora-api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '20'
           cache: npm
@@ -54,15 +54,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '20'
       - name: Sintaxe dos scripts do navegador
         run: find js -name '*.js' -print0 | xargs -0 -n1 node --check
 
   smoke:
-    name: Smoke no navegador + varredura da API
+    name: Smoke no navegador + varreduras da API
     needs: [backend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -77,8 +77,8 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '20'
           cache: npm
@@ -98,7 +98,7 @@ jobs:
         working-directory: cora-api
         run: |
           JWT_SECRET=$(openssl rand -hex 32) AUTH_MODE=jwt NODE_ENV=test PGSSLMODE=disable DB_DRIVER=postgres PORT=3000 \
-          CRM_FRONTEND_URL=http://127.0.0.1:3000 FRONTEND_DIR="$GITHUB_WORKSPACE" TWOFA_OBRIGATORIO_PAPEIS=nenhum \
+          CRM_FRONTEND_URL=http://127.0.0.1:3000 FRONTEND_DIR="$GITHUB_WORKSPACE" TWOFA_OBRIGATORIO_PAPEIS=nenhum RH_UPLOAD_DIR="$RUNNER_TEMP/rh" \
           ROTAS_ARQUIVO="$RUNNER_TEMP/rotas.json" nohup node -r ../tests-e2e/smoke/rotas-preload.js server.js > "$RUNNER_TEMP/erp.log" 2>&1 &
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:3000/health/live >/dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/erp.log"; exit 1
@@ -108,6 +108,8 @@ jobs:
         run: |
           for i in $(seq 1 30); do [ -s "$RUNNER_TEMP/rotas.json" ] && break; sleep 1; done
           ROTAS_ARQUIVO="$RUNNER_TEMP/rotas.json" BASE_URL=http://127.0.0.1:3000 node tests-e2e/smoke/varrer-api.js
+      - name: Varredura de escrita (POST/PUT/PATCH/DELETE com entrada inválida, sem erro 5xx)
+        run: ROTAS_ARQUIVO="$RUNNER_TEMP/rotas.json" BASE_URL=http://127.0.0.1:3000 node tests-e2e/smoke/varrer-escrita.js
       - name: Log do ERP (se falhou)
         if: failure()
         run: tail -n 200 "$RUNNER_TEMP/erp.log" || true
@@ -123,7 +125,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Atualizar o branch producao
@@ -134,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Sintaxe dos scripts shell
         run: for s in scripts/*.sh; do bash -n "$s"; done
       - name: Validar configuracao do nginx (mesma imagem de producao)

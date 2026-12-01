@@ -297,12 +297,14 @@ async function processRenewals() {
     // renovação para clientes de TODAS as empresas e via os IDs de contrato
     // delas na resposta.
     const { dbAllTenant, dbGetTenant } = require('../infra/tenantAwareDb');
+    const dia = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + n * 86400000));
     const rows = await dbAllTenant(
         `SELECT * FROM contratos
          WHERE data_fim IS NOT NULL
-         AND data_fim BETWEEN date('now', '+30 days') AND date('now', '+60 days')
+         AND CAST(data_fim AS TEXT) BETWEEN ? AND ?
          AND status = 'Ativo'
-         AND observacoes NOT LIKE '%[renovado]%'`
+         AND COALESCE(observacoes, '') NOT LIKE '%[renovado]%'`,
+        [dia(30), dia(60)]
     );
 
     const results = [];

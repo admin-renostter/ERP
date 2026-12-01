@@ -61,7 +61,7 @@ app.patch('/api/faturas/:id/aprovar', requireRole('admin', 'superadmin', 'financ
         const result = await manager.aprovarFatura(gw, req.params.id, userId, req.auditInfo);
         res.json(result);
     } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(error.status || 500).json({ success: false, error: error.message });
     }
 });
 
@@ -435,6 +435,7 @@ app.post('/api/bancos/cadastrados', requireRole('admin', 'superadmin'), async (r
         webhook_url, webhook_secret, is_primary, ativo 
     } = req.body;
 
+    if (!id && !String(nome_exibicao || '').trim()) return res.status(400).json({ success: false, error: 'Informe o nome do banco (nome_exibicao).' });
     try {
         const secretEnc = client_secret ? encrypt(client_secret) : null;
         const webSecretEnc = webhook_secret ? encrypt(webhook_secret) : null;
@@ -485,6 +486,7 @@ app.post('/api/bancos/cadastrados', requireRole('admin', 'superadmin'), async (r
 // Definir como Principal
 // SECURITY HARDENING 2 — V02
 app.post('/api/bancos/cadastrados/:id/primario', requireRole('admin', 'superadmin'), async (req, res) => {
+    if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ success: false, error: 'Banco não encontrado' });
     try {
         await setPrimaryBank(req.params.id);
         res.json({ success: true });
@@ -497,6 +499,7 @@ async function setPrimaryBank(id) {
 }
 
 app.delete('/api/bancos/cadastrados/:id', requireRole('admin', 'superadmin'), async (req, res) => {
+    if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ success: false, error: 'Banco não encontrado' });
     try {
         await dbRun("DELETE FROM bancos_cadastrados WHERE id = ?", [req.params.id]);
         res.json({ success: true });
@@ -608,6 +611,7 @@ app.get('/api/configuracoes', requireRole('admin', 'superadmin', 'financeiro'), 
 
 app.post('/api/configuracoes', requireRole('admin', 'superadmin'), async (req, res) => {
     const { provider, ambiente, clientId, ativo, userId, userName } = req.body;
+    if (!provider || typeof provider !== 'string') return res.status(400).json({ success: false, error: 'Informe o provedor (provider).' });
     try {
         // Tentar encontrar um banco cadastrado que corresponda ao provider
         const existing = await dbGet("SELECT id FROM bancos_cadastrados WHERE nome_exibicao LIKE ?", [`%${provider}%`]);

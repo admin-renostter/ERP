@@ -261,7 +261,7 @@ async function deletePhoto(userId, photoId) {
         'SELECT id, chamado_id FROM chamado_fotos WHERE id = ? AND deleted = 0',
         [photoId]
     );
-    if (!photo) throw new Error('Foto não encontrada');
+    if (!photo) throw Object.assign(new Error('Foto não encontrada'), { status: 404 });
 
     // Verifica que o técnico tem acesso ao chamado
     const chamado = await dbGetTenant(

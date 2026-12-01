@@ -91,7 +91,7 @@ app.patch('/api/chamados/:id', requireRole('admin', 'superadmin', 'tech'), async
     try {
         const c = await chamadoManager.atualizarChamado(req.params.id, req.body);
         res.json({ success: true, data: c });
-    } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+    } catch (e) { res.status(e.status || 500).json({ success: false, error: e.message }); }
 });
 
 // POST /api/chamados/:id/resolve — Resolver

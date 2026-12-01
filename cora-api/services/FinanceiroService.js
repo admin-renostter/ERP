@@ -28,6 +28,9 @@ const { dbRun, dbGet, dbAll } = require('../database');
 // 1. FLUXO DE CAIXA
 // ════════════════════════════════════════════════════════════
 
+/** Erro de entrada do usuário: o tratador de erros responde com este status (400/404), não 500. */
+const erroEntrada = (msg, status = 400) => Object.assign(new Error(msg), { status });
+
 class FluxoCaixa {
     static async listar({ tipo, periodo, dataInicio, dataFim, status, limit = 100, offset = 0 } = {}) {
         const where = [];
@@ -44,8 +47,8 @@ class FluxoCaixa {
     }
 
     static async criar({ tipo, categoria, descricao, valor, data, data_realizado, status = 'previsto', periodo, cliente_id, fornecedor, tenant_id }) {
-        if (!['entrada', 'saida'].includes(tipo)) throw new Error('tipo deve ser entrada ou saida');
-        if (!valor || valor <= 0) throw new Error('valor deve ser positivo');
+        if (!['entrada', 'saida'].includes(tipo)) throw erroEntrada('tipo deve ser entrada ou saida');
+        if (!valor || valor <= 0) throw erroEntrada('valor deve ser positivo');
         const r = await dbRun(
             `INSERT INTO fin_fluxo_caixa (tipo, categoria, descricao, valor, data, data_realizado, status, periodo, cliente_id, fornecedor, tenant_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -96,7 +99,7 @@ class CustoProducao {
     }
 
     static async criar({ produto, periodo, materia_prima, embalagem, mao_de_obra, outros_custos, saldo_inicial = 0 }) {
-        if (!produto || !periodo) throw new Error('produto e periodo são obrigatórios');
+        if (!produto || !periodo) throw erroEntrada('produto e periodo são obrigatórios');
         const custo_total = (materia_prima || 0) + (embalagem || 0) + (mao_de_obra || 0) + (outros_custos || 0);
         const r = await dbRun(
             `INSERT INTO fin_custo_producao (produto, periodo, materia_prima, embalagem, mao_de_obra, outros_custos, custo_total, saldo_inicial, saldo_final)
@@ -146,7 +149,7 @@ class Conciliacao {
     }
 
     static async criar({ data, descricao, forma_pagamento, origem, destino, valor, origem_tipo, banco_id, categoria, tenant_id }) {
-        if (!origem_tipo) throw new Error('origem_tipo (interno | extrato) é obrigatório');
+        if (!origem_tipo) throw erroEntrada('origem_tipo (interno | extrato) é obrigatório');
         const r = await dbRun(
             `INSERT INTO fin_conciliacao (data, descricao, forma_pagamento, origem, destino, valor, origem_tipo, banco_id, categoria, tenant_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -206,7 +209,7 @@ class Precificacao {
     }
 
     static async criar({ tipo, categoria, descricao, valor = 0, competencia_mes, ativo = 1, tenant_id }) {
-        if (!['fixa', 'variavel'].includes(tipo)) throw new Error('tipo deve ser fixa ou variavel');
+        if (!['fixa', 'variavel'].includes(tipo)) throw erroEntrada('tipo deve ser fixa ou variavel');
         const r = await dbRun(
             `INSERT INTO fin_precificacao (tipo, categoria, descricao, valor, competencia_mes, ativo, tenant_id)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -273,8 +276,8 @@ class Contas {
     }
 
     static async criar({ tipo, descricao, cliente_id, fornecedor, valor_inicial, juros_por_dia = 0, data_vencimento, categoria, tenant_id }) {
-        if (!['pagar', 'receber'].includes(tipo)) throw new Error('tipo deve ser pagar ou receber');
-        if (!valor_inicial || valor_inicial <= 0) throw new Error('valor_inicial deve ser positivo');
+        if (!['pagar', 'receber'].includes(tipo)) throw erroEntrada('tipo deve ser pagar ou receber');
+        if (!valor_inicial || valor_inicial <= 0) throw erroEntrada('valor_inicial deve ser positivo');
         const r = await dbRun(
             `INSERT INTO fin_contas (tipo, descricao, cliente_id, fornecedor, valor_inicial, valor_final, juros_por_dia, data_vencimento, categoria, tenant_id)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -285,7 +288,7 @@ class Contas {
 
     static async registrarPagamento(id, { data_pagamento, valor_pago } = {}) {
         const conta = await dbGet(`SELECT * FROM fin_contas WHERE id = ?`, [id]);
-        if (!conta) throw new Error('Conta não encontrada');
+        if (!conta) throw erroEntrada('Conta não encontrada', 404);
         const data = data_pagamento || new Date().toISOString().split('T')[0];
         const pago = valor_pago || conta.valor_final;
         // Calcula juros
@@ -321,6 +324,9 @@ class Inadimplencia {
     }
 
     static async criar({ cliente_id, conta_id, valor_original, valor_juros = 0, valor_multa = 0, data_vencimento, observacoes, tenant_id }) {
+        if (!cliente_id) throw erroEntrada('cliente_id é obrigatório');
+        if (!(Number(valor_original) > 0)) throw erroEntrada('valor_original deve ser positivo');
+        if (!data_vencimento || Number.isNaN(new Date(data_vencimento).getTime())) throw erroEntrada('data_vencimento inválida');
         const valor_total = (valor_original || 0) + (valor_juros || 0) + (valor_multa || 0);
         const hoje = new Date();
         const venc = new Date(data_vencimento);
@@ -374,7 +380,7 @@ class Balanco {
     }
 
     static async criar({ tipo, categoria, subcategoria, valor = 0, trimestre, observacoes, tenant_id }) {
-        if (!['ativo', 'passivo'].includes(tipo)) throw new Error('tipo deve ser ativo ou passivo');
+        if (!['ativo', 'passivo'].includes(tipo)) throw erroEntrada('tipo deve ser ativo ou passivo');
         const r = await dbRun(
             `INSERT INTO fin_balanco (tipo, categoria, subcategoria, valor, trimestre, observacoes, tenant_id)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -420,6 +426,7 @@ class Orcamento {
     }
 
     static async criar({ numero, cliente_id, titulo, descricao, tipo, valor_custos_fixos = 0, valor_custos_variaveis = 0, valor_materiais = 0, valor_mao_de_obra = 0, margem_lucro_percent = 30, impostos_percent = 0, data_emissao, data_validade, status = 'rascunho', tenant_id, itens = [] }) {
+        if (!String(numero || '').trim()) throw erroEntrada('numero do orçamento é obrigatório');
         const custo_total = (valor_custos_fixos || 0) + (valor_custos_variaveis || 0) + (valor_materiais || 0) + (valor_mao_de_obra || 0);
         const com_margem = custo_total * (1 + (margem_lucro_percent || 0) / 100);
         const valor_total = com_margem * (1 + (impostos_percent || 0) / 100);
@@ -451,7 +458,7 @@ class Orcamento {
 
     static async atualizarStatus(id, status) {
         const valid = ['rascunho', 'enviado', 'aprovado', 'rejeitado', 'convertido'];
-        if (!valid.includes(status)) throw new Error(`status inválido: ${status}`);
+        if (!valid.includes(status)) throw erroEntrada(`status inválido: ${status}`);
         await dbRun(`UPDATE fin_orcamento SET status = ? WHERE id = ?`, [status, id]);
         return { success: true };
     }
@@ -477,7 +484,7 @@ class DRE {
     }
 
     static async criar({ tipo, categoria, descricao, valor, data, observacoes, tenant_id }) {
-        if (!['receita', 'despesa'].includes(tipo)) throw new Error('tipo deve ser receita ou despesa');
+        if (!['receita', 'despesa'].includes(tipo)) throw erroEntrada('tipo deve ser receita ou despesa');
         const mes = data.substring(0, 7);  // 'YYYY-MM'
         const r = await dbRun(
             `INSERT INTO fin_dre (tipo, categoria, descricao, valor, mes, data, observacoes, tenant_id)

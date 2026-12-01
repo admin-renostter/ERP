@@ -78,6 +78,7 @@ router.post('/conciliacao', requireRole(...ALLOWED), asyncHandler(async (req, re
 }));
 
 router.post('/conciliacao/:id/conciliar', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
+    if (!/^\d+$/.test(String(req.params.id))) return res.status(404).json({ success: false, error: 'Registro não encontrado' });
     const result = await Financeiro.Conciliacao.marcarConciliado(req.params.id);
     res.json({ success: true, ...result });
 }));
@@ -122,6 +123,7 @@ router.post('/contas', requireRole(...ALLOWED), asyncHandler(async (req, res) =>
 }));
 
 router.post('/contas/:id/pagar', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
+    if (!/^\d+$/.test(String(req.params.id))) return res.status(404).json({ success: false, error: 'Registro não encontrado' });
     const result = await Financeiro.Contas.registrarPagamento(req.params.id, req.body);
     res.json({ success: true, ...result });
 }));
@@ -142,6 +144,7 @@ router.post('/inadimplencia', requireRole(...ALLOWED), asyncHandler(async (req, 
 }));
 
 router.post('/inadimplencia/:id/cobranca', requireRole(...ALLOWED), asyncHandler(async (req, res) => {
+    if (!/^\d+$/.test(String(req.params.id))) return res.status(404).json({ success: false, error: 'Registro não encontrado' });
     const result = await Financeiro.Inadimplencia.registrarCobranca(req.params.id);
     res.json({ success: true, ...result });
 }));

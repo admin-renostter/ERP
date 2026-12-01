@@ -4,8 +4,9 @@
 // Uso: BASE_URL=... SMOKE_EMAIL=... SMOKE_SENHA=... ROTAS_ARQUIVO=... node tests-e2e/smoke/varrer-api.js
 const fs = require('fs');
 const BASE = (process.env.BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-// Dependem de serviço externo/credencial que o CI não tem (banco Cora, integração do RH com n8n).
-const IGNORAR = [/^\/api\/cora\//, /^\/api\/cobrancas\/(extrato|notificacoes|sync)/, /^\/api\/rh\/integracao\//, /^\/api\/bancos\/teste/];
+// Dependem de serviço externo/credencial que o CI não tem (banco Cora, integração do RH com n8n,
+// índice IPCA do Banco Central).
+const IGNORAR = [/^\/api\/contratos\/indice\//, /^\/api\/cora\//, /^\/api\/cobrancas\/(extrato|notificacoes|sync)/, /^\/api\/rh\/integracao\//, /^\/api\/bancos\/teste/];
 const PULAR = /\/(mcp|stream|sse|events)\b|^\/health/;
 
 (async () => {

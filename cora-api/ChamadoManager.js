@@ -157,7 +157,7 @@ class ChamadoManager {
                 params.push(v);
             }
         }
-        if (!sets.length) throw new Error('Nenhum campo válido para atualizar');
+        if (!sets.length) throw Object.assign(new Error('Nenhum campo válido para atualizar'), { status: 400 });
         params.push(id);
         await dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ?`, params);
         return this.buscarChamado(id);
