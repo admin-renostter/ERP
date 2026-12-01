@@ -538,6 +538,8 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_ate TIMESTAMP`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_respondido_em TIMESTAMP`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_resolvido_em TIMESTAMP`,
+    // App mobile (/api/mobile): versão do chamado para resolver conflito de edição offline
+    `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_estado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_resposta_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,

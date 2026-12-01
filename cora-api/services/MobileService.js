@@ -209,7 +209,7 @@ async function uploadPhoto(userId, chamadoId, photo) {
         'SELECT id, cliente_id FROM chamados WHERE id = ? AND tecnico_id = ?',
         [chamadoId, userId]
     );
-    if (!chamado) throw new Error('Chamado não encontrado ou não atribuído a você');
+    if (!chamado) throw Object.assign(new Error('Chamado não encontrado ou não atribuído a você'), { status: 404 });
 
     const id = newId('foto');
     await dbRun(
@@ -243,7 +243,7 @@ async function listPhotos(userId, chamadoId) {
         'SELECT id FROM chamados WHERE id = ? AND tecnico_id = ?',
         [chamadoId, userId]
     );
-    if (!chamado) throw new Error('Chamado não encontrado');
+    if (!chamado) throw Object.assign(new Error('Chamado não encontrado'), { status: 404 });
 
     return await dbAll(
         `SELECT id, filename, mime_type, tamanho_bytes, latitude, longitude, uploaded_at
@@ -353,7 +353,7 @@ async function updateTicketMobile(userId, chamadoId, { status, observacoes, data
         'SELECT id, status, version FROM chamados WHERE id = ? AND tecnico_id = ?',
         [chamadoId, userId]
     );
-    if (!chamado) throw new Error('Chamado não encontrado ou não atribuído a você');
+    if (!chamado) throw Object.assign(new Error('Chamado não encontrado ou não atribuído a você'), { status: 404 });
 
     // Conflito de versão
     if (!force && expected_version != null && expected_version !== chamado.version) {
@@ -471,9 +471,9 @@ async function getSyncStats(userId, days = 7) {
                 SUM(photos_sent) as total_photos,
                 AVG(duration_ms) as avg_duration_ms
          FROM mobile_sync_log
-         WHERE user_id = ? AND created_at >= date('now', ?)
+         WHERE user_id = ? AND created_at >= ?
          GROUP BY sync_type`,
-        [userId, `-${days} days`]
+        [userId, new Date(Date.now() - (Number(days) || 7) * 86400000).toISOString().slice(0, 10)]
     );
 }
 

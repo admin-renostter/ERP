@@ -617,6 +617,16 @@ async function verificarGarantiasProximas() {
 // ═══════════════════════════════════════════
 // START SERVER
 // ═══════════════════════════════════════════
+// Erros que chegaram até aqui (rotas com next(err)): JSON no lugar da página HTML do Express.
+// Respeita err.status (404/400...). Em produção, 5xx não expõe a mensagem interna.
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err.status || err.statusCode) || 500;
+    if (status >= 500) console.error(`[ERRO] ${req.method} ${req.originalUrl}:`, err && err.stack || err);
+    const msg = status >= 500 && process.env.NODE_ENV === 'production' ? 'Erro interno do servidor' : (err.message || 'Erro');
+    res.status(status).json({ success: false, error: msg });
+});
+
 app.listen(PORT, () => {
     console.log(`\n╔══════════════════════════════════════════╗`);
     console.log(`║  Renostter CRM — Middleware Cobrança     ║`);

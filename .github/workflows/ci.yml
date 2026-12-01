@@ -62,7 +62,7 @@ jobs:
         run: find js -name '*.js' -print0 | xargs -0 -n1 node --check
 
   smoke:
-    name: Smoke no navegador (login + telas principais)
+    name: Smoke no navegador + varredura da API
     needs: [backend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -99,11 +99,15 @@ jobs:
         run: |
           JWT_SECRET=$(openssl rand -hex 32) AUTH_MODE=jwt NODE_ENV=test PGSSLMODE=disable DB_DRIVER=postgres PORT=3000 \
           CRM_FRONTEND_URL=http://127.0.0.1:3000 FRONTEND_DIR="$GITHUB_WORKSPACE" TWOFA_OBRIGATORIO_PAPEIS=nenhum \
-          nohup node server.js > "$RUNNER_TEMP/erp.log" 2>&1 &
+          ROTAS_ARQUIVO="$RUNNER_TEMP/rotas.json" nohup node -r ../tests-e2e/smoke/rotas-preload.js server.js > "$RUNNER_TEMP/erp.log" 2>&1 &
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:3000/health/live >/dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/erp.log"; exit 1
       - name: Smoke
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" BASE_URL=http://127.0.0.1:3000 node tests-e2e/smoke/smoke.js
+      - name: Varredura da API (todas as rotas GET, sem erro 5xx)
+        run: |
+          for i in $(seq 1 30); do [ -s "$RUNNER_TEMP/rotas.json" ] && break; sleep 1; done
+          ROTAS_ARQUIVO="$RUNNER_TEMP/rotas.json" BASE_URL=http://127.0.0.1:3000 node tests-e2e/smoke/varrer-api.js
       - name: Log do ERP (se falhou)
         if: failure()
         run: tail -n 200 "$RUNNER_TEMP/erp.log" || true

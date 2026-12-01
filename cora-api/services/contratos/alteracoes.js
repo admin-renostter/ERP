@@ -64,11 +64,14 @@ async function enviarEmail(m) {
 
 /** IPCA acumulado nos últimos 12 meses publicados (Banco Central, SGS 433). */
 async function buscarIpcaPadrao() {
-    const url = 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados/ultimos/12?formato=json';
+    // /dados/ultimos/12 passou a responder 304 sem corpo (dez/2026); por período responde 200.
+    const br = (d) => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+    const fim = new Date(); const ini = new Date(Date.UTC(fim.getUTCFullYear() - 1, fim.getUTCMonth() - 3, 1));
+    const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados?formato=json&dataInicial=${br(ini)}&dataFinal=${br(fim)}`;
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 15000);
     try {
-        const r = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' } });
         if (!r.ok) throw new Error(`Banco Central respondeu ${r.status}`);
         return await r.json();
     } finally { clearTimeout(t); }

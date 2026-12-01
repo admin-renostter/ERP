@@ -425,7 +425,7 @@ async function drillDown(req, metric, opts = {}) {
             );
             break;
         default:
-            throw new Error(`Métrica desconhecida: ${metric}. Suportadas: cobrancas, tickets, cotacoes, leads, clientes_top`);
+            throw Object.assign(new Error(`Métrica desconhecida: ${metric}. Suportadas: cobrancas, tickets, cotacoes, leads, clientes_top`), { status: 400 });
     }
 
     return {

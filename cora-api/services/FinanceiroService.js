@@ -442,6 +442,7 @@ class Orcamento {
     }
 
     static async buscarPorId(id) {
+        if (!/^\d+$/.test(String(id))) return null; // id é SERIAL
         const orcamento = await dbGet(`SELECT * FROM fin_orcamento WHERE id = ?`, [id]);
         if (!orcamento) return null;
         const itens = await dbAll(`SELECT * FROM fin_orcamento_itens WHERE orcamento_id = ?`, [id]);

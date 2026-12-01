@@ -75,14 +75,13 @@ app.post('/api/avaliacoes', async (req, res) => {
 app.get('/api/avaliacoes/pendentes', requireRole('admin', 'superadmin', 'tech', 'financeiro'), async (req, res) => {
     try {
         const rows = await dbAll(`
-            SELECT c.id, c.titulo, c.cliente_id, cl.nome as cliente_nome, c.data_fechamento
+            SELECT c.id, c.titulo, c.cliente_id, cl.nome as cliente_nome, COALESCE(c.data_conclusao, c.updated_at) as data_fechamento
             FROM chamados c
             LEFT JOIN clientes cl ON cl.id = c.cliente_id
             LEFT JOIN avaliacoes a ON a.chamado_id = c.id
             WHERE c.status IN ('Resolvido', 'Fechado')
-              AND c.data_fechamento IS NOT NULL
               AND a.id IS NULL
-            ORDER BY c.data_fechamento DESC
+            ORDER BY COALESCE(c.data_conclusao, c.updated_at) DESC
             LIMIT 50
         `);
         res.json({ success: true, data: rows });
