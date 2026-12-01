@@ -96,9 +96,18 @@ function startPoolWatchdog() {
   }, 20_000).unref(); // não segura o processo aberto (scripts e testes terminam sozinhos)
 }
 
-// Proxy "pool" lazy — só tenta conectar quando alguém usar
+// Proxy "pool" lazy — só tenta conectar quando alguém usar.
+// Métodos vão AMARRADOS ao pool real: sem o bind, pool.query rodava com this = Proxy e, quando a
+// consulta falhava, o pg-pool gravava "this._clients = ..." no objeto do Proxy, não no pool. A
+// conexão descartada continuava contando como em uso: cada erro de SQL tomava uma vaga para sempre
+// e, depois de 10 erros, toda consulta esperava 10 s até o watchdog recriar o pool.
 const pool = new Proxy({}, {
-    get(_, prop) { return getPool()[prop]; }
+    get(_, prop) {
+        const real = getPool();
+        const v = real[prop];
+        return typeof v === 'function' ? v.bind(real) : v;
+    },
+    set(_, prop, valor) { getPool()[prop] = valor; return true; },
 });
 
 /**
