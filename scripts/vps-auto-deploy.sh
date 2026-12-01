@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Renostter ERP - deploy automatico "pull" (GitOps).
 #
-# Roda no VPS a cada 2 minutos (erp-deploy.timer). Se a main do GitHub tem
-# commit novo, aplica: pull (so fast-forward) -> rebuild do app -> espera
+# Roda no VPS a cada 2 minutos (erp-deploy.timer). Aplica o branch "producao", que o CI
+# (.github/workflows/ci.yml, job "promover") so atualiza quando os testes passam. Enquanto o
+# branch nao existir, usa a main como antes. ERP_DEPLOY_BRANCH forca outro branch.
+# Se o branch tem commit novo, aplica: pull (so fast-forward) -> rebuild do app -> espera
 # healthy -> valida e aplica o nginx -> confere o site.
 # Nenhuma porta e aberta: o VPS busca no GitHub com a deploy key SOMENTE LEITURA.
 #
@@ -23,9 +25,13 @@ exec 9>"$STATE/lock"
 flock -n 9 || { echo "outro deploy em andamento; saindo"; exit 0; }
 
 cd "$REPO"
-git fetch --quiet origin main
+BRANCH=${ERP_DEPLOY_BRANCH:-}
+if [ -z "$BRANCH" ]; then
+    if git ls-remote --exit-code --heads origin producao >/dev/null 2>&1; then BRANCH=producao; else BRANCH=main; fi
+fi
+git fetch --quiet origin "$BRANCH"
 LOCAL=$(git rev-parse HEAD)
-REMOTE=$(git rev-parse origin/main)
+REMOTE=$(git rev-parse "origin/$BRANCH")
 [ "$LOCAL" = "$REMOTE" ] && exit 0
 
 if [ -f "$STATE/failed-commit" ] && [ "$(cat "$STATE/failed-commit")" = "$REMOTE" ]; then
@@ -37,7 +43,7 @@ if ! git merge-base --is-ancestor "$LOCAL" "$REMOTE"; then
 fi
 
 TS=$(date +%Y%m%d-%H%M%S)
-echo "=== Deploy ${LOCAL:0:7} -> ${REMOTE:0:7} ($(git log -1 --format=%s "$REMOTE"))"
+echo "=== Deploy ${LOCAL:0:7} -> ${REMOTE:0:7} [$BRANCH] ($(git log -1 --format=%s "$REMOTE"))"
 docker image inspect "$APP_IMAGE" >/dev/null 2>&1 && docker tag "$APP_IMAGE" "$APP_IMAGE:antes-$TS"
 
 rollback() {

@@ -191,7 +191,9 @@
             document.getElementById('bankIspb').value = b.ispb || '';
             document.getElementById('bankUrl').value = b.base_url || '';
             document.getElementById('bankClientId').value = b.client_id || '';
-            document.getElementById('bankClientSecret').value = ''; // Secret stays encrypted
+            document.getElementById('bankClientSecret').value = ''; // o segredo fica só no servidor
+            document.getElementById('bankClientSecret').placeholder = b.tem_client_secret ? 'Configurado (deixe vazio para manter)' : 'Não configurado';
+            document.getElementById('bankWebhookSecret').placeholder = b.tem_webhook_secret ? 'Configurado (deixe vazio para manter)' : 'Não configurado';
             document.getElementById('bankCert').value = b.cert_path || '';
             document.getElementById('bankKey').value = b.key_path || '';
             document.getElementById('bankWebhookUrl').value = b.webhook_url || '';

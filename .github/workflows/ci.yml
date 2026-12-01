@@ -61,6 +61,23 @@ jobs:
       - name: Sintaxe dos scripts do navegador
         run: find js -name '*.js' -print0 | xargs -0 -n1 node --check
 
+  # Deploy so do que passou: com os 3 jobs verdes num push na main, o commit vai para o branch
+  # "producao", que e o que a VPS aplica (scripts/vps-auto-deploy.sh). Falhou um teste? Nada vai ao ar.
+  promover:
+    name: Liberar para producao
+    needs: [backend, frontend, infra]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Atualizar o branch producao
+        run: git push origin "$GITHUB_SHA:refs/heads/producao"
+
   infra:
     name: nginx + scripts de deploy
     runs-on: ubuntu-latest

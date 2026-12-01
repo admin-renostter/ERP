@@ -527,105 +527,68 @@ async function gracefulShutdown(signal) {
     }
     process.exit(0);
 }
+require('./services/alertas').vigiarProcesso();
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 
 // Sprint 9 — Inicia cron de lembretes diários
 dailyRemindersCron.start();
 
+// Onda 0: todas as rotinas passam por services/rotinas.js (registro em rotinas_execucoes,
+// trava contra execução dupla, recuperação das diárias perdidas e alerta por e-mail se falharem).
+const Rotinas = require('./services/rotinas');
+const TZ = { timezone: 'America/Sao_Paulo' };
+const temAlgo = (r) => !!(r && Object.values(r).some(v => (typeof v === 'number' && v > 0) || (Array.isArray(v) && v.length)));
+const quieta = (r) => !temAlgo(r); // não loga quando não houve nada a fazer
+
 // RH Fase 4: alertas de vencimento de certificações (30/7/0 dias), todo dia às 07:00 (Brasília)
 if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
-    cron.schedule('0 7 * * *', async () => {
-        try {
-            const { dbAll, dbGet, dbRun } = require('./database');
-            const r = await require('./services/rh/alertasCertificacoes').rodarAlertas({ dbAll, dbGet, dbRun });
-            if (r.enviados) console.log(`[rh] alertas de certificação enviados: ${r.enviados}`);
-        } catch (e) { console.error('[rh] alertas de certificação falharam:', e.message); }
-    }, { timezone: 'America/Sao_Paulo' });
+    Rotinas.agendar(cron, '0 7 * * *', 'rh.alertas_certificacoes',
+        (db) => require('./services/rh/alertasCertificacoes').rodarAlertas({ dbAll: db.dbAll, dbGet: db.dbGet, dbRun: db.dbRun }),
+        { ...TZ, diaria: true });
 }
 
-// RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
 // RH Fase 3b: entrega dos eventos para o n8n (só com N8N_WEBHOOK_URL e RH_EVENTS_SECRET)
-cron.schedule('* * * * *', async () => {
-    try { await require('./services/rh/eventos').entregar(require('./database')); }
-    catch (e) { console.error('[rh] entrega de eventos falhou:', e.message); }
-});
+Rotinas.agendar(cron, '* * * * *', 'rh.eventos_n8n', (db) => require('./services/rh/eventos').entregar(db), { silenciosa: quieta, travaMin: 5 });
 
 // RH Fase 3b: rede de segurança — confere na Autentique os contratos enviados (webhook perdido)
-cron.schedule('17 * * * *', async () => {
-    try {
-        const r = await require('./services/rh/contratos').verificarEnviados(require('./database'));
-        if (r.concluidos) console.log(`[rh] contratos concluídos pela verificação na Autentique: ${r.concluidos}`);
-    } catch (e) { console.error('[rh] verificação de contratos falhou:', e.message); }
-});
+Rotinas.agendar(cron, '17 * * * *', 'rh.verificar_contratos', (db) => require('./services/rh/contratos').verificarEnviados(db), { silenciosa: quieta });
 
 // IA-3: resumo financeiro da semana (segunda 07:40) — vai para FINANCEIRO_RESUMO_EMAIL
-cron.schedule('40 7 * * 1', async () => {
-    try {
-        const r = await require('./services/ia/financeiro').rotinaSemanal(require('./database'));
-        console.log('[ia-financeiro] resumo semanal:', JSON.stringify(r));
-    } catch (e) { console.error('[ia-financeiro] resumo semanal falhou:', e.code || e.message); }
-}, { timezone: 'America/Sao_Paulo' });
+Rotinas.agendar(cron, '40 7 * * 1', 'ia.resumo_financeiro', (db) => require('./services/ia/financeiro').rotinaSemanal(db), TZ);
 
 // Contratos fase 3: rede de segurança do webhook (contratos de clientes em assinatura)
-cron.schedule('47 * * * *', async () => {
-    try {
-        const r = await require('./services/contratos/assinatura').verificarEmAssinatura(require('./database'));
-        if (r.concluidos) console.log(`[contratos] concluídos pela verificação na Autentique: ${r.concluidos}`);
-    } catch (e) { console.error('[contratos] verificação na Autentique falhou:', e.message); }
-});
+Rotinas.agendar(cron, '47 * * * *', 'contratos.verificar_assinatura', (db) => require('./services/contratos/assinatura').verificarEmAssinatura(db), { silenciosa: quieta });
 // Contratos fase 3: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio"
-cron.schedule('10 6 * * *', async () => {
-    try {
-        const r = await require('./services/contratos/assinatura').expirarVencidos(require('./database'));
-        if (r.expirados) console.log(`[contratos] envios expirados: ${r.expirados}`);
-    } catch (e) { console.error('[contratos] expiração de envios falhou:', e.message); }
-}, { timezone: 'America/Sao_Paulo' });
+Rotinas.agendar(cron, '10 6 * * *', 'contratos.expirar_envios', (db) => require('./services/contratos/assinatura').expirarVencidos(db), { ...TZ, diaria: true });
 
 // Contratos fase 4: aplica alterações na data, renova os automáticos, cria reajustes (IPCA), expira termos e avisa vencimentos
-cron.schedule('20 6 * * *', async () => {
-    try {
-        const r = await require('./services/contratos/alteracoes').rotinaDiaria(require('./database'));
-        console.log('[contratos-fase4] rotina diária:', JSON.stringify(r));
-    } catch (e) { console.error('[contratos-fase4] rotina diária falhou:', e.message); }
-}, { timezone: 'America/Sao_Paulo' });
+Rotinas.agendar(cron, '20 6 * * *', 'contratos.rotina_diaria', (db) => require('./services/contratos/alteracoes').rotinaDiaria(db), { ...TZ, diaria: true });
 
 // Fase 5b: visitas preventivas (agenda, chamado 7 dias antes, realizadas), SLA a cada 15 min, avisos ao CRM a cada 10 min
-cron.schedule('35 6 * * *', async () => {
-    try { console.log('[visitas] rotina:', JSON.stringify(await require('./services/contratos/visitas').rotinaDiaria(require('./database')))); }
-    catch (e) { console.error('[visitas] rotina falhou:', e.message); }
-}, { timezone: 'America/Sao_Paulo' });
-cron.schedule('*/15 * * * *', async () => {
-    try { const r = await require('./services/chamados/sla').rotina(require('./database')); if (r.alertas || r.prazos) console.log('[sla]', JSON.stringify(r)); }
-    catch (e) { console.error('[sla] rotina falhou:', e.message); }
-});
-cron.schedule('*/10 * * * *', async () => {
-    try { const r = await require('./services/crm/avisarCrm').enviarPendentes(require('./database')); if (r.enviados || r.falhas) console.log('[crm] avisos:', JSON.stringify(r)); }
-    catch (e) { console.error('[crm] avisos falharam:', e.message); }
-});
+Rotinas.agendar(cron, '35 6 * * *', 'contratos.visitas', (db) => require('./services/contratos/visitas').rotinaDiaria(db), { ...TZ, diaria: true });
+Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./services/chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
+Rotinas.agendar(cron, '*/10 * * * *', 'crm.avisos', (db) => require('./services/crm/avisarCrm').enviarPendentes(db), { silenciosa: quieta, travaMin: 10 });
 
 // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
 if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
-    cron.schedule('0 6 * * *', async () => {
-        try {
-            const r = await require('./services/rh/contratos').expirarVencidos(require('./database'));
-            if (r.expirados) console.log(`[rh] contratos expirados: ${r.expirados}`);
-        } catch (e) { console.error('[rh] expiração de contratos falhou:', e.message); }
-    }, { timezone: 'America/Sao_Paulo' });
+    Rotinas.agendar(cron, '0 6 * * *', 'rh.expirar_contratos', (db) => require('./services/rh/contratos').expirarVencidos(db), { ...TZ, diaria: true });
 }
 
+// RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
 if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
-    cron.schedule('30 3 * * *', async () => {
-        try {
-            const { dbAll, dbGet, dbRun } = require('./database');
-            const auditar = (acao, entidade, id, det) => dbRun(
-                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES ('sistema', 'Rotina de retenção', ?, ?, ?, ?)`,
-                [acao, entidade, id, JSON.stringify(det || {})]).catch(() => {});
-            const r = await require('./services/rh/retencao').rodarRetencao({ dbAll, dbGet, dbRun }, { auditar });
-            if (r.anonimizados) console.log(`[rh] retenção: ${r.anonimizados} candidato(s) anonimizado(s)`);
-        } catch (e) { console.error('[rh] retenção falhou:', e.message); }
-    }, { timezone: 'America/Sao_Paulo' });
+    Rotinas.agendar(cron, '30 3 * * *', 'rh.retencao_lgpd', (db) => {
+        const { dbAll, dbGet, dbRun } = db;
+        const auditar = (acao, entidade, id, det) => dbRun(
+            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES ('sistema', 'Rotina de retenção', ?, ?, ?, ?)`,
+            [acao, entidade, id, JSON.stringify(det || {})]).catch(() => {});
+        return require('./services/rh/retencao').rodarRetencao({ dbAll, dbGet, dbRun }, { auditar });
+    }, { ...TZ, diaria: true });
 }
+
+// Onda 0: validade do certificado HTTPS (07:05) e limpeza do histórico de rotinas (04:15)
+Rotinas.agendar(cron, '5 7 * * *', 'infra.certificado_https', () => require('./services/certificado').verificar(), { ...TZ, diaria: true });
+Rotinas.agendar(cron, '15 4 * * *', 'infra.limpar_historico_rotinas', (db) => Rotinas.limparAntigas(db), { ...TZ, diaria: true });
 
 // ═══════════════════════════════════════════
 // ENDPOINTS NOVOS (/api/cobrancas/*)
@@ -1038,7 +1001,11 @@ app.get('/api/bancos/cadastrados', requireRole('admin', 'superadmin', 'financeir
             LEFT JOIN bancos_referencia r ON b.banco_referencia_id = r.id
             ORDER BY b.is_primary DESC, b.created_at DESC
         `);
-        res.json({ success: true, data: rows });
+        // Segredos nunca voltam para o navegador (nem criptografados): a tela so precisa saber se existem.
+        const seguros = rows.map(({ client_secret_encrypted, webhook_secret_encrypted, ...b }) => ({
+            ...b, tem_client_secret: !!client_secret_encrypted, tem_webhook_secret: !!webhook_secret_encrypted,
+        }));
+        res.json({ success: true, data: seguros });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -2645,26 +2612,24 @@ app.get('/api/avaliacoes/pendentes', requireRole('admin', 'superadmin', 'tech', 
 // ═══════════════════════════════════════════
 // CRON JOB — Rotinas automáticas
 // ═══════════════════════════════════════════
-cron.schedule(process.env.CRON_SCHEDULE || '0 3 * * *', async () => {
-    console.log(`\n[Cron] ═══ Rotinas automáticas iniciadas (${new Date().toISOString()}) ═══`);
-    try {
-        // 1. Sincronização de Bancos BACEN (3:00 AM)
-        await syncBanks();
+// Cada etapa é uma rotina própria: uma falha não impede as outras e cada uma fica registrada.
+const MAIN_CRON = process.env.CRON_SCHEDULE || '0 3 * * *';
+Rotinas.agendar(cron, MAIN_CRON, 'financeiro.sync_bancos_bacen', () => syncBanks(), { diaria: true });
+Rotinas.agendar(cron, MAIN_CRON, 'financeiro.recorrencias', () => manager.executarRecorrencias(getGateway), { diaria: true });
+Rotinas.agendar(cron, MAIN_CRON, 'financeiro.regua_cobranca', () => reminders.executeDailyReminders(), { diaria: true });
+Rotinas.agendar(cron, MAIN_CRON, 'chamados.garantias', () => verificarGarantiasProximas(), { diaria: true });
+// Renovação automática de contratos: na rotina da fase 4 (06:20), registrada e com avisos
 
-        // 2. Recorrências (8:00 AM logic inside manager if needed, or separate cron)
-        // Note: For simplicity, we keep both in the same 3:00 AM or use different schedules
-        await manager.executarRecorrencias(getGateway);
-
-        // 3. Régua de Cobrança (Lembretes)
-        await reminders.executeDailyReminders();
-
-        // 4. Alertas de Garantia
-        await verificarGarantiasProximas();
-
-        // 5. Renovação automática de contratos: agora na rotina da fase 4 (06:20), registrada e com avisos
-
-        console.log('[Cron] Todas as tarefas automáticas finalizadas.');
-    } catch (e) { console.error('[Cron Error]', e); }
+// Painel das rotinas (Admin): última execução, último sucesso e falhas na semana
+app.get('/api/rotinas', requireRole('admin', 'superadmin'), async (req, res) => {
+    try { res.json({ success: true, data: await Rotinas.situacao() }); }
+    catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/rotinas/:nome/executar', requireRole('admin', 'superadmin'), async (req, res) => {
+    const r = Rotinas.registradas.get(req.params.nome);
+    if (!r) return res.status(404).json({ success: false, error: 'Rotina não encontrada.' });
+    const out = await Rotinas.executar(req.params.nome, r.fn, { ...r.opts, origem: 'manual' });
+    res.json({ success: out.status !== 'erro', data: out });
 });
 
 // ── Alertas de Garantia (chamado pelo cron) ──
@@ -2698,4 +2663,5 @@ app.listen(PORT, () => {
         require('./db/ensureSchema').ensureSchema(dbRun)
             .catch(e => console.error('[ensureSchema] erro:', e.message));
     }
+    Rotinas.iniciarRecuperacao();
 });
