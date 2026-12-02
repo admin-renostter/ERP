@@ -1,0 +1,57 @@
+name: Monitor externo
+
+# Confere o ERP de fora da VPS a cada 10 minutos. Se falhar, o GitHub manda e-mail para
+# quem administra o repositório (Settings > Notifications > Actions: "Send notifications for
+# failed workflows only"). Complementa o UptimeRobot (docs/MONITOR-EXTERNO.md), que avisa no celular.
+# Obs.: o GitHub pausa agendamentos de repositório sem commits por 60 dias — basta reativar em Actions.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    name: ERP no ar
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: App e banco (/health/ready)
+        run: |
+          # 3 tentativas com 30 s de intervalo: uma oscilação rápida não gera alarme
+          for i in 1 2 3; do
+            r=$(curl -s -m 20 -o /tmp/h.json -w '%{http_code}' https://erp.renostter.com/health/ready || echo 000)
+            [ "$r" = 200 ] && { cat /tmp/h.json; echo; exit 0; }
+            echo "tentativa $i: HTTP $r $(head -c 200 /tmp/h.json 2>/dev/null)"; sleep 30
+          done
+          echo "::error::ERP fora do ar ou banco/Redis com problema (https://erp.renostter.com/health/ready)"; exit 1
+      - name: Tela de login e portal do cliente
+        run: |
+          for u in https://erp.renostter.com/crm/ https://erp.renostter.com/crm/portal/; do
+            ok=0
+            for i in 1 2 3; do
+              r=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$u" || echo 000)
+              [ "$r" = 200 ] && { ok=1; break; }; sleep 20
+            done
+            [ $ok = 1 ] && echo "ok $u" || { echo "::error::$u respondeu HTTP $r"; exit 1; }
+          done
+      - name: CRM (crm.renostter.com)
+        run: |
+          r=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://crm.renostter.com/ || echo 000)
+          case "$r" in 2*|3*) echo "CRM ok (HTTP $r)";; *) echo "::error::CRM respondeu HTTP $r"; exit 1;; esac
+      - name: Certificados HTTPS (avisa com menos de 14 dias)
+        run: |
+          falhou=0
+          for d in erp.renostter.com crm.renostter.com; do
+            fim=$(echo | openssl s_client -servername "$d" -connect "$d:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+            dias=$(( ( $(date -d "$fim" +%s) - $(date +%s) ) / 86400 ))
+            echo "$d: vence em $dias dias ($fim)"
+            [ "$dias" -ge 14 ] || { echo "::error::certificado de $d vence em $dias dias"; falhou=1; }
+          done
+          exit $falhou

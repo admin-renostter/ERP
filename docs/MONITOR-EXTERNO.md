@@ -1,25 +1,41 @@
 # Monitor externo (uptime)
 
-O ERP já se vigia por dentro (Onda 0: `vigiarProcesso`, rotinas com alerta por e-mail). Mas se a VPS inteira cair,
-ninguém de dentro avisa. Um monitor **de fora** resolve isso.
+O ERP se vigia por dentro (rotinas com alerta por e-mail em `ALERTAS_EMAIL`). Se a VPS inteira cair,
+ninguém de dentro avisa — por isso há dois vigias **de fora**:
 
-## Sugestão: UptimeRobot (plano grátis, checagem a cada 5 min) ou Better Stack
+## 1. GitHub Actions (já ativo, sem conta nova)
 
-Crie os monitores (você faz o cadastro e o login; nenhum token do ERP é necessário):
+`.github/workflows/monitor.yml` roda a cada 10 minutos e confere:
+- `https://erp.renostter.com/health/ready` (app + banco + Redis; 3 tentativas antes de alarmar);
+- tela de login (`/crm/`) e portal do cliente (`/crm/portal/`);
+- `https://crm.renostter.com/`;
+- certificados HTTPS de erp. e crm. (alarma com menos de 14 dias).
 
-| Nome | Tipo | URL | Esperado |
-|---|---|---|---|
-| ERP — app e banco | HTTP(s) / keyword | `https://erp.renostter.com/health/ready` | status 200 |
-| ERP — tela de login | HTTP(s) / keyword | `https://erp.renostter.com/crm/` | status 200 |
-| Portal do cliente | HTTP(s) | `https://erp.renostter.com/portal/` | status 200 |
-| CRM | HTTP(s) | `https://crm.renostter.com` | status 200 |
-| Certificado | SSL expiry | `erp.renostter.com` | aviso 14 dias antes |
+Falhou → o GitHub manda **e-mail** ao dono do repositório. Confira em
+GitHub → Settings (do seu perfil) → Notifications → **Actions**: marcado "Email" e
+"Send notifications for failed workflows only". Rodar na hora: Actions → Monitor externo → Run workflow.
+Os horários do GitHub podem atrasar alguns minutos; o GitHub pausa agendamentos em repositório sem
+commits por 60 dias (reativar em Actions).
 
-- `/health/ready` responde 503 quando o banco não responde — o monitor pega "app no ar mas banco fora".
-- O `/health` tem limite de 60 req/min por IP: checagem a cada 1–5 min está folgada.
-- Alertas: e-mail + app no celular (Telegram/WhatsApp se o serviço oferecer).
-- Opcional: página de status pública (ex.: `status.renostter.com` por CNAME) para clientes.
+## 2. UptimeRobot (alerta no celular, a cada 5 min)
+
+1. Crie a conta em uptimerobot.com (plano grátis) e instale o app no celular.
+2. **+ New monitor** para cada linha (tipo *HTTP(s)*, intervalo 5 min):
+
+| Nome | URL | Observação |
+|---|---|---|
+| ERP — app e banco | `https://erp.renostter.com/health/ready` | 503 = banco ou Redis fora |
+| ERP — login | `https://erp.renostter.com/crm/` | |
+| Portal do cliente | `https://erp.renostter.com/crm/portal/` | |
+| CRM | `https://crm.renostter.com` | |
+
+3. Em cada monitor: **Alert contacts** → e-mail + app (push). Em *Advanced*, ligue o aviso de
+   **SSL expiry** no monitor do login.
+4. Opcional: **Status page** pública (ex.: `status.renostter.com` por CNAME no Cloudflare).
+
+O `/health` aceita 60 consultas/min por IP — os dois vigias juntos usam bem menos.
 
 ## Depois de criar
 
-Derrube de propósito por 1 min num horário calmo (`docker stop erp-app` e `docker start erp-app`) e confira que o alerta chegou.
+Num horário calmo, pare o app por 1 minuto na VPS (`docker stop erp-app && sleep 60 && docker start erp-app`)
+e confira que os dois avisos chegaram.
