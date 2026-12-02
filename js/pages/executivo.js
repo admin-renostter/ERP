@@ -29,7 +29,7 @@
     ].join('');
 
     var avisos = [];
-    if (!d.margens.custo_hora_configurado) avisos.push('A margem ainda não conta a mão de obra: defina CUSTO_HORA_TECNICO (R$ por hora) no .env do servidor.');
+    if (!d.margens.custo_hora_configurado) avisos.push('A margem ainda não conta a mão de obra: o Super Admin define o custo por hora do técnico em Configurações do sistema.');
     if (!k.horas_tecnicas_30d) avisos.push('Sem horas técnicas registradas: use a Agenda com check-in e check-out para a margem refletir o tempo real em campo.');
     $('exAvisos').innerHTML = avisos.map(function (a) { return '<div class="ex-aviso">' + esc(a) + '</div>'; }).join('');
 

@@ -1,0 +1,31 @@
+/**
+ * /api/config-sistema — configurações do sistema na tela (só superadmin).
+ *   GET  /                      lista (segredos só "definido")
+ *   PUT  /                      { valores: { CHAVE: valor } } valida tudo e grava (vale na hora)
+ *   DELETE /:chave              volta ao valor do .env
+ *   POST /whatsapp/verify-token gera o token do webhook (mostra uma vez)
+ *   POST /whatsapp/testar       confere token + ID do número na Meta (não envia mensagem)
+ */
+const express = require('express');
+const db = require('../database');
+const { requireRole } = require('../middleware/authJWT');
+const Config = require('../services/configSistema');
+
+const router = express.Router();
+const SUPER = requireRole('superadmin');
+const rota = (fn) => async (req, res) => {
+    try { res.json({ success: true, data: await fn(req, req.auditInfo || {}) }); }
+    catch (e) {
+        const s = e.status || 500;
+        if (s >= 500) console.error('[config-sistema]', e);
+        res.status(s).json({ success: false, error: s >= 500 ? 'Erro interno nas configurações.' : e.message });
+    }
+};
+
+router.get('/', SUPER, rota(() => Config.listar(db)));
+router.put('/', SUPER, rota((req, u) => Config.salvar(db, req.body && req.body.valores, u)));
+router.delete('/:chave', SUPER, rota((req, u) => Config.voltarAoEnv(db, req.params.chave, u)));
+router.post('/whatsapp/verify-token', SUPER, rota((req, u) => Config.gerarVerifyToken(db, u)));
+router.post('/whatsapp/testar', SUPER, rota(() => Config.testarWhatsapp()));
+
+module.exports = router;

@@ -457,6 +457,7 @@ app.use('/api/financeiro/lancamentos', require('./routes/financeiro-lancamentos'
 app.use('/api/financeiro/nfse', require('./routes/nfse')); // Onda 2: NFS-e pelo Asaas
 app.use('/api/agenda', require('./routes/agenda')); // Onda 3: agenda e capacidade dos técnicos
 app.use('/api/executivo', require('./routes/executivo')); // Onda 3: painel executivo
+app.use('/api/config-sistema', require('./routes/config-sistema')); // configurações na tela (superadmin; segredos criptografados)
 app.use('/api/mensagens', require('./routes/mensagens')); // Onda 3: WhatsApp/e-mail ao cliente
 app.use('/api/webhooks/whatsapp', require('./routes/whatsapp-webhook')); // Onda 3: Meta (assinatura própria)
 app.use('/api/financeiro', financeiroRouter);
@@ -637,7 +638,11 @@ app.listen(PORT, () => {
     // idempotentes que as telas de Clientes e Chamados precisam.
     if ((process.env.DB_DRIVER || 'sqlite').toLowerCase() === 'postgres') {
         require('./db/ensureSchema').ensureSchema(dbRun)
-            .catch(e => console.error('[ensureSchema] erro:', e.message));
+            .catch(e => console.error('[ensureSchema] erro:', e.message))
+            // configurações salvas na tela passam por cima do .env (valem sem reiniciar)
+            .then(() => require('./services/configSistema').carregar({ dbAll, dbRun }))
+            .then((n) => { if (n) console.log(`[config] ${n} configuração(ões) da tela aplicada(s)`); })
+            .catch(e => console.error('[config] erro ao carregar:', e.message));
     }
     Rotinas.iniciarRecuperacao();
 });

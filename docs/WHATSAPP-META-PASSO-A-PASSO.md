@@ -57,22 +57,24 @@ A aprovação costuma sair em minutos ou algumas horas. Se algum nome tiver que 
 dá para apontar no `.env` (`WHATSAPP_MODELO_VISITA_AGENDADA=...`, `..._LEMBRETE_VISITA`,
 `..._COBRANCA_EMITIDA`, `..._NPS_CONVITE`).
 
-## 4. Gravar no ERP (VPS)
+## 4. Gravar no ERP
 
-```bash
-sudo bash /opt/renostter-erp/scripts/configurar-erp.sh
-```
+**Pela tela (recomendado):** entre como Super Admin → menu **Configurações do sistema** → grupo
+**WhatsApp oficial (Meta)**:
+- cole o *Phone number ID*, o token permanente e o *App Secret* e clique **Salvar**
+  (os tokens ficam criptografados e não aparecem de novo);
+- clique **Gerar token de verificação** e copie o valor mostrado (passo 5);
+- clique **Testar conexão com a Meta** — deve aparecer o nome e o número da empresa;
+- só depois de os 4 modelos estarem aprovados, mude **Enviar mensagens pelo WhatsApp** para **Ligado** e salve.
 
-Na parte **3) WhatsApp** o script:
-- gera e mostra o **token de verificação** do webhook;
-- pede o *Phone number ID*, o token permanente e o *App Secret* (digitação escondida);
-- só liga o envio (`WHATSAPP_ATIVO=true`) se você confirmar que os 4 modelos foram aprovados.
+Vale na hora, sem reiniciar. Alternativa pelo servidor: `sudo bash /opt/renostter-erp/scripts/configurar-erp.sh`
+(grava no .env; o que estiver salvo na tela tem prioridade).
 
 ## 5. Webhook (respostas e "SAIR")
 
 No app: **WhatsApp → Configuração → Webhook → Editar**
 - URL de callback: `https://erp.renostter.com/api/webhooks/whatsapp`
-- Token de verificação: o que o script mostrou
+- Token de verificação: o que a tela (ou o script) mostrou
 - Depois de verificar, **assine o campo `messages`**.
 
 ## 6. Autorizar os clientes e testar

@@ -540,6 +540,14 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_resolvido_em TIMESTAMP`,
     // App mobile (/api/mobile): versão do chamado para resolver conflito de edição offline
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1`,
+    // Configurações do sistema editadas na tela (services/configSistema.js); segredo=1 → valor criptografado
+    `CREATE TABLE IF NOT EXISTS config_sistema (
+        chave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL,
+        segredo INTEGER NOT NULL DEFAULT 0,
+        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        atualizado_por TEXT
+    )`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_estado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_resposta_resultado TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_solucao_resultado TEXT`,

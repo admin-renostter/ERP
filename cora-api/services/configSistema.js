@@ -1,0 +1,172 @@
+/**
+ * Configurações do sistema editáveis na tela (admin/sistema.html), só para superadmin.
+ *
+ * Os valores ficam na tabela config_sistema; segredos (tokens do WhatsApp) são criptografados com
+ * a mesma chave dos dados bancários (crypto.js, DB_ENCRYPTION_KEY) e nunca voltam para o navegador.
+ * Na partida e a cada gravação, o que está salvo passa por cima de process.env: o resto do código
+ * continua lendo process.env.X como antes e a mudança vale na hora, sem reiniciar.
+ * O .env segue como padrão: "voltar ao .env" apaga o valor da tela e restaura o do arquivo.
+ */
+const crypto = require('crypto');
+const { encrypt, decrypt } = require('../crypto');
+
+const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+const DOMINIO = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
+
+const CHAVES = {
+    CUSTO_HORA_TECNICO: { grupo: 'Painel executivo e agenda', rotulo: 'Custo por hora do técnico (R$)', ajuda: 'Salário + encargos + benefícios + carro, dividido pelas horas trabalhadas no mês. Sem ele, a margem conta só as peças.', tipo: 'numero', min: 0, max: 10000 },
+    AGENDA_HORAS_DIA: { grupo: 'Painel executivo e agenda', rotulo: 'Horas de trabalho por dia (seg-sex)', ajuda: 'Capacidade de cada técnico na agenda.', tipo: 'inteiro', min: 0, max: 24, padrao: '8' },
+    AGENDA_HORAS_SABADO: { grupo: 'Painel executivo e agenda', rotulo: 'Horas de trabalho no sábado', ajuda: '0 = não trabalha aos sábados.', tipo: 'inteiro', min: 0, max: 24, padrao: '4' },
+    ALERTAS_EMAIL: { grupo: 'Alertas', rotulo: 'E-mail(s) que recebem os alertas', ajuda: 'Rotina automática que falhou, certificado vencendo. Separe vários por vírgula.', tipo: 'emails' },
+    CERT_DOMINIOS: { grupo: 'Alertas', rotulo: 'Domínios com certificado vigiado', ajuda: 'Avisa 20 dias antes de o certificado HTTPS vencer. Ex.: erp.renostter.com,crm.renostter.com', tipo: 'dominios' },
+    WHATSAPP_ATIVO: { grupo: 'WhatsApp oficial (Meta)', rotulo: 'Enviar mensagens pelo WhatsApp', ajuda: 'Ligue só depois que os 4 modelos estiverem aprovados no WhatsApp Manager (docs/WHATSAPP-META-PASSO-A-PASSO.md). Desligado, as mensagens vão por e-mail.', tipo: 'booleano', padrao: 'false' },
+    WHATSAPP_PHONE_NUMBER_ID: { grupo: 'WhatsApp oficial (Meta)', rotulo: 'ID do número de telefone (Phone number ID)', ajuda: 'WhatsApp → Configuração da API, no app da Meta. Só dígitos.', tipo: 'digitos' },
+    WHATSAPP_TOKEN: { grupo: 'WhatsApp oficial (Meta)', rotulo: 'Token permanente (usuário do sistema)', ajuda: 'Gerado em Configurações do negócio → Usuários do sistema. Fica criptografado; não é mostrado de novo.', tipo: 'segredo' },
+    WHATSAPP_APP_SECRET: { grupo: 'WhatsApp oficial (Meta)', rotulo: 'Chave secreta do app (App Secret)', ajuda: 'Configurações do app → Básico. Usada para conferir a assinatura do webhook.', tipo: 'segredo' },
+    WHATSAPP_VERIFY_TOKEN: { grupo: 'WhatsApp oficial (Meta)', rotulo: 'Token de verificação do webhook', ajuda: 'Use "Gerar" e cole o valor no webhook da Meta (URL: https://erp.renostter.com/api/webhooks/whatsapp).', tipo: 'segredo', geravel: true },
+};
+
+const ORIGINAL = {};   // valores do .env na partida (para "voltar ao .env")
+let carregado = false;
+function guardarOriginal() {
+    if (carregado) return;
+    for (const k of Object.keys(CHAVES)) ORIGINAL[k] = process.env[k];
+    carregado = true;
+}
+
+function erro(msg, status = 400) { return Object.assign(new Error(msg), { status }); }
+
+/** Valida e normaliza; devolve string pronta para gravar. */
+function normalizar(chave, bruto) {
+    const c = CHAVES[chave];
+    if (!c) throw erro(`Configuração desconhecida: ${chave}`);
+    const v = String(bruto == null ? '' : bruto).trim();
+    if (!v) throw erro(`${c.rotulo}: informe um valor (ou use "voltar ao .env").`);
+    switch (c.tipo) {
+        case 'numero': {
+            const n = Number(v.replace(',', '.'));
+            if (!Number.isFinite(n) || n < c.min || n > c.max) throw erro(`${c.rotulo}: número entre ${c.min} e ${c.max}.`);
+            return String(Math.round(n * 100) / 100);
+        }
+        case 'inteiro': {
+            if (!/^\d{1,2}$/.test(v) || Number(v) < c.min || Number(v) > c.max) throw erro(`${c.rotulo}: número inteiro entre ${c.min} e ${c.max}.`);
+            return String(Number(v));
+        }
+        case 'emails': {
+            const l = v.split(/[,;\s]+/).filter(Boolean);
+            if (!l.length || l.some((e) => !EMAIL.test(e))) throw erro(`${c.rotulo}: e-mail inválido.`);
+            return [...new Set(l.map((e) => e.toLowerCase()))].join(',');
+        }
+        case 'dominios': {
+            const l = v.split(/[,;\s]+/).filter(Boolean).map((d) => d.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase());
+            if (!l.length || l.some((d) => !DOMINIO.test(d))) throw erro(`${c.rotulo}: domínio inválido.`);
+            return [...new Set(l)].join(',');
+        }
+        case 'booleano':
+            if (!['true', 'false', '1', '0', 'sim', 'nao', 'não'].includes(v.toLowerCase())) throw erro(`${c.rotulo}: use ligado ou desligado.`);
+            return ['true', '1', 'sim'].includes(v.toLowerCase()) ? 'true' : 'false';
+        case 'digitos':
+            if (!/^\d{6,25}$/.test(v)) throw erro(`${c.rotulo}: só dígitos (6 a 25).`);
+            return v;
+        case 'segredo':
+            if (v.length < 8 || v.length > 2000 || /\s/.test(v)) throw erro(`${c.rotulo}: valor inválido (sem espaços, 8 a 2000 caracteres).`);
+            return v;
+        default: throw erro('tipo desconhecido', 500);
+    }
+}
+
+/** Lê o banco e aplica em process.env (partida do servidor). */
+async function carregar(db) {
+    guardarOriginal();
+    const linhas = await db.dbAll(`SELECT chave, valor, segredo FROM config_sistema`);
+    let n = 0;
+    for (const l of linhas) {
+        if (!CHAVES[l.chave]) continue;
+        try {
+            process.env[l.chave] = Number(l.segredo) ? decrypt(l.valor) : l.valor;
+            n++;
+        } catch (e) {
+            console.error(`[config] não consegui ler ${l.chave} (chave de criptografia mudou?): ${e.message}`);
+        }
+    }
+    return n;
+}
+
+/** Lista para a tela: segredos só dizem se estão definidos. */
+async function listar(db) {
+    guardarOriginal();
+    const linhas = await db.dbAll(`SELECT chave, atualizado_em, atualizado_por FROM config_sistema`);
+    const naTela = new Map(linhas.map((l) => [l.chave, l]));
+    return Object.entries(CHAVES).map(([chave, c]) => {
+        const atual = process.env[chave];
+        const t = naTela.get(chave);
+        const origem = t ? 'tela' : (ORIGINAL[chave] ? 'env' : 'padrao');
+        return {
+            chave, grupo: c.grupo, rotulo: c.rotulo, ajuda: c.ajuda, tipo: c.tipo, geravel: !!c.geravel,
+            valor: c.tipo === 'segredo' ? null : (atual != null && atual !== '' ? atual : (c.padrao || '')),
+            definido: !!(atual && atual !== ''),
+            origem, padrao: c.padrao || null,
+            atualizado_em: t ? t.atualizado_em : null, atualizado_por: t ? t.atualizado_por : null,
+        };
+    });
+}
+
+async function auditar(db, usuario, acao, chave) {
+    await db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, 'config_sistema', ?, ?)`,
+        [usuario.userId || null, usuario.userName || null, acao, chave, JSON.stringify({ chave })]).catch(() => {});
+}
+
+/** Grava várias de uma vez (valida todas antes de gravar qualquer uma). */
+async function salvar(db, valores, usuario = {}) {
+    guardarOriginal();
+    if (!valores || typeof valores !== 'object' || Array.isArray(valores)) throw erro('Envie { valores: { CHAVE: valor } }.');
+    const entradas = Object.entries(valores).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '');
+    if (!entradas.length) throw erro('Nada para salvar.');
+    const prontos = entradas.map(([k, v]) => [k, normalizar(k, v)]);
+    for (const [k, v] of prontos) {
+        const segredo = CHAVES[k].tipo === 'segredo';
+        await db.dbRun(`INSERT INTO config_sistema (chave, valor, segredo, atualizado_em, atualizado_por) VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
+            ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, segredo = EXCLUDED.segredo, atualizado_em = CURRENT_TIMESTAMP, atualizado_por = EXCLUDED.atualizado_por`,
+        [k, segredo ? encrypt(v) : v, segredo ? 1 : 0, usuario.userName || usuario.userId || null]);
+        process.env[k] = v;
+        await auditar(db, usuario, 'config_alterada', k);
+    }
+    return { salvas: prontos.map(([k]) => k) };
+}
+
+/** Apaga o valor da tela e volta ao do .env (ou ao padrão). */
+async function voltarAoEnv(db, chave, usuario = {}) {
+    guardarOriginal();
+    if (!CHAVES[chave]) throw erro('Configuração não encontrada.', 404);
+    await db.dbRun(`DELETE FROM config_sistema WHERE chave = ?`, [chave]);
+    if (ORIGINAL[chave] === undefined) delete process.env[chave]; else process.env[chave] = ORIGINAL[chave];
+    await auditar(db, usuario, 'config_voltou_env', chave);
+    return { chave, origem: ORIGINAL[chave] ? 'env' : 'padrao' };
+}
+
+/** Gera e grava um token de verificação do webhook; devolve o valor UMA vez para colar na Meta. */
+async function gerarVerifyToken(db, usuario = {}) {
+    const token = 'renostter-' + crypto.randomBytes(16).toString('hex');
+    await salvar(db, { WHATSAPP_VERIFY_TOKEN: token }, usuario);
+    return { token, url_callback: 'https://erp.renostter.com/api/webhooks/whatsapp' };
+}
+
+/** Confere na Meta se o token e o ID do número valem (não envia mensagem). */
+let http = (...a) => fetch(...a);
+function _usarHttp(f) { http = f || ((...a) => fetch(...a)); }
+async function testarWhatsapp() {
+    const id = process.env.WHATSAPP_PHONE_NUMBER_ID, token = process.env.WHATSAPP_TOKEN;
+    if (!id || !token) throw erro('Preencha o ID do número e o token antes de testar.');
+    const v = process.env.WHATSAPP_API_VERSION || 'v21.0';
+    let r;
+    try {
+        r = await http(`https://graph.facebook.com/${v}/${id}?fields=display_phone_number,verified_name,quality_rating`, {
+            headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000),
+        });
+    } catch (e) { throw erro(`Não consegui falar com a Meta: ${e.message}`, 502); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw erro(`A Meta recusou: ${(j.error && j.error.message) || 'HTTP ' + r.status}`, 400);
+    return { numero: j.display_phone_number || null, nome: j.verified_name || null, qualidade: j.quality_rating || null };
+}
+
+module.exports = { CHAVES, carregar, listar, salvar, voltarAoEnv, gerarVerifyToken, testarWhatsapp, normalizar, _usarHttp };
