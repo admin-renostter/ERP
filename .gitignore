@@ -129,5 +129,5 @@ deploy-vps.bat
 deploy-vps.vbs
 
 # pacotes e patches temporários gerados pelo Claude (não versionar)
-Claude outputs/*.tar.gz
-Claude outputs/*.patch
+# Saídas de trabalho do Claude (scripts, patches, prints): nunca no repositório
+Claude outputs/
