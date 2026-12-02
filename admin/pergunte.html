@@ -12,30 +12,59 @@
     <script src="../js/tema.js"></script>
     <link rel="stylesheet" href="../css/dashboard.css" />
     <style>
-        .pq-wrap { max-width: 1040px; display: grid; gap: 18px; }
-        .pq-box { padding: 18px; }
+        .pq-wrap { max-width: 1120px; display: grid; gap: 20px; }
+        .pq-box { padding: 20px; }
         .pq-form { display: flex; gap: 10px; flex-wrap: wrap; }
         .pq-form textarea { flex: 1 1 420px; min-height: 64px; resize: vertical; font: inherit; }
-        .pq-form .btn { align-self: flex-end; min-width: 120px; }
+        .pq-form .btn { align-self: flex-end; min-width: 120px; justify-content: center; }
         .pq-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-        .pq-chip { border: 1px solid var(--border-color, #30363d); background: transparent; color: var(--text-secondary, #8b949e); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: .8rem; cursor: pointer; }
-        .pq-chip:hover, .pq-chip:focus-visible { color: var(--text-primary, #e6edf3); border-color: var(--primary, #38bdf8); outline: none; }
-        .pq-entendi { font-size: .78rem; color: var(--text-secondary, #8b949e); margin-bottom: 6px; }
+        .pq-chip { border: 1px solid var(--border); background: transparent; color: var(--text-secondary); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .82rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .pq-chip:hover, .pq-chip:focus-visible { color: var(--text-primary); border-color: var(--blue); outline: none; }
+        .pq-chip .raio { color: var(--blue); font-weight: 700; }
+        .pq-dica { font-size: .76rem; color: var(--text-secondary); margin-top: 10px; }
+        .pq-entendi { font-size: .8rem; color: var(--text-secondary); margin-bottom: 6px; }
         .pq-resposta { font-size: 1rem; line-height: 1.55; margin: 0 0 12px; }
+        .pq-resposta.pendente { color: var(--text-secondary); font-style: italic; }
         .pq-totais { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-        .pq-total { padding: 6px 10px; border-radius: 8px; background: var(--bg-secondary, rgba(56, 189, 248, .06)); font-size: .8rem; font-variant-numeric: tabular-nums; }
+        .pq-total { padding: 6px 10px; border-radius: 8px; background: var(--bg-hover); font-size: .82rem; font-variant-numeric: tabular-nums; }
         .pq-total b { font-weight: 700; }
-        .pq-tabela { overflow-x: auto; border: 1px solid var(--border-color, #30363d); border-radius: 10px; }
-        .pq-tabela table { width: 100%; border-collapse: collapse; font-size: .84rem; }
-        .pq-tabela th, .pq-tabela td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border-color, #30363d); white-space: nowrap; font-variant-numeric: tabular-nums; }
-        .pq-tabela th { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary, #8b949e); font-weight: 600; }
+        .pq-tabela { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+        .pq-tabela table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+        .pq-tabela th, .pq-tabela td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .pq-tabela th { font-size: .74rem; color: var(--text-secondary); font-weight: 400; }
         .pq-tabela tr:last-child td { border-bottom: 0; }
-        .pq-nota { font-size: .74rem; color: var(--text-secondary, #8b949e); margin-top: 10px; }
-        .pq-erro { color: var(--red, #da3633); font-size: .85rem; }
+        .pq-nota { font-size: .76rem; color: var(--text-secondary); margin-top: 10px; }
+        .pq-erro { color: var(--danger); font-size: .9rem; }
         .pq-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-        .pq-hist button { background: none; border: 0; padding: 4px 0; color: var(--primary, #38bdf8); font: inherit; font-size: .84rem; cursor: pointer; text-align: left; }
-        .pq-hist span { font-size: .72rem; color: var(--text-secondary, #8b949e); margin-left: 6px; }
-        .pq-titulo { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); margin: 0 0 10px; }
+        .pq-hist button { background: none; border: 0; padding: 4px 0; color: var(--text-link); font: inherit; font-size: .86rem; cursor: pointer; text-align: left; }
+        .pq-hist span { font-size: .74rem; color: var(--text-secondary); margin-left: 6px; }
+        .pq-titulo { font-size: .95rem; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .pq-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+
+        /* Problemas encontrados */
+        .pb-resumo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .84rem; color: var(--text-secondary); }
+        .pb-resumo b { color: var(--text-primary); }
+        .pb-lista { display: grid; gap: 10px; margin-top: 14px; }
+        .pb-card { border: 1px solid var(--border); border-left: 4px solid var(--border-med); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; background: var(--bg-card); }
+        .pb-card.critica { border-left-color: var(--danger); }
+        .pb-card.alta { border-left-color: var(--warning); }
+        .pb-card.media { border-left-color: var(--info); }
+        .pb-topo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .pb-tag { font-size: .72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-hover); color: var(--text-secondary); }
+        .pb-tag.critica { background: var(--danger-dim); color: var(--danger); }
+        .pb-tag.alta { background: var(--warning-dim); color: var(--warning); }
+        .pb-tag.media { background: var(--info-dim); color: var(--info); }
+        .pb-valor { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: .9rem; }
+        .pb-tit { font-weight: 700; font-size: .95rem; }
+        .pb-det { font-size: .84rem; color: var(--text-secondary); }
+        .pb-exp { font-size: .86rem; border-left: 2px solid var(--blue); padding: 2px 0 2px 10px; }
+        .pb-botoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .pb-prep { border: 1px dashed var(--border-med); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; font-size: .86rem; }
+        .pb-prep select { max-width: 340px; }
+        .pb-ok { color: var(--success); font-size: .86rem; }
+        .pb-vazio { font-size: .9rem; color: var(--text-secondary); padding: 8px 0; }
+        .pb-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+        .pb-filtros button[aria-pressed="true"] { border-color: var(--blue); color: var(--text-primary); }
     </style>
     <script src="../js/api-auth.js"></script>
     <script src="../js/csp-events.js"></script>
@@ -49,13 +78,100 @@
             </div>
             <nav class="sidebar-nav">
                 <div class="nav-section-label">Principal</div>
-                <a class="nav-item" href="dashboard.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg><span>Dashboard</span></a>
-                <a class="nav-item active" href="pergunte.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
-                <a class="nav-item" href="financeiro.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Financeiro</span></a>
-                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg><span>Cobranças</span></a>
-                <a class="nav-item" href="clients.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg><span>Clientes</span></a>
-                <a class="nav-item" href="contracts.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg><span>Contratos</span></a>
-                <a class="nav-item" href="tickets.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg><span>Chamados</span></a>
+                <a class="nav-item" href="dashboard.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="7" height="7" />
+                        <rect x="14" y="3" width="7" height="7" />
+                        <rect x="14" y="14" width="7" height="7" />
+                        <rect x="3" y="14" width="7" height="7" />
+                    </svg>
+                    <span>Dashboard</span>
+                </a>
+                <a class="nav-item active" href="pergunte.html" aria-current="page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
+                <a class="nav-item" href="financeiro.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="1" x2="12" y2="23"></line>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                    </svg>
+                    <span>Financeiro</span>
+                </a>
+                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg><span>Cobranças</span></a>
+                <a class="nav-item" href="projects.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path
+                            d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                    </svg>
+                    <span>Dashboard PM</span>
+                </a>
+                <a class="nav-item" href="knowledge.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    </svg>
+                    <span>Base de Conhecimento</span>
+                </a>
+                <a class="nav-item" href="clients.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                    <span>Clientes</span>
+                </a>
+                <a class="nav-item" href="https://crm.renostter.com/app/kanban" target="_blank" rel="noopener" title="Leads e funil comercial (abre o CRM em outra aba)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg><span>CRM comercial</span></a>
+                <a class="nav-item" href="contracts.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="16" y1="13" x2="8" y2="13" />
+                        <line x1="16" y1="17" x2="8" y2="17" />
+                        <polyline points="10 9 9 9 8 9" />
+                    </svg>
+                    <span>Contratos</span>
+                </a>
+                <a class="nav-item" href="tickets.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 11l3 3L22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                    </svg>
+                    <span>Chamados</span>
+                    <span class="nav-badge notif-badge" style="display:none">0</span>
+                </a>
+                <a class="nav-item" href="inventory.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                    </svg>
+                    <span>Estoque</span>
+                </a>
+                <a class="nav-item" href="suppliers.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                        <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    <span>Fornecedores</span>
+                </a>
+                <div class="nav-section-label">Operacional</div>
+                <a class="nav-item" href="garantia.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>Garantia</span>
+                </a>
+                <a class="nav-item" href="pmoc.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                    <span>PMOC</span>
+                </a>
+                <div class="nav-section-label">Análise</div>
+                <a class="nav-item" href="bi.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    <span>BI</span>
+                </a>
+                <a class="nav-item" href="reports.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    <span>Relatórios</span>
+                </a>
             </nav>
             <div class="sidebar-footer">
                 <div class="user-card" data-on-click="auth.logout()">
@@ -64,6 +180,11 @@
                         <strong id="sidebarUserName">Admin</strong>
                         <span id="sidebarUserRole">Administrador</span>
                     </div>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                    </svg>
                 </div>
             </div>
         </aside>
@@ -71,29 +192,54 @@
         <div class="main-content">
             <div class="topbar">
                 <div class="topbar-left">
+                    <button class="hamburger btn btn-ghost btn-icon" id="hamburger" type="button" aria-label="Abrir o menu">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
+                    </button>
                     <span class="page-title">Pergunte ao ERP</span>
-                    <span style="font-size:0.8rem;color:var(--text-secondary);margin-left:10px">Contratos, cobranças, contas e chamados em linguagem natural</span>
+                </div>
+                <div class="topbar-right">
+                    <span style="font-size:0.8rem;color:var(--text-secondary)">Problemas do ERP e perguntas em linguagem natural</span>
                 </div>
             </div>
 
             <div class="page-body">
                 <div class="pq-wrap">
+                    <section class="card pq-box" id="pbPainel" hidden>
+                        <h2 class="pq-titulo">
+                            <span>Problemas encontrados</span>
+                            <button type="button" class="btn btn-ghost btn-sm" id="pbVerificar">Verificar agora</button>
+                        </h2>
+                        <div class="pb-resumo" id="pbResumo">Carregando…</div>
+                        <div class="pb-filtros" id="pbFiltros"></div>
+                        <div class="pb-lista" id="pbLista"></div>
+                        <p class="pq-nota">O ERP procura estes problemas sozinho de hora em hora, sem IA. Nenhuma correção acontece sem o seu segundo clique em "Confirmar"; cada uma fica na auditoria.</p>
+                    </section>
+
                     <section class="card pq-box">
+                        <h2 class="pq-titulo"><span>Pergunte</span></h2>
                         <form class="pq-form" id="pqForm">
-                            <label for="pqPergunta" class="sr-only" style="position:absolute;left:-9999px">Sua pergunta</label>
+                            <label for="pqPergunta" style="position:absolute;left:-9999px">Sua pergunta</label>
                             <textarea id="pqPergunta" class="form-input" maxlength="500" placeholder="Ex.: Quais contratos PMOC vencem em dezembro?"></textarea>
                             <button type="submit" class="btn btn-primary" id="pqEnviar">Perguntar</button>
                         </form>
                         <div class="pq-chips" id="pqSugestoes"></div>
+                        <p class="pq-dica">As perguntas com <span style="color:var(--blue);font-weight:700">⚡</span> respondem na hora, sem esperar a IA.</p>
                     </section>
 
-                    <section class="card pq-box" id="pqResultado" hidden></section>
+                    <section class="card pq-box" id="pqResultado" hidden aria-live="polite"></section>
 
-                    <section class="card pq-box">
-                        <h2 class="pq-titulo">Suas últimas perguntas</h2>
-                        <ul class="pq-hist" id="pqHistorico"><li class="pq-nota">Nenhuma pergunta ainda.</li></ul>
-                        <p class="pq-nota">A IA só escolhe uma consulta pronta do ERP e escreve a resposta; ela não acessa o banco nem altera nada. Nomes e dados pessoais vão mascarados. Guardamos só a pergunta, não o resultado.</p>
-                    </section>
+                    <div class="pq-colunas">
+                        <section class="card pq-box">
+                            <h2 class="pq-titulo"><span>Suas últimas perguntas</span></h2>
+                            <ul class="pq-hist" id="pqHistorico"><li class="pq-nota">Nenhuma pergunta ainda.</li></ul>
+                            <p class="pq-nota">A IA só escolhe uma consulta pronta do ERP e escreve a resposta; ela não acessa o banco nem altera nada. Nomes e dados pessoais vão mascarados. Guardamos só a pergunta, não o resultado.</p>
+                        </section>
+                        <section class="card pq-box" id="pqSemResposta" hidden>
+                            <h2 class="pq-titulo"><span>Perguntas que o ERP ainda não sabe responder</span></h2>
+                            <ul class="pq-hist" id="pqSemRespostaLista"></ul>
+                            <p class="pq-nota">Últimos 90 dias, as mais repetidas primeiro. É a lista das próximas consultas a criar.</p>
+                        </section>
+                    </div>
                 </div>
             </div>
         </div>
@@ -105,6 +251,7 @@
     <script src="../js/auth.js"></script>
     <script src="../js/utils.js"></script>
     <script src="../js/pages/ia-pergunte.js"></script>
+    <script src="../js/ia-menu.js"></script>
 </body>
 
 </html>

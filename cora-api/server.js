@@ -484,6 +484,7 @@ app.use('/api/contratos', contratosRouter);
 app.use('/api/contratos-config', require('./routes/contratos-config'));
 // IA do ERP (FreeLLMAPI interno, docker-compose.ia.yml): status e teste
 app.use('/api/ia', require('./routes/ia'));
+app.use('/api/problemas', require('./routes/problemas')); // Pergunte ao ERP: problemas achados + correção em dois cliques (admin)
 
 // ── MCP (Sprint 6 — endpoint HTTP para OpenClaw + LLM tools) ──
 app.use('/mcp', mcpRouter);

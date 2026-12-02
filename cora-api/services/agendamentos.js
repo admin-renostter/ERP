@@ -46,6 +46,8 @@ function registrar(cron) {
     Rotinas.agendar(cron, '*/15 * * * *', 'financeiro.nfse', (db) => require('./financeiro/nfse').emitirPendentes(db), { silenciosa: quieta, travaMin: 14 });
     Rotinas.agendar(cron, '*/10 * * * *', 'financeiro.sincronizar_cobrancas', (db) => require('./financeiro/recebiveis').sincronizarPendentes(db), { silenciosa: quieta, travaMin: 10 });
     Rotinas.agendar(cron, '*/10 * * * *', 'crm.avisos', (db) => require('./crm/avisarCrm').enviarPendentes(db), { silenciosa: quieta, travaMin: 10 });
+    // Pergunte ao ERP: procura problemas (sem IA) de hora em hora; críticos novos vão para ALERTAS_EMAIL
+    Rotinas.agendar(cron, '23 * * * *', 'erp.problemas', (db) => require('./problemas').rotina(db), { silenciosa: quieta, travaMin: 30 });
 
     // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
     if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
