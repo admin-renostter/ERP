@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <meta name="robots" content="noindex, nofollow"/>
 <title>Contratos & RMR — Renostter CRM</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="../css/global.css"/>
+    <script src="../js/tema.js"></script>
 <script src="../js/api-auth.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
@@ -14,7 +15,7 @@
   --green: #22c55e; --green-dim: rgba(34,197,94,.12);
   --orange: #f59e0b; --orange-dim: rgba(245,158,11,.12);
   --red: #ef4444; --red-dim: rgba(239,68,68,.12);
-  --blue: #00AEEF; --blue-dim: rgba(0,174,239,.12);
+  --blue-dim: rgba(0,174,239,.12);
   --purple: #8b5cf6;
 }
 .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; width: 100%; box-sizing: border-box; }
@@ -52,7 +53,7 @@
 .data-table { width: 100%; border-collapse: collapse; font-size: .82rem; table-layout: fixed; }
 .data-table th { text-align: left; padding: 10px 14px; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); border-bottom: 2px solid var(--border); white-space: nowrap; }
 .data-table td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.data-table tr:hover td { background: rgba(255,255,255,.02); }
+.data-table tr:hover td { background: rgb(var(--tint-rgb) / .02); }
 .data-table .ellipsis { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 
 /* Badges */
@@ -177,7 +178,7 @@
 <!-- SIDEBAR -->
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-logo">
-    <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+    <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
   </div>
   <nav class="sidebar-nav">
     <div class="nav-section-label">Principal</div>

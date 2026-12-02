@@ -1,38 +1,49 @@
 /* ═══════════════════════════════════════════════════════════════
-   RENOSTTER CRM — GLOBAL DESIGN SYSTEM
-   Dark Mode Corporate | Brand: Azul #00AEEF + Laranja #FF6B00
+   RENOSTTER — DESIGN SYSTEM ÚNICO (ERP + CRM)
+   Padrão: o layout do CRM (crm.renostter.com) — fonte Atkinson Hyperlegible,
+   cores do "Tema Renostter" (crm/tema/), tema escuro por padrão e claro opcional.
+   O tema vem de <html data-theme="dark|light">, gravado por js/tema.js.
    ═══════════════════════════════════════════════════════════════ */
 
-/* ─── CSS TOKENS ─── */
-:root {
-    /* Brand */
-    --blue: #00AEEF;
-    --blue-dark: #0088CC;
-    --blue-dim: rgba(0, 174, 239, 0.12);
+/* ─── CSS TOKENS — escuro (padrão) ─── */
+:root,
+:root[data-theme="dark"] {
+    color-scheme: dark;
+
+    /* Marca / ação (o azul do CRM no escuro) */
+    --blue: #30BEFF;
+    --blue-dark: #00AEEF;
+    --blue-dim: rgba(48, 190, 255, 0.12);
+    --on-accent: #06161E;
     --orange: #FF6B00;
     --orange-dark: #E55A00;
     --orange-dim: rgba(255, 107, 0, 0.12);
 
-    /* Backgrounds */
+    /* Fundos */
     --bg-base: #0D1117;
     --bg-surface: #161B22;
-    --bg-card: #1C2333;
+    --bg-card: #0D1117;
     --bg-hover: #21283A;
     --bg-input: #0D1117;
-    --bg-modal: #1C2333;
+    --bg-modal: #161B22;
+    --bg-topbar: #0D1117;
 
-    /* Borders */
-    --border: rgba(255, 255, 255, 0.08);
-    --border-med: rgba(255, 255, 255, 0.14);
-    --border-hi: rgba(0, 174, 239, 0.4);
+    /* Bordas */
+    --border: #30363D;
+    --border-med: #3D4450;
+    --border-hi: rgba(48, 190, 255, 0.45);
 
-    /* Text */
+    /* Texto */
     --text-primary: #E6EDF3;
     --text-secondary: #8B949E;
-    --text-muted: #484F58;
-    --text-link: #00AEEF;
+    --text-muted: #6E7681;
+    --text-link: #30BEFF;
+    --nav-text: #C9D1D9;
 
-    /* Status Colors */
+    /* Tom neutro para véus e listras: rgb(var(--tint-rgb) / .05) */
+    --tint-rgb: 255 255 255;
+
+    /* Status */
     --success: #2EA043;
     --success-dim: rgba(46, 160, 67, 0.15);
     --warning: #D29922;
@@ -42,18 +53,83 @@
     --info: #388BFD;
     --info-dim: rgba(56, 139, 253, 0.15);
 
-    /* Sidebar */
-    --sidebar-w: 240px;
-    --topbar-h: 60px;
-
-    /* Misc */
-    --radius: 12px;
-    --radius-sm: 8px;
-    --radius-lg: 16px;
     --shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
     --shadow-lg: 0 12px 48px rgba(0, 0, 0, 0.6);
-    --transition: 0.2s ease;
+    --overlay: rgba(1, 4, 9, 0.7);
 }
+
+/* ─── CSS TOKENS — claro ─── */
+:root[data-theme="light"] {
+    color-scheme: light;
+
+    --blue: #17557C;
+    --blue-dark: #184665;
+    --blue-dim: rgba(23, 85, 124, 0.10);
+    --on-accent: #FFFFFF;
+    --orange: #D45800;
+    --orange-dark: #B54B00;
+    --orange-dim: rgba(212, 88, 0, 0.10);
+
+    --bg-base: #F6F8FA;
+    --bg-surface: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --bg-hover: #EEF2F6;
+    --bg-input: #FFFFFF;
+    --bg-modal: #FFFFFF;
+    --bg-topbar: #FFFFFF;
+
+    --border: #D0D7DE;
+    --border-med: #AFB8C1;
+    --border-hi: rgba(23, 85, 124, 0.45);
+
+    --text-primary: #0D1117;
+    --text-secondary: #57606A;
+    --text-muted: #6E7781;
+    --text-link: #17557C;
+    --nav-text: #24292F;
+
+    --tint-rgb: 13 17 23;
+
+    --success: #1A7F37;
+    --success-dim: rgba(26, 127, 55, 0.12);
+    --warning: #9A6700;
+    --warning-dim: rgba(154, 103, 0, 0.12);
+    --danger: #CF222E;
+    --danger-dim: rgba(207, 34, 46, 0.10);
+    --info: #0969DA;
+    --info-dim: rgba(9, 105, 218, 0.10);
+
+    --shadow: 0 4px 12px -2px rgba(20, 18, 14, 0.08), 0 2px 4px -1px rgba(20, 18, 14, 0.05);
+    --shadow-lg: 0 12px 32px -6px rgba(20, 18, 14, 0.12), 0 4px 12px -2px rgba(20, 18, 14, 0.06);
+    --overlay: rgba(28, 26, 22, 0.42);
+}
+
+/* ─── Tokens comuns aos dois temas ─── */
+:root {
+    --font-sans: 'Atkinson Hyperlegible', 'Segoe UI', Roboto, system-ui, -apple-system, sans-serif;
+
+    /* Nomes usados por telas antigas — apontam para os mesmos tokens */
+    --bg-primary: var(--bg-base);
+    --bg-secondary: var(--bg-surface);
+    --bg-tertiary: var(--bg-hover);
+    --border-color: var(--border);
+    --primary: var(--blue);
+    --accent: var(--blue);
+    --green: var(--success);
+    --red: var(--danger);
+    --yellow: var(--warning);
+
+    /* Layout */
+    --sidebar-w: 256px;
+    --topbar-h: 64px;
+
+    /* Forma */
+    --radius: 10px;
+    --radius-sm: 8px;
+    --radius-lg: 12px;
+    --transition: 0.15s cubic-bezier(.2, 0, 0, 1);
+}
+
 
 /* ─── RESET ─── */
 *,
@@ -70,7 +146,7 @@ html {
 }
 
 body {
-    font-family: 'Inter', -apple-system, sans-serif;
+    font-family: var(--font-sans);
     background: var(--bg-base);
     color: var(--text-primary);
     line-height: 1.6;
@@ -634,7 +710,7 @@ textarea {
 }
 
 .badge-gray {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgb(var(--tint-rgb) / 0.08);
     color: var(--text-secondary);
 }
 
@@ -888,7 +964,7 @@ tbody td {
 .modal-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.7);
+    background: var(--overlay);
     backdrop-filter: blur(4px);
     z-index: 1000;
     display: flex;
@@ -1584,7 +1660,7 @@ tbody td {
 
 /* ─── KPI ICON GRAY ─── */
 .kpi-icon.gray {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgb(var(--tint-rgb) / 0.06);
     color: var(--text-secondary);
 }
 
@@ -1750,5 +1826,391 @@ tbody td {
     }
     .audit-row > div:first-child {
         margin-bottom: -28px;
+    }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PADRÃO VISUAL DO CRM — vale para todas as telas do ERP
+   (fica no fim do arquivo para passar por cima das regras antigas)
+   ═══════════════════════════════════════════════════════════════ */
+body {
+    font-family: var(--font-sans);
+    background: var(--bg-base);
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+
+h1, h2, h3, .page-title, .modal-title, .section-title-text {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+
+:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+
+/* ─── Menu lateral ─── */
+.sidebar {
+    width: var(--sidebar-w);
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border);
+}
+
+.sidebar-logo {
+    justify-content: flex-start;
+    min-height: var(--topbar-h);
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+}
+
+.sidebar-logo img {
+    height: 30px !important;
+    max-height: 30px !important;
+    width: auto;
+}
+
+/* O logo é branco: no tema claro vira escuro mantendo o laranja/azul */
+:root[data-theme="light"] .sidebar-logo img {
+    filter: invert(1) hue-rotate(180deg) saturate(1.4);
+}
+
+.sidebar-nav {
+    padding: 8px 10px 12px;
+    gap: 2px;
+}
+
+.nav-section-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-secondary);
+    padding: 14px 10px 6px;
+    border-radius: var(--radius-sm);
+    user-select: none;
+}
+
+.nav-section-label[role="button"] {
+    cursor: pointer;
+}
+
+.nav-section-label[role="button"]:hover {
+    color: var(--text-primary);
+}
+
+.nav-section-seta {
+    flex-shrink: 0;
+    transition: transform var(--transition);
+}
+
+.nav-section-label.fechada .nav-section-seta {
+    transform: rotate(-90deg);
+}
+
+.nav-item.nav-oculto {
+    display: none !important;
+}
+
+.nav-item {
+    gap: 12px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--nav-text);
+    font-size: 0.9375rem;
+    font-weight: 400;
+}
+
+.nav-item svg {
+    width: 18px;
+    height: 18px;
+    opacity: 0.9;
+    stroke-width: 1.75;
+}
+
+.nav-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.nav-item.active,
+.nav-item.active:hover {
+    background: var(--blue);
+    color: var(--on-accent);
+    font-weight: 400;
+}
+
+.nav-item.active svg {
+    opacity: 1;
+}
+
+.nav-item.active::before {
+    display: none;
+}
+
+.nav-item.active .nav-badge {
+    background: var(--on-accent);
+    color: var(--blue);
+}
+
+.sidebar-footer {
+    padding: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.user-card:hover {
+    background: var(--bg-hover);
+}
+
+.user-avatar {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+}
+
+/* ─── Barra do topo ─── */
+.main-content {
+    background: var(--bg-base);
+}
+
+.topbar {
+    height: var(--topbar-h);
+    background: var(--bg-topbar);
+    border-bottom: 1px solid var(--border);
+    padding: 0 28px;
+}
+
+.page-title {
+    font-size: 1.125rem;
+    font-weight: 700;
+}
+
+.page-body {
+    padding: 32px 28px;
+}
+
+.tema-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background var(--transition);
+}
+
+.tema-toggle:hover {
+    background: var(--bg-hover);
+}
+
+.tema-toggle-flutuante {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 900;
+    background: var(--bg-surface);
+    border-color: var(--border);
+    box-shadow: var(--shadow);
+}
+
+/* ─── Botões ─── */
+.btn {
+    gap: 8px;
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 0.9375rem;
+    font-weight: 400;
+    line-height: 1.1;
+}
+
+.btn-primary,
+.btn-primary:hover {
+    background: var(--blue);
+    color: var(--on-accent);
+    border-color: var(--blue);
+    box-shadow: none;
+    transform: none;
+}
+
+.btn-primary:hover {
+    filter: brightness(1.08);
+}
+
+.btn-orange,
+.btn-orange:hover {
+    background: var(--orange);
+    color: #FFFFFF;
+    border-color: var(--orange);
+    box-shadow: none;
+    transform: none;
+}
+
+.btn-orange:hover {
+    filter: brightness(1.08);
+}
+
+.btn-ghost {
+    background: transparent;
+    color: var(--text-primary);
+    border-color: var(--border);
+}
+
+.btn-ghost:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: var(--border-med);
+}
+
+.btn-danger {
+    border-color: var(--danger-dim);
+}
+
+.btn-success {
+    border-color: var(--success-dim);
+}
+
+.btn-danger:hover,
+.btn-success:hover {
+    color: #FFFFFF;
+}
+
+.btn-sm {
+    padding: 6px 11px;
+    font-size: 0.8125rem;
+}
+
+.btn-icon {
+    padding: 7px;
+}
+
+.btn:disabled,
+.btn[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    filter: none;
+}
+
+/* ─── Cartões ─── */
+.card,
+.kpi-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: none;
+}
+
+.kpi-card:hover {
+    border-color: var(--border-med);
+    transform: none;
+    box-shadow: none;
+}
+
+.card-title {
+    font-size: 0.9375rem;
+    font-weight: 700;
+}
+
+/* ─── Tabelas ─── */
+thead th {
+    color: var(--text-secondary);
+    font-weight: 400;
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+}
+
+tbody tr {
+    border-bottom: 1px solid var(--border);
+}
+
+tbody tr:hover {
+    background: rgb(var(--tint-rgb) / 0.03);
+}
+
+/* ─── Formulários ─── */
+.form-input,
+.form-select,
+.form-textarea,
+.filter-select,
+.search-box,
+.search-box input {
+    font-family: inherit;
+}
+
+.form-input,
+.form-select,
+.form-textarea,
+.filter-select,
+.search-box {
+    background: var(--bg-input);
+    border-color: var(--border);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+}
+
+.form-input:focus,
+.form-select:focus,
+.form-textarea:focus,
+.filter-select:focus,
+.search-box:focus-within {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px var(--blue-dim);
+    outline: none;
+}
+
+.form-label {
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+/* ─── Abas, modais, menus suspensos ─── */
+.tab-btn.active {
+    color: var(--text-primary);
+    border-bottom-color: var(--blue);
+}
+
+.modal-overlay {
+    background: var(--overlay);
+}
+
+.modal,
+.dropdown-menu {
+    background: var(--bg-modal);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+}
+
+.badge-gray {
+    background: rgb(var(--tint-rgb) / 0.07);
+    color: var(--text-secondary);
+}
+
+.page-btn.active {
+    background: var(--blue);
+    color: var(--on-accent);
+    border-color: var(--blue);
+}
+
+/* Barra de rolagem acompanha o tema */
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--border-med);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nav-section-seta,
+    .tema-toggle {
+        transition: none;
     }
 }

@@ -699,7 +699,7 @@
 
             document.getElementById('auditList').innerHTML = paginatedLogs.length ? paginatedLogs.map(l => `
     <div class="audit-row" style="padding:16px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;margin-bottom:12px;display:flex;gap:16px;align-items:flex-start;transition:all 0.2s ease;cursor:default;" data-on-mouseover="this.style.boxShadow='var(--shadow)'" data-on-mouseout="this.style.boxShadow='none'">
-      <div style="font-size:1.6rem;min-width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.05);display:flex;align-items:center;justify-content:center;text-align:center">${getAuditIcon(l.action)}</div>
+      <div style="font-size:1.6rem;min-width:36px;height:36px;border-radius:50%;background:rgb(var(--tint-rgb) / 0.05);display:flex;align-items:center;justify-content:center;text-align:center">${getAuditIcon(l.action)}</div>
       <div class="audit-detail" style="flex:1">
         <div><strong style="color:var(--text-primary);font-size:0.95rem">${esc(l.userName)}</strong> <span style="color:var(--text-muted);font-size:0.7rem;border:1px solid var(--border-med);padding:3px 8px;border-radius:12px;margin-left:6px">${l.userRole === 'superadmin' ? 'Administrador Master' : esc(l.userRole)}</span></div>
         <div style="color:var(--text-secondary);margin-top:6px;font-size:0.9rem;line-height:1.4">${esc(l.details || `Ação: ${l.action}`)}</div>

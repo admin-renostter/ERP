@@ -7,8 +7,9 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Checklist PMOC - Renostter</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
     <style>
         body { background: var(--bg-primary, #0d1117); }
         .pm-wrap { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; display: grid; gap: 16px; }
@@ -24,7 +25,7 @@
         .pm-eq > button strong { font-size: .98rem; }
         .pm-chip { font-size: .74rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .pm-chip.ok { background: rgba(46, 160, 67, .15); color: #3fb950; }
-        .pm-chip.meio { background: rgba(210, 153, 34, .15); color: #d29922; }
+        .pm-chip.meio { background: rgba(210, 153, 34, .15); color: var(--warning); }
         .pm-chip.nc { background: rgba(218, 54, 51, .15); color: #f85149; }
         .pm-itens { border-top: 1px solid var(--border-color, #30363d); padding: 6px 16px 16px; }
         .pm-item { padding: 12px 0; border-bottom: 1px solid var(--border-color, #30363d); display: grid; gap: 8px; }
@@ -35,7 +36,7 @@
         .pm-opcoes button { border: 1px solid var(--border-color, #30363d); background: transparent; color: var(--text-secondary, #8b949e); border-radius: 8px; padding: 7px 11px; font: inherit; font-size: .8rem; cursor: pointer; min-height: 36px; }
         .pm-opcoes button[aria-pressed="true"][data-r="ok"] { background: #238636; border-color: #238636; color: #fff; }
         .pm-opcoes button[aria-pressed="true"][data-r="corrigido"] { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-        .pm-opcoes button[aria-pressed="true"][data-r="nao_conforme"] { background: #da3633; border-color: #da3633; color: #fff; }
+        .pm-opcoes button[aria-pressed="true"][data-r="nao_conforme"] { background: var(--danger); border-color: var(--danger); color: #fff; }
         .pm-opcoes button[aria-pressed="true"][data-r="nao_aplica"] { background: #6e7681; border-color: #6e7681; color: #fff; }
         .pm-obs { width: 100%; font: inherit; font-size: .85rem; }
         .pm-acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }

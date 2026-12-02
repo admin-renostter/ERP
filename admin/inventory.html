@@ -6,9 +6,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
     <title>Estoque — Renostter CRM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap"
         rel="stylesheet" />
     <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
     <script src="../js/api-auth.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/build/pdf.min.js"></script>
@@ -25,22 +26,22 @@
 
         .stock-ok {
             background: rgba(46, 160, 67, .15);
-            color: #2EA043
+            color: var(--success)
         }
 
         .stock-warn {
             background: rgba(210, 153, 34, .15);
-            color: #D29922
+            color: var(--warning)
         }
 
         .stock-crit {
             background: rgba(218, 54, 51, .15);
-            color: #DA3633
+            color: var(--danger)
         }
 
         .stock-zero {
             background: rgba(139, 148, 158, .15);
-            color: #8B949E
+            color: var(--text-secondary)
         }
 
         .mv-icon {
@@ -56,17 +57,17 @@
 
         .mv-entrada {
             background: rgba(46, 160, 67, .15);
-            color: #2EA043
+            color: var(--success)
         }
 
         .mv-saida {
             background: rgba(218, 54, 51, .15);
-            color: #DA3633
+            color: var(--danger)
         }
 
         .mv-ajuste {
             background: rgba(210, 153, 34, .15);
-            color: #D29922
+            color: var(--warning)
         }
 
         .import-zone {
@@ -156,11 +157,11 @@
         }
 
         .import-card.success {
-            border-left: 3px solid #2EA043;
+            border-left: 3px solid var(--success);
         }
 
         .import-card.warning {
-            border-left: 3px solid #D29922;
+            border-left: 3px solid var(--warning);
         }
 
         .import-card.info {
@@ -168,7 +169,7 @@
         }
 
         .import-card.error {
-            border-left: 3px solid #DA3633;
+            border-left: 3px solid var(--danger);
         }
 
         .import-table-v2 {
@@ -209,12 +210,12 @@
 
         .status-novo {
             background: rgba(46, 160, 67, .1);
-            color: #2EA043;
+            color: var(--success);
         }
 
         .status-atualizar {
             background: rgba(210, 153, 34, .1);
-            color: #D29922;
+            color: var(--warning);
         }
 
         .status-divergente {
@@ -224,7 +225,7 @@
 
         .status-erro {
             background: rgba(218, 54, 51, .1);
-            color: #DA3633;
+            color: var(--danger);
         }
 
         .import-sku {
@@ -266,7 +267,7 @@
         }
 
         .raw-data-box {
-            background: #0d1117;
+            background: var(--bg-base);
             color: #c9d1d9;
             padding: 10px;
             border-radius: 6px;
@@ -330,7 +331,7 @@
         <!-- SIDEBAR -->
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-logo">
-                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
             </div>
             <nav class="sidebar-nav">
                 <div class="nav-section-label">Principal</div>
@@ -728,7 +729,7 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalEntry')">Cancelar</button>
-                <button class="btn btn-primary" style="background:#2EA043;border-color:#2EA043"
+                <button class="btn btn-primary" style="background:var(--success);border-color:var(--success)"
                     data-on-click="confirmEntry()">✅ Confirmar Entrada</button>
             </div>
         </div>
@@ -761,7 +762,7 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalExit')">Cancelar</button>
-                <button class="btn btn-primary" style="background:#DA3633;border-color:#DA3633"
+                <button class="btn btn-primary" style="background:var(--danger);border-color:var(--danger)"
                     data-on-click="confirmExit()">⬇️ Confirmar Saída</button>
             </div>
         </div>
@@ -792,7 +793,7 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalAdj')">Cancelar</button>
-                <button class="btn btn-primary" style="background:#D29922;border-color:#D29922;color:#000"
+                <button class="btn btn-primary" style="background:var(--warning);border-color:var(--warning);color:#000"
                     data-on-click="confirmAdj()">🔧 Confirmar Ajuste</button>
             </div>
         </div>
@@ -875,7 +876,7 @@
                         </div>
 
                         <div id="supDetectedPanel"
-                            style="display:none; padding:15px; background:rgba(46, 160, 67, 0.1); border:1px solid #2EA043; border-radius:8px; margin-bottom:15px;">
+                            style="display:none; padding:15px; background:rgba(46, 160, 67, 0.1); border:1px solid var(--success); border-radius:8px; margin-bottom:15px;">
                             <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                                 <div>
                                     <span id="supStatusBadge" class="badge badge-green">CADASTRADO ✓</span>

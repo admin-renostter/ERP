@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <meta name="robots" content="noindex, nofollow"/>
 <title>BI — Renostter CRM</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="../css/global.css"/>
+    <script src="../js/tema.js"></script>
 <script src="../js/api-auth.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
-:root{--green:#22c55e;--green-dim:rgba(34,197,94,.12);--orange:#f59e0b;--orange-dim:rgba(245,158,11,.12);--red:#ef4444;--red-dim:rgba(239,68,68,.12);--blue:#00AEEF;--blue-dim:rgba(0,174,239,.12);--purple:#8b5cf6;--purple-dim:rgba(139,92,246,.12)}
+:root{--green:#22c55e;--green-dim:rgba(34,197,94,.12);--orange:#f59e0b;--orange-dim:rgba(245,158,11,.12);--red:#ef4444;--red-dim:rgba(239,68,68,.12);--blue-dim:rgba(0,174,239,.12);--purple:#8b5cf6;--purple-dim:rgba(139,92,246,.12)}
 .kpi-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:24px}
 .kpi-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:20px 18px;box-shadow:0 2px 12px rgba(0,0,0,.2);transition:transform .15s,box-shadow .15s}
 .kpi-card:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,0,0,.3)}
@@ -101,7 +102,7 @@
 <!-- SIDEBAR -->
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-logo">
-    <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+    <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
   </div>
   <nav class="sidebar-nav">
     <div class="nav-section-label">Principal</div>
@@ -174,7 +175,7 @@
         <div class="lbl">SLA Tickets</div>
       </div>
       <div class="kpi-card">
-        <div class="top"><div class="icon" style="background:rgba(255,255,255,.08);color:var(--text-secondary)">📄</div></div>
+        <div class="top"><div class="icon" style="background:rgb(var(--tint-rgb) / .08);color:var(--text-secondary)">📄</div></div>
         <div class="val" id="kpiContratos">–</div>
         <div class="lbl">Contratos Ativos</div>
       </div>

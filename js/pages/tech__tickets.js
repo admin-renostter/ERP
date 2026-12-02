@@ -228,7 +228,7 @@
             <button class="btn btn-primary" data-on-click="addComment()">Enviar</button>
           </div>
         </div>
-        <div style="margin-top:16px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.05); display:flex; justify-content:flex-end">
+        <div style="margin-top:16px; padding-top:12px; border-top:1px solid rgb(var(--tint-rgb) / 0.05); display:flex; justify-content:flex-end">
           <button id="btnSubmitProposal" class="btn btn-primary" data-on-click="submitProposal()" disabled title="Adicione peças ou observações para enviar para aprovação">
             🚀 Enviar para Aprovação
           </button>

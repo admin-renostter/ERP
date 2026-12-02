@@ -6,8 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Renostter CRM — Candidatos da vaga</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
     <style>
         .vaga-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
         .vaga-cab h2 { margin: 0 0 4px; font-size: 1.15rem; }
@@ -15,7 +16,7 @@
         /* o quadro rola dentro da página (antes a página toda ficava mais larga que a tela) */
         .main-content, .page-body { min-width: 0; }
         .quadro { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; max-width: 100%; }
-        .coluna { background: var(--bg-secondary, rgba(255,255,255,.03)); border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-height: 160px; display: flex; flex-direction: column; gap: 8px; }
+        .coluna { background: var(--bg-secondary, rgb(var(--tint-rgb) / .03)); border: 1px solid var(--border); border-radius: 10px; padding: 10px; min-height: 160px; display: flex; flex-direction: column; gap: 8px; }
         .coluna[data-etapa="excluido"] { border-style: dashed; opacity: .85; }
         .coluna h4 { margin: 0 0 4px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); display: flex; justify-content: space-between; }
         .cartao { background: var(--bg-card, #161b22); color: var(--text-primary, #e6edf3); font: inherit; text-align: left; width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
@@ -51,7 +52,7 @@
     <div class="app-layout">
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-logo">
-                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
             </div>
             <nav class="sidebar-nav">
                 <div class="nav-section-label" data-so-admin="1">Principal</div>

@@ -1833,7 +1833,7 @@
                 }
 
                 return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;padding:8px;background:rgba(255,255,255,0.02);border-radius:6px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;padding:8px;background:rgb(var(--tint-rgb) / 0.02);border-radius:6px">
                     <span style="font-size:.8rem;font-weight:600;white-space:nowrap;color:var(--text-primary)">${f.label}</span>
                     <select class="form-select" id="map_${f.key}" style="font-size:0.75rem;padding:4px;width:160px;background-color:rgba(0,0,0,0.2)">
                         <option value="">— ignorar —</option>

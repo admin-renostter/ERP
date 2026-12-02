@@ -389,7 +389,7 @@ async function baixarRelatorioPmoc(cId, btnEl) {
         const eqs = rel.equipamentos || [];
         const win = window.open('', '_blank');
         win.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/><title>Relatório PMOC — ${esc(rel.cliente || '')}</title><style>
-          body{font-family:Inter,sans-serif;padding:40px;max-width:900px;margin:0 auto;color:#1a1a1a}
+          body{font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif;padding:40px;max-width:900px;margin:0 auto;color:#1a1a1a}
           h1{color:#00AEEF;font-size:1.4rem;margin-bottom:4px}
           h2{font-size:1.1rem;color:#333;margin-top:32px;border-bottom:2px solid #00AEEF;padding-bottom:8px}
           table{width:100%;border-collapse:collapse;margin-top:12px;font-size:.85rem}

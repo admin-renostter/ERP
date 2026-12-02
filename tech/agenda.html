@@ -9,8 +9,9 @@
     <title>Minha agenda - Renostter</title>
     <link rel="manifest" href="../manifest-tecnico.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
     <style>
         body { background: var(--bg-primary, #0d1117); }
         .ma-wrap { max-width: 720px; margin: 0 auto; padding: 16px 16px 60px; display: grid; gap: 14px; }
@@ -19,16 +20,16 @@
         .ma-topo h1 { font-size: 1.25rem; margin: 0; }
         .ma-dia { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); margin: 8px 0 0; }
         .ma-card { background: var(--bg-card, #161b22); border: 1px solid var(--border-color, #30363d); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
-        .ma-card.em_andamento { border-color: #d29922; }
+        .ma-card.em_andamento { border-color: var(--warning); }
         .ma-card.concluido { opacity: .75; }
         .ma-hora { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
         .ma-sub { color: var(--text-secondary, #8b949e); font-size: .86rem; }
         .ma-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
         .ma-acoes .btn { min-height: 40px; }
         .ma-estado { font-size: .74rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(56, 189, 248, .12); color: #58a6ff; justify-self: start; }
-        .ma-estado.em_andamento { background: rgba(210, 153, 34, .15); color: #d29922; }
+        .ma-estado.em_andamento { background: rgba(210, 153, 34, .15); color: var(--warning); }
         .ma-estado.concluido { background: rgba(46, 160, 67, .15); color: #3fb950; }
-        .ma-off { border-left: 3px solid #d29922; padding: 8px 12px; background: rgba(210, 153, 34, .08); border-radius: 0 8px 8px 0; font-size: .85rem; }
+        .ma-off { border-left: 3px solid var(--warning); padding: 8px 12px; background: rgba(210, 153, 34, .08); border-radius: 0 8px 8px 0; font-size: .85rem; }
         .ma-msg { font-size: .85rem; min-height: 1.2em; }
         .ma-msg.erro { color: var(--red, #f85149); }
         [hidden] { display: none !important; }

@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <meta name="robots" content="noindex, nofollow"/>
 <title>Contrato - Renostter</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="../css/global.css"/>
+    <script src="../js/tema.js"></script>
 <style>
 :root {
-  --bg: #0a0e14; --surface: #121821; --card: #1a2230; --border: #2a3441; --border-2: #3a4654;
-  --text: #e8edf3; --text-2: #a0aab8; --muted: #6b7686;
-  --blue: #00AEEF; --blue-dim: rgba(0,174,239,.12); --green: #22c55e; --green-dim: rgba(34,197,94,.12);
+  --bg: var(--bg-base); --surface: var(--bg-surface); --card: var(--bg-card); --border-2: var(--border-med);
+  --text: var(--text-primary); --text-2: var(--text-secondary); --muted: var(--text-muted);
+  --blue-dim: rgba(0,174,239,.12); --green: #22c55e; --green-dim: rgba(34,197,94,.12);
   --orange: #f59e0b; --orange-dim: rgba(245,158,11,.12); --red: #ef4444; --red-dim: rgba(239,68,68,.12);
 }
 * { box-sizing: border-box; }
-body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+body { font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
 a.voltar { color: var(--blue); text-decoration: none; font-size: .88rem; font-weight: 600; }
 .topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin: 6px 0 20px; }
@@ -37,7 +38,7 @@ a.voltar { color: var(--blue); text-decoration: none; font-size: .88rem; font-we
 label { display: grid; gap: 5px; font-size: .78rem; color: var(--text-2); font-weight: 600; align-content: start; min-width: 0; }
 label.largo { grid-column: span 2; } label.cheio { grid-column: 1 / -1; }
 @media (max-width: 460px) { label.largo { grid-column: auto; } }
-input, select, textarea { width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; padding: 9px 10px; font: 400 .9rem 'Inter', sans-serif; }
+input, select, textarea { width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; padding: 9px 10px; font: 400 .9rem Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; }
 input[type="checkbox"] { width: 16px; height: 16px; }
 input:disabled, select:disabled, textarea:disabled { opacity: .75; }
 textarea { min-height: 80px; resize: vertical; }
@@ -52,7 +53,7 @@ td.num, .num { font-variant-numeric: tabular-nums; white-space: nowrap; text-ali
 .col-serv { min-width: 190px; } .col-nome { min-width: 180px; } .col-n { width: 92px; }
 .total { display: flex; justify-content: flex-end; gap: 16px; align-items: baseline; padding: 12px 6px 0; }
 .total strong { font-size: 1.25rem; color: var(--green); font-variant-numeric: tabular-nums; }
-.btn { background: var(--blue); color: #0a0e14; border: 0; padding: 9px 15px; border-radius: 8px; font: 600 .86rem 'Inter', sans-serif; cursor: pointer; }
+.btn { background: var(--blue); color: var(--on-accent); border: 0; padding: 9px 15px; border-radius: 8px; font: 600 .86rem Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; cursor: pointer; }
 .btn:hover { filter: brightness(1.1); }
 .btn.sec { background: var(--card); color: var(--text); border: 1px solid var(--border-2); }
 .btn.ok { background: var(--green); }

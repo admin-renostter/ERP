@@ -138,7 +138,7 @@ function renderMap() {
         box-shadow:0 0 12px ${color};
         display:flex;align-items:center;justify-content:center;
         color:#fff;font-weight:700;font-size:0.78rem;
-        font-family:Inter,sans-serif;
+        font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif;
       ">${initials}</div>`,
       iconSize: [36, 36],
       iconAnchor: [18, 18]

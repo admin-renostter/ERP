@@ -141,7 +141,7 @@ function logAudit(action, details, sessionIn) {
 document.addEventListener('DOMContentLoaded', () => {
     if (!db.storageAvailable()) {
         const warn = document.createElement('div');
-        warn.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#DA3633;color:#fff;text-align:center;padding:10px;font-size:.85rem;z-index:9999;font-family:Inter,sans-serif';
+        warn.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#DA3633;color:#fff;text-align:center;padding:10px;font-size:.85rem;z-index:9999;font-family:Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif';
         warn.textContent = '⚠️ Armazenamento local não disponível. O CRM requer localStorage. Desative o modo privado ou libere as permissões do navegador.';
         document.body?.prepend(warn);
     }

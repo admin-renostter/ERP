@@ -506,8 +506,8 @@ async function openPreview(id) {
     w.document.write(`
 <!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Preview: ${tpl.nome}</title>
-<style>body { font-family: 'Inter', sans-serif; padding: 0; margin: 0; background: #f5f5f5; }
-.preview-header { background: #0a0e14; color: #fff; padding: 14px 24px; font-family: 'Inter', sans-serif; }
+<style>body { font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; padding: 0; margin: 0; background: #f5f5f5; }
+.preview-header { background: #0a0e14; color: #fff; padding: 14px 24px; font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; }
 .preview-content { background: #fff; max-width: 800px; margin: 24px auto; padding: 40px; box-shadow: 0 4px 24px rgba(0,0,0,.1); }
 </style></head><body>
 <div class="preview-header">📄 Preview: ${tpl.nome} <span style="color:#aaa;font-size:.85em">v${tpl.versao}</span></div>

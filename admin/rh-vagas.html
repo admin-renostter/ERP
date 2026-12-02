@@ -6,15 +6,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Renostter CRM — Recrutamento</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
     <style>
         .vagas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
         .vaga-card { display: flex; flex-direction: column; gap: 10px; padding: 18px; }
         .vaga-card h3 { margin: 0; font-size: 1rem; line-height: 1.3; }
         .vaga-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
         .vaga-etapas { display: flex; flex-wrap: wrap; gap: 6px; }
-        .vaga-etapas span { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-tertiary, rgba(255,255,255,.06)); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+        .vaga-etapas span { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-tertiary, rgb(var(--tint-rgb) / .06)); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
         .vaga-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); }
         .vaga-aviso { font-size: 0.78rem; color: var(--orange); background: rgba(255,107,0,.08); border-radius: 6px; padding: 6px 10px; }
         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -28,7 +29,7 @@
     <div class="app-layout">
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-logo">
-                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
             </div>
             <nav class="sidebar-nav">
                 <div class="nav-section-label" data-so-admin="1">Principal</div>

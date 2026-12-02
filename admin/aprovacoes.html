@@ -7,8 +7,9 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Aprovações — Renostter CRM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
     <link rel="stylesheet" href="../css/dashboard.css" />
     <style>
         /* ── Approval card ── */
@@ -26,8 +27,8 @@
         }
         .approval-card:hover { border-color: var(--blue); transform: translateY(-1px); }
         .approval-card.escalated { border-left: 3px solid #FF6B00; }
-        .approval-card.compliance { border-left: 3px solid #DA3633; }
-        .approval-card.admin-level { border-left: 3px solid #00AEEF; }
+        .approval-card.compliance { border-left: 3px solid var(--danger); }
+        .approval-card.admin-level { border-left: 3px solid var(--blue); }
 
         .approval-info { flex: 1; min-width: 0; }
         .approval-info h4 {
@@ -57,10 +58,10 @@
             text-transform: uppercase;
             letter-spacing: 0.04em;
         }
-        .tier-badge.admin { background: rgba(0,174,239,.15); color: #00AEEF; }
+        .tier-badge.admin { background: rgba(0,174,239,.15); color: var(--blue); }
         .tier-badge.superadmin { background: rgba(255,107,0,.15); color: #FF6B00; }
-        .tier-badge.compliance { background: rgba(218,54,51,.15); color: #DA3633; }
-        .tier-badge.escalated { background: rgba(210,153,34,.18); color: #D29922; }
+        .tier-badge.compliance { background: rgba(218,54,51,.15); color: var(--danger); }
+        .tier-badge.escalated { background: rgba(210,153,34,.18); color: var(--warning); }
 
         /* ── KPI ── */
         .kpi-card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; display: flex; justify-content: space-between; align-items: center; }
@@ -88,7 +89,7 @@
         .form-input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-input); color: var(--text-primary); font-size: 0.85rem; font-family: inherit; }
         textarea.form-input { min-height: 90px; resize: vertical; }
         .form-helper { font-size: 0.72rem; color: var(--text-muted); margin-top: 4px; }
-        .form-helper.danger { color: #DA3633; }
+        .form-helper.danger { color: var(--danger); }
 
         /* ── Banner pendente ── */
         .pending-banner {
@@ -116,7 +117,7 @@
         <!-- ── SIDEBAR ── -->
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-logo">
-                <img src="../assets/logo-crm.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
             </div>
             <nav class="sidebar-nav">
                 <div class="nav-section-label">PRINCIPAL</div>
@@ -246,14 +247,14 @@
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">Motivo / Justificativa <span id="motivoRequired" style="color:#DA3633">*</span></label>
+                    <label class="form-label">Motivo / Justificativa <span id="motivoRequired" style="color:var(--danger)">*</span></label>
                     <textarea id="decisionReason" class="form-input" placeholder="Descreva a justificativa para a decisão (mínimo 20 caracteres, 200 se compliance)" data-on-input="updateReasonHint()"></textarea>
                     <div class="form-helper" id="reasonHint">Mínimo 20 caracteres</div>
                 </div>
 
                 <!-- Aviso de impacto -->
                 <div id="impactBox" style="display:none;padding:12px;border-radius:8px;background:rgba(46,160,67,.08);border:1px solid rgba(46,160,67,.25);margin-bottom:16px">
-                    <div style="font-size:0.85rem;color:#2EA043"><strong>Próximo passo automático:</strong> <span id="impactText"></span></div>
+                    <div style="font-size:0.85rem;color:var(--success)"><strong>Próximo passo automático:</strong> <span id="impactText"></span></div>
                 </div>
             </div>
             <div class="modal-footer">
