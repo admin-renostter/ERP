@@ -200,3 +200,65 @@ T('rotina de hora em hora roda todos os tenants', async () => {
     assert.ok(r.tenants >= 1);
     assert.equal(r.falhas, 0);
 });
+
+// ---------- Fase 4: mais 7 verificações e o relatório mensal ----------
+
+T('Fase 4: estoque, margem, técnico sem ficha, NPS baixo, NR vencida, rotina com falha e conta vencida', async () => {
+    await db.dbRun(`INSERT INTO erp_colecoes (tenant_id, colecao, id, dados) VALUES
+        ('${TN}', 'inventory', 'inv-cap', '{"id":"inv-cap","name":"Capacitor 45uF","sku":"EL002","unit":"un","minStock":5,"safetyStock":8,"currentStock":2,"costPrice":30,"status":"ATIVO"}'),
+        ('${TN}', 'inventory', 'inv-ok', '{"id":"inv-ok","name":"Fusível","minStock":5,"currentStock":40,"status":"ATIVO"}')`);
+    await db.dbRun(`INSERT INTO avaliacoes (id, chamado_id, cliente_id, nps, comentario, tenant_id, created_at) VALUES
+        ('av-ruim', 'ch-baixa', 'c2', 3, 'Demorou e voltou a pingar', '${TN}', '2026-12-08 10:00:00'),
+        ('av-boa', 'ch-baixa', 'c2', 10, NULL, '${TN}', '2026-12-08 11:00:00')`);
+    await db.dbRun(`INSERT INTO rh_colaboradores (id, tenant_id, nome, tipo_contrato, situacao) VALUES ('col-1', '${TN}', 'Bruno Lima', 'CLT', 'ativo')`);
+    await db.dbRun(`INSERT INTO rh_certificacoes (id, tenant_id, colaborador_id, tipo, valida_ate) VALUES ('nr-1', '${TN}', 'col-1', 'nr35', '2026-12-01'), ('nr-2', '${TN}', 'col-1', 'nr10', '2027-06-01')`);
+    await db.dbRun(`INSERT INTO rotinas_execucoes (id, nome, origem, inicio, status, erro) VALUES
+        ('rx1', 'financeiro.regua_cobranca', 'agenda', ${AGORA.getTime() - 7200000}, 'erro', 'syntax error at or near "now"'),
+        ('rx2', 'chamados.sla', 'agenda', ${AGORA.getTime() - 3600000}, 'ok', NULL)`);
+    await db.dbRun(`INSERT INTO fin_contas (tipo, descricao, fornecedor, valor_inicial, data_vencimento, data_pagamento, status, tenant_id, contrato_id, cliente_id, valor_pago) VALUES
+        ('receber', 'Mensalidade dez', NULL, 400, '2026-12-05', '2026-12-05', 'pago', '${TN}', 'CT-PAGO', 'c2', 400),
+        ('pagar', 'Compressor trocado', 'Frio Peças', 900, '2026-12-03', '2026-12-03', 'pago', '${TN}', 'CT-PAGO', NULL, 900),
+        ('pagar', 'Aluguel do galpão', 'Imobiliária X', 2500, '2026-12-01', NULL, 'aberto', '${TN}', NULL, NULL, NULL)`);
+    const r = await P.varrer(db, { tenant: TN, agora: AGORA });
+    assert.equal(r.falhas.length, 0, r.falhas.join('; '));
+    const l = await P.listar(db, { tenant: TN, agora: AGORA });
+    const est = doTipo(l, 'estoque_minimo');
+    assert.equal(est.length, 1);
+    assert.match(est[0].titulo, /Capacitor 45uF: 2 un \(mínimo 5\)/);
+    assert.equal(est[0].impacto_valor, 180, 'repor 6 × R$ 30');
+    const mg = doTipo(l, 'margem_negativa');
+    assert.equal(mg.length, 1);
+    assert.match(mg[0].titulo, /CT-PAGO deu prejuízo/);
+    assert.equal(mg[0].gravidade, 'alta');
+    assert.deepEqual(doTipo(l, 'tecnico_sem_ficha').map((p) => p.titulo), ['Tito Técnico não tem ficha no RH ligada ao usuário']);
+    const nps = doTipo(l, 'nps_detrator');
+    assert.equal(nps.length, 1, 'nota 10 não entra');
+    assert.match(nps[0].detalhe, /voltou a pingar/);
+    const nr = doTipo(l, 'certificacao_vencendo');
+    assert.equal(nr.length, 1, 'NR-10 de junho fica de fora');
+    assert.equal(nr[0].gravidade, 'critica');
+    assert.match(nr[0].titulo, /NR35 de Bruno Lima venceu há 9 dias/);
+    assert.deepEqual(doTipo(l, 'rotina_com_falha').map((p) => p.titulo), ['A rotina "financeiro.regua_cobranca" falhou na última execução']);
+    const conta = doTipo(l, 'conta_pagar_vencida');
+    assert.equal(conta.length, 1);
+    assert.equal(conta[0].gravidade, 'alta');
+});
+
+T('relatório mensal: novos, resolvidos, correções e cobranças recuperadas; e-mail no dia 1', async () => {
+    await db.dbRun(`UPDATE cobrancas SET status = 'PAID', data_pagamento = '2026-12-11 09:00:00' WHERE id = 'b-velha'`);
+    const r = await P.relatorio(db, { tenant: TN, mes: '2026-12', agora: AGORA });
+    assert.ok(r.abertos_no_mes >= 10);
+    assert.ok(r.resolvidos_no_mes >= 1, 'o chamado atribuído');
+    const rot = Object.fromEntries(r.correcoes.map((c) => [c.acao, c.vezes]));
+    assert.equal(rot.atribuir_tecnico, 1);
+    assert.equal(rot.reenviar_cobranca, 1);
+    assert.equal(r.recuperado.cobrancas, 1, 'b-velha foi reenviada e paga depois');
+    assert.match(r.recuperado.valor, /650,00/);
+    emails.length = 0;
+    const e = await P.rotinaRelatorio(db, { agora: new Date('2027-01-01T11:10:00Z') });
+    assert.equal(e.mes, '2026-12');
+    assert.equal(emails.length, 1);
+    assert.equal(emails[0].to, 'alertas@renostter.test');
+    assert.match(emails[0].subject, /relatório de 12\/2026/);
+    assert.match(emails[0].text, /cobranças reenviadas/i);
+});

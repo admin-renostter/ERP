@@ -55,7 +55,7 @@
   function semResposta(lista) {
     var box = el('pqSemResposta');
     if (!box || !lista || !lista.length) return;
-    el('pqSemRespostaLista').innerHTML = lista.map(function (s) { return '<li>' + esc(s.pergunta) + '<span>' + s.vezes + ' vez(es)</span></li>'; }).join('');
+    el('pqSemRespostaLista').innerHTML = lista.map(function (s) { return '<li>' + esc(s.pergunta) + '<span>' + s.vezes + ' vez(es)' + (s.nao_ajudou ? ' · ' + s.nao_ajudou + ' "não era isso"' : '') + '</span></li>'; }).join('');
     box.hidden = false;
   }
   function carregarInicio() {
@@ -100,6 +100,8 @@
     h += '<p class="pq-resposta' + (textoPendente ? ' pendente' : '') + '" id="pqTexto">' + (textoPendente ? 'Os dados já estão abaixo. A IA está escrevendo um resumo…' : esc(r.resposta)) + '</p>';
     h += tabela(r);
     h += '<p class="pq-nota">Os números e a tabela vêm direto do sistema. O resumo é da IA e pode errar: na dúvida, vale a tabela.</p>';
+    h += '<div class="pq-feedback" data-fb-pergunta="' + esc(r._pergunta || '') + '" data-fb-consulta="' + esc(r.consulta) + '"><span>Esta resposta ajudou?</span>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-fb="1">Ajudou</button><button type="button" class="btn btn-ghost btn-sm" data-fb="0">Não era isso</button></div>';
     saida.innerHTML = h; saida.hidden = false;
   }
 
@@ -118,6 +120,7 @@
     api('/api/ia/perguntar', 'POST', corpo)
       .then(function (r) {
         if (minha !== vez) return;
+        r._pergunta = texto;
         mostrar(r, !!r.consulta);
         terminar();
         carregarInicio();
@@ -143,6 +146,17 @@
         terminar();
       });
   }
+
+  saida.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-fb]');
+    if (!b) return;
+    var box = b.closest('.pq-feedback');
+    var util = b.getAttribute('data-fb') === '1';
+    box.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+    api('/api/ia/perguntar/feedback', 'POST', { pergunta: box.getAttribute('data-fb-pergunta'), consulta: box.getAttribute('data-fb-consulta'), util: util })
+      .then(function () { box.innerHTML = '<span>' + (util ? 'Obrigado!' : 'Anotado: esta pergunta entra na lista do que o ERP precisa aprender, e a resposta não será reaproveitada.') + '</span>'; })
+      .catch(function (e) { box.insertAdjacentHTML('beforeend', '<span class="pq-erro">' + esc(e.message) + '</span>'); });
+  });
 
   form.addEventListener('submit', function (ev) { ev.preventDefault(); perguntar(campo.value, null); });
   campo.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); perguntar(campo.value, null); } });
@@ -207,7 +221,18 @@
       .then(function () { el('pbVerificar').disabled = false; el('pbVerificar').textContent = 'Verificar agora'; });
   }
 
-  el('pbVerificar').addEventListener('click', function () { carregarProblemas(true); });
+  function carregarMes() {
+    var box = el('pbMes'); if (!box) return;
+    api('/api/problemas/relatorio').then(function (r) {
+      var partes = ['Este mês: <b>' + r.resolvidos_no_mes + '</b> resolvido(s) de <b>' + r.abertos_no_mes + '</b> novo(s)'];
+      if (r.tempo_medio_horas != null) partes.push('tempo médio para resolver <b>' + r.tempo_medio_horas + ' h</b>');
+      if (r.correcoes.length) partes.push(r.correcoes.map(function (c) { return c.vezes + ' ' + esc(c.rotulo); }).join(', '));
+      if (r.recuperado.cobrancas) partes.push('<b>' + esc(r.recuperado.valor) + '</b> recuperado(s) em cobranças reenviadas');
+      box.innerHTML = partes.join(' · ');
+    }).catch(function () { box.textContent = ''; });
+  }
+
+  el('pbVerificar').addEventListener('click', function () { carregarProblemas(true).then(carregarMes); });
 
   lista.addEventListener('click', function (ev) {
     var card = ev.target.closest('[data-pb]');
@@ -283,5 +308,6 @@
   });
 
   carregarProblemas(false);
+  carregarMes();
   campo.focus();
 })();

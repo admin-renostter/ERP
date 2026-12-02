@@ -65,6 +65,7 @@
         .pb-vazio { font-size: .9rem; color: var(--text-secondary); padding: 8px 0; }
         .pb-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
         .pb-filtros button[aria-pressed="true"] { border-color: var(--blue); color: var(--text-primary); }
+        .pq-feedback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; font-size: .84rem; color: var(--text-secondary); }
     </style>
     <script src="../js/api-auth.js"></script>
     <script src="../js/csp-events.js"></script>
@@ -198,7 +199,7 @@
                     <span class="page-title">Pergunte ao ERP</span>
                 </div>
                 <div class="topbar-right">
-                    <span style="font-size:0.8rem;color:var(--text-secondary)">Problemas do ERP e perguntas em linguagem natural</span>
+                    <span style="font-size:0.8rem;color:var(--text-secondary)">Problemas do ERP e perguntas sobre contratos, cobranças, chamados, PMOC, estoque, NPS, margem e RH</span>
                 </div>
             </div>
 
@@ -210,6 +211,7 @@
                             <button type="button" class="btn btn-ghost btn-sm" id="pbVerificar">Verificar agora</button>
                         </h2>
                         <div class="pb-resumo" id="pbResumo">Carregando…</div>
+                        <div class="pb-resumo" id="pbMes" style="margin-top:6px"></div>
                         <div class="pb-filtros" id="pbFiltros"></div>
                         <div class="pb-lista" id="pbLista"></div>
                         <p class="pq-nota">O ERP procura estes problemas sozinho de hora em hora, sem IA. Nenhuma correção acontece sem o seu segundo clique em "Confirmar"; cada uma fica na auditoria.</p>

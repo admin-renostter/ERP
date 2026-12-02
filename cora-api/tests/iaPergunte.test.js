@@ -191,3 +191,37 @@ T('IA que estoura o prazo vira IA_DEMOROU (e o passo 2 que falha não esconde a 
         });
     }
 });
+
+// ---------- Fase 4: consultas novas e "ajudou / não era isso" ----------
+
+T('consultas novas rodam pelo atalho e respeitam o perfil', async () => {
+    await db.dbRun(`INSERT INTO erp_colecoes (tenant_id, colecao, id, dados) VALUES ('${TN}', 'inventory', 'i1', '{"id":"i1","name":"Gás R410","unit":"kg","minStock":10,"currentStock":4,"status":"ATIVO"}')`);
+    await db.dbRun(`INSERT INTO contrato_visitas (id, tenant_id, contrato_id, cliente_id, data_prevista, status) VALUES ('v1', '${TN}', 'CT-1', 'c1', '2026-11-15', 'agendada')`);
+    enviados.length = 0;
+    const est = await P.perguntar(db, { pergunta: 'Quais itens estão abaixo do estoque mínimo?', consulta: 'estoque_baixo', parametros: {}, comTexto: false, usuario: { id: 'usr_t', role: 'tech' }, tenant: TN, agora: AGORA });
+    assert.deepEqual(est.linhas[0].slice(0, 3), ['Gás R410', '—', '4 kg']);
+    const vis = await P.perguntar(db, { pergunta: 'Quais visitas preventivas estão atrasadas?', consulta: 'visitas_pmoc', parametros: { so_atrasadas: true }, comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(vis.totais.atrasadas, 1);
+    assert.equal(vis.links[0], 'contrato.html?id=CT-1');
+    assert.equal(enviados.length, 0, 'atalhos não chamam a IA');
+    await assert.rejects(P.perguntar(db, { pergunta: 'Quanto custa a hora de cada técnico?', consulta: 'custo_tecnicos', parametros: {}, usuario: { id: 'usr_f', role: 'financeiro' }, tenant: TN, agora: AGORA }), /não disponível/);
+    const sug = P.sugestoes('admin', '2026-12-01').map((s) => s.consulta);
+    for (const c of ['visitas_pmoc', 'agenda_tecnicos', 'estoque_baixo', 'nps_periodo', 'margem_contratos', 'custo_tecnicos', 'certificacoes_vencendo']) assert.ok(sug.includes(c), c);
+});
+
+T('"não era isso": entra na lista do que falta e a memória deixa de reaproveitar a consulta', async () => {
+    escolha = { consulta: 'receita_recorrente', parametros: {} };
+    await P.perguntar(db, { pergunta: 'Quanto faturamos por mês com contratos?', comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    await P.feedback(db, { pergunta: 'Quanto faturamos por mês com contratos?', consulta: 'receita_recorrente', util: false, usuario: ADMIN, tenant: TN, agora: new Date(AGORA.getTime() + 120000) });
+    enviados.length = 0;
+    const r = await P.perguntar(db, { pergunta: 'Quanto faturamos por mês com contratos?', comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.notEqual(r.origem, 'memoria');
+    assert.equal(enviados.length, 1, 'voltou a perguntar à IA');
+    const h = await P.inicio(db, { usuario: ADMIN, tenant: TN, agora: AGORA });
+    const item = h.sem_resposta.find((s) => s.pergunta === 'Quanto faturamos por mês com contratos?');
+    assert.equal(item.nao_ajudou, 1);
+    await P.feedback(db, { pergunta: 'Qual é o MRR por tipo de contrato?', consulta: 'receita_recorrente', util: true, usuario: ADMIN, tenant: TN, agora: AGORA });
+    const h2 = await P.inicio(db, { usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.ok(!h2.sem_resposta.some((s) => s.pergunta === 'Qual é o MRR por tipo de contrato?'), '"ajudou" não entra na lista');
+    await assert.rejects(P.feedback(db, { pergunta: 'Quanto faturamos?', util: 'talvez', usuario: ADMIN, tenant: TN }), /ajudou/);
+});

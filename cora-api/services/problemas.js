@@ -180,6 +180,143 @@ const VERIFICACOES = {
             });
         },
     },
+    /* ---------- Fase 4 ---------- */
+    estoque_minimo: {
+        area: 'Estoque', titulo: 'Item abaixo do estoque mínimo',
+        async detectar(db, t) {
+            const rows = await db.dbAll(`SELECT id, dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND excluido_em IS NULL LIMIT 5000`, [t]);
+            const out = [];
+            for (const r of rows) {
+                const d = typeof r.dados === 'string' ? JSON.parse(r.dados) : (r.dados || {});
+                if (String(d.status || 'ATIVO').toUpperCase() !== 'ATIVO') continue;
+                const atual = Number(d.currentStock), minimo = Number(d.minStock);
+                if (!Number.isFinite(atual) || !Number.isFinite(minimo) || minimo <= 0 || atual > minimo) continue;
+                const falta = Math.max(0, (Number(d.safetyStock) || minimo) - atual);
+                out.push({
+                    registro_tipo: 'produto', registro_id: String(r.id),
+                    titulo: `${d.name || 'Produto'}: ${atual} ${d.unit || 'un'} (mínimo ${minimo})`,
+                    detalhe: `${d.sku ? `${d.sku} · ` : ''}${d.supplierName ? `fornecedor ${d.supplierName} · ` : ''}repor ${falta} ${d.unit || 'un'} para chegar ao estoque de segurança`,
+                    gravidade: atual <= 0 ? 'alta' : 'media', impacto_valor: Number(d.costPrice) ? Math.round(falta * Number(d.costPrice) * 100) / 100 : null,
+                    link: 'inventory.html',
+                    dados: { produto: d.name || null, atual, minimo, repor: falta },
+                    acoes: [],
+                });
+            }
+            return out;
+        },
+    },
+    margem_negativa: {
+        area: 'Margem', titulo: 'Contrato com margem negativa (90 dias)',
+        async detectar(db, t, { agora, hoje }) {
+            const m = await require('./executivo').margens(db, t, { de: somaDias(hoje, -90), ate: hoje, agora });
+            return (m.contratos || []).filter((c) => c.margem < 0 && (c.receita > 0 || c.custo > 0)).slice(0, 100).map((c) => ({
+                registro_tipo: 'contrato', registro_id: c.contrato_id,
+                titulo: `Contrato ${c.contrato_id} deu prejuízo de ${brl(-c.margem)} em 90 dias`,
+                detalhe: `${c.cliente || 'Sem cliente'} · receita ${brl(c.receita)} · peças ${brl(c.pecas)} · mão de obra ${brl(c.mao_obra)} (${c.horas} h) · despesas ${brl(c.despesas)}${m.custo_hora_configurado ? '' : ' · custo/hora ainda não configurado'}`,
+                gravidade: c.margem_pct != null && c.margem_pct < -20 ? 'alta' : 'media', impacto_valor: -c.margem,
+                link: `contrato.html?id=${encodeURIComponent(c.contrato_id)}`,
+                dados: { receita: c.receita, custo: c.custo, margem: c.margem, margem_pct: c.margem_pct, cliente: c.cliente || null },
+                acoes: [],
+            }));
+        },
+    },
+    tecnico_sem_ficha: {
+        area: 'RH', titulo: 'Técnico sem ficha no RH (custo/hora padrão)',
+        async detectar(db, t) {
+            const rows = await db.dbAll(`SELECT u.id, COALESCE(u.name, u.nome) AS nome FROM usuarios u
+                WHERE u.role IN ('tech', 'tecnico') AND COALESCE(u.ativo, 1) = 1 AND u.excluido_em IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM rh_colaboradores r WHERE r.usuario_id = u.id AND r.situacao <> 'desligado' AND COALESCE(r.tenant_id, 'tnt_default') = ?)
+                ORDER BY COALESCE(u.name, u.nome) LIMIT 200`, [t]);
+            return rows.map((r) => ({
+                registro_tipo: 'usuario', registro_id: r.id,
+                titulo: `${r.nome} não tem ficha no RH ligada ao usuário`,
+                detalhe: 'Sem a ficha, o custo/hora é o padrão e a agenda usa a jornada padrão: a margem do painel fica aproximada.',
+                gravidade: 'media', impacto_valor: null,
+                link: 'rh-colaboradores.html',
+                dados: { tecnico: r.nome },
+                acoes: [],
+            }));
+        },
+    },
+    nps_detrator: {
+        area: 'Clientes', titulo: 'Cliente deu nota baixa (0 a 6)',
+        async detectar(db, t, { agora }) {
+            const desde = new Date(agora.getTime() - 15 * 86400000);
+            const rows = await db.dbAll(`SELECT a.id, a.nps, a.comentario, a.created_at, c.nome AS cliente, COALESCE(ch.numero, ch.id) AS chamado, a.chamado_id, COALESCE(u.name, u.nome) AS tecnico
+                FROM avaliacoes a LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN chamados ch ON ch.id = a.chamado_id LEFT JOIN usuarios u ON u.id = a.tecnico_id
+                WHERE COALESCE(a.tenant_id, 'tnt_default') = ? AND a.nps IS NOT NULL AND a.nps <= 6 AND CAST(a.created_at AS TIMESTAMP) >= ?
+                ORDER BY a.created_at DESC LIMIT 100`, [t, desde]);
+            return rows.map((r) => ({
+                registro_tipo: 'avaliacao', registro_id: r.id,
+                titulo: `Nota ${r.nps} de 10 no chamado ${r.chamado || '?'}`,
+                detalhe: `${r.cliente || 'Sem cliente'}${r.tecnico ? ` · técnico ${r.tecnico}` : ''}${r.comentario ? ` · "${String(r.comentario).slice(0, 140)}"` : ' · sem comentário'} · ligue para o cliente e registre o retorno no chamado`,
+                gravidade: Number(r.nps) <= 3 ? 'alta' : 'media', impacto_valor: null,
+                link: r.chamado_id ? `tickets.html?id=${encodeURIComponent(r.chamado_id)}` : 'tickets.html',
+                dados: { nps: Number(r.nps), chamado: r.chamado || null, cliente: r.cliente || null },
+                acoes: [],
+            }));
+        },
+    },
+    certificacao_vencendo: {
+        area: 'RH', titulo: 'Certificação (NR) vencida ou vencendo',
+        async detectar(db, t, { hoje }) {
+            const rows = await db.dbAll(`SELECT k.id, k.tipo, k.nome_outro, k.valida_ate, r.id AS colaborador_id, r.nome FROM rh_certificacoes k
+                JOIN rh_colaboradores r ON r.id = k.colaborador_id
+                WHERE COALESCE(k.tenant_id, 'tnt_default') = ? AND r.situacao <> 'desligado' AND k.valida_ate IS NOT NULL AND k.valida_ate <= ?
+                ORDER BY k.valida_ate LIMIT 200`, [t, somaDias(hoje, 30)]);
+            return rows.map((r) => {
+                const ate = isoData(r.valida_ate);
+                const dias = diasEntre(hoje, ate);
+                const nomeCert = r.tipo === 'outro' && r.nome_outro ? r.nome_outro : String(r.tipo || 'Certificação').toUpperCase();
+                return {
+                    registro_tipo: 'certificacao', registro_id: r.id,
+                    titulo: `${nomeCert} de ${r.nome} ${dias < 0 ? `venceu há ${-dias} dias` : dias === 0 ? 'vence hoje' : `vence em ${dias} dias`}`,
+                    detalhe: `Válida até ${dataBr(ate)} · técnico com NR vencida não deve ir a campo nessa atividade`,
+                    gravidade: dias < 0 ? 'critica' : dias <= 7 ? 'alta' : 'media', impacto_valor: null,
+                    link: `rh-colaborador.html?id=${encodeURIComponent(r.colaborador_id)}`,
+                    dados: { certificacao: nomeCert, dias, valida_ate: ate },
+                    acoes: [],
+                };
+            });
+        },
+    },
+    rotina_com_falha: {
+        area: 'Sistema', titulo: 'Rotina automática falhou',
+        async detectar(db, t) {
+            if (t !== 'tnt_default') return []; // as rotinas são do servidor, não de um tenant
+            const rows = await db.dbAll(`SELECT DISTINCT ON (nome) nome, status, inicio, erro FROM rotinas_execucoes WHERE origem <> 'registro' ORDER BY nome, inicio DESC`);
+            return rows.filter((r) => r.status === 'erro').map((r) => ({
+                registro_tipo: 'rotina', registro_id: r.nome,
+                titulo: `A rotina "${r.nome}" falhou na última execução`,
+                detalhe: `${new Date(Number(r.inicio)).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} · ${String(r.erro || 'sem detalhe').slice(0, 160)}`,
+                gravidade: 'alta', impacto_valor: null,
+                link: 'auditoria.html',
+                dados: { rotina: r.nome },
+                acoes: [],
+            }));
+        },
+    },
+    conta_pagar_vencida: {
+        area: 'Financeiro', titulo: 'Conta a pagar vencida',
+        async detectar(db, t, { hoje }) {
+            const rows = await db.dbAll(`SELECT id, descricao, fornecedor, valor_inicial, data_vencimento FROM fin_contas
+                WHERE COALESCE(tenant_id, 'tnt_default') = ? AND tipo = 'pagar' AND status IN ('aberto', 'atrasado') AND data_vencimento < ?
+                ORDER BY data_vencimento LIMIT 200`, [t, hoje]);
+            return rows.map((r) => {
+                const venc = isoData(r.data_vencimento);
+                const dias = diasEntre(venc, hoje);
+                return {
+                    registro_tipo: 'conta', registro_id: String(r.id),
+                    titulo: `Conta de ${brl(r.valor_inicial)} venceu há ${dias} dia(s)`,
+                    detalhe: `${r.descricao || 'Sem descrição'}${r.fornecedor ? ` · ${r.fornecedor}` : ''} · venceu em ${dataBr(venc)} · se já foi paga, dê baixa no Financeiro`,
+                    gravidade: dias > 7 ? 'alta' : 'media', impacto_valor: Number(r.valor_inicial) || 0,
+                    link: 'financeiro.html',
+                    dados: { dias, vencimento: venc, valor: Number(r.valor_inicial) || 0 },
+                    acoes: [],
+                };
+            });
+        },
+    },
 };
 
 /* ---------- varredura ---------- */
@@ -451,4 +588,65 @@ async function executarAcao(db, { tenant, id, acao, escolha = null, usuario = {}
     return { problema_id: p.id, acao, mensagem: r.mensagem, antes: r.antes, depois: r.depois, status: depois ? depois.status : null };
 }
 
-module.exports = { VERIFICACOES, ACOES, varrer, rotina, alertarCriticos, listar, ignorar, explicar, prepararAcao, executarAcao, _usarCarteiro };
+/* ---------- relatório mensal (Fase 4) ---------- */
+
+function limitesDoMes(mes) {
+    const [a, m] = mes.split('-').map(Number);
+    const prox = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
+    return { ini: new Date(`${mes}-01T00:00:00-03:00`), fim: new Date(`${prox}-01T00:00:00-03:00`) };
+}
+
+/** Problemas abertos e resolvidos no mês, por área; tempo médio para resolver; correções feitas; dinheiro recuperado. */
+async function relatorio(db, { tenant = 'tnt_default', mes = null, agora = new Date() } = {}) {
+    const m = /^\d{4}-\d{2}$/.test(String(mes || '')) ? mes : hojeSP(agora).slice(0, 7);
+    const { ini, fim } = limitesDoMes(m);
+    const abertos = await db.dbAll(`SELECT area, COUNT(*) AS n FROM problemas WHERE tenant_id = ? AND aberto_em >= ? AND aberto_em < ? GROUP BY area`, [tenant, ini, fim]);
+    const resolvidos = await db.dbAll(`SELECT area, aberto_em, resolvido_em FROM problemas WHERE tenant_id = ? AND resolvido_em >= ? AND resolvido_em < ?`, [tenant, ini, fim]);
+    const agoraAbertos = await db.dbGet(`SELECT COUNT(*) AS n FROM problemas WHERE tenant_id = ? AND status = 'aberto'`, [tenant]);
+    const acoes = await db.dbAll(`SELECT acao, COUNT(*) AS n FROM logs_auditoria WHERE acao LIKE 'problema.acao.%' AND created_at >= ? AND created_at < ? GROUP BY acao`, [ini, fim]);
+    const rec = await db.dbGet(`SELECT COUNT(DISTINCT cb.id) AS n, COALESCE(SUM(cb.valor), 0) AS v FROM cobrancas cb
+        WHERE COALESCE(cb.tenant_id, ?) = ? AND cb.status = 'PAID' AND EXISTS (SELECT 1 FROM logs_auditoria l WHERE l.entidade = 'reminder' AND l.acao = 'MANUAL'
+          AND l.entidade_id = CAST(cb.id AS TEXT) AND l.created_at >= ? AND l.created_at < ? AND (cb.data_pagamento IS NULL OR cb.data_pagamento >= l.created_at))`, [tenant, tenant, ini, fim]);
+    const areas = new Map();
+    const linha = (a) => { const k = a || 'Outros'; if (!areas.has(k)) areas.set(k, { area: k, abertos: 0, resolvidos: 0 }); return areas.get(k); };
+    abertos.forEach((r) => { linha(r.area).abertos += Number(r.n); });
+    resolvidos.forEach((r) => { linha(r.area).resolvidos++; });
+    const horas = resolvidos.map((r) => (new Date(r.resolvido_em) - new Date(r.aberto_em)) / 3600000).filter((h) => h >= 0);
+    const ROT = { atribuir_tecnico: 'técnicos atribuídos', reenviar_cobranca: 'cobranças reenviadas', lembrete_contrato: 'lembretes de contrato' };
+    return {
+        mes: m,
+        abertos_no_mes: abertos.reduce((s, r) => s + Number(r.n), 0),
+        resolvidos_no_mes: resolvidos.length,
+        tempo_medio_horas: horas.length ? Math.round((horas.reduce((s, h) => s + h, 0) / horas.length) * 10) / 10 : null,
+        abertos_agora: Number(agoraAbertos && agoraAbertos.n) || 0,
+        por_area: [...areas.values()].sort((a, b) => b.abertos + b.resolvidos - (a.abertos + a.resolvidos)),
+        correcoes: acoes.map((a) => ({ acao: a.acao.replace('problema.acao.', ''), rotulo: ROT[a.acao.replace('problema.acao.', '')] || a.acao, vezes: Number(a.n) })),
+        recuperado: { cobrancas: Number(rec && rec.n) || 0, valor: brl(rec && rec.v) },
+    };
+}
+
+/** Dia 1, 08:10: relatório do mês anterior para os e-mails de alerta. */
+async function rotinaRelatorio(db, { agora = new Date() } = {}) {
+    const para = require('./alertas').destinatarios();
+    if (!para.length) return { enviado: false, motivo: 'sem_destinatario' };
+    const d = new Date(`${hojeSP(agora).slice(0, 7)}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1);
+    const mes = d.toISOString().slice(0, 7);
+    const r = await relatorio(db, { mes, agora });
+    const linhas = [
+        `Problemas novos: ${r.abertos_no_mes} · resolvidos: ${r.resolvidos_no_mes}${r.tempo_medio_horas != null ? ` · tempo médio para resolver: ${r.tempo_medio_horas} h` : ''}`,
+        `Abertos agora: ${r.abertos_agora}`,
+        ...r.por_area.map((a) => `- ${a.area}: ${a.abertos} novo(s), ${a.resolvidos} resolvido(s)`),
+        r.correcoes.length ? `Correções pelo Pergunte ao ERP: ${r.correcoes.map((c) => `${c.vezes} ${c.rotulo}`).join(', ')}` : 'Nenhuma correção feita pelo Pergunte ao ERP.',
+        `Cobranças reenviadas e pagas depois: ${r.recuperado.cobrancas} (${r.recuperado.valor})`,
+    ];
+    const url = `${appUrl()}/crm/admin/pergunte.html`;
+    const mesBr = mes.split('-').reverse().join('/');
+    const res = await carteiro({
+        to: para.join(','), subject: `Pergunte ao ERP — relatório de ${mesBr}`,
+        html: `<div style="font-family:Arial,sans-serif;color:#12303f"><h2 style="margin:0 0 12px">Relatório de ${escHtml(mesBr)}</h2><ul>${linhas.map((l) => `<li>${escHtml(l.replace(/^- /, ''))}</li>`).join('')}</ul><p><a href="${escHtml(url)}">Abrir o Pergunte ao ERP</a></p></div>`,
+        text: `${linhas.join('\n')}\n\n${url}`,
+    });
+    return { enviado: !!res && res.mode !== 'falhou', mes };
+}
+
+module.exports = { relatorio, rotinaRelatorio, VERIFICACOES, ACOES, varrer, rotina, alertarCriticos, listar, ignorar, explicar, prepararAcao, executarAcao, _usarCarteiro };

@@ -1,6 +1,7 @@
 /**
  * Pergunte ao ERP — problemas achados pelo ERP e as correções em dois cliques (Admin e Super Admin).
  *   GET  /api/problemas                              cartões abertos, por gravidade e valor em jogo
+ *   GET  /api/problemas/relatorio?mes=AAAA-MM          resumo do mês: abertos, resolvidos, tempo médio, correções, recuperado
  *   POST /api/problemas/verificar                    roda as verificações agora (sem IA)
  *   POST /api/problemas/:id/ignorar                  { dias } esconde o cartão por alguns dias
  *   POST /api/problemas/:id/explicar                 a IA explica a causa provável (nomes mascarados)
@@ -30,6 +31,7 @@ function responder(fn) {
 
 router.use(GESTAO);
 router.get('/', responder((req) => Problemas.listar(db, { tenant: tenantDe(req) })));
+router.get('/relatorio', responder((req) => Problemas.relatorio(db, { tenant: tenantDe(req), mes: req.query && req.query.mes })));
 router.post('/verificar', responder(async (req) => {
     const r = await Problemas.varrer(db, { tenant: tenantDe(req) });
     return { ...(await Problemas.listar(db, { tenant: tenantDe(req) })), varredura: r };

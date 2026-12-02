@@ -87,4 +87,9 @@ router.post('/perguntar', PERGUNTA, responder((req) => {
     });
 }));
 
+router.post('/perguntar/feedback', PERGUNTA, responder((req) => {
+    const b = req.body || {};
+    return Pergunte.feedback(db, { pergunta: b.pergunta, consulta: typeof b.consulta === 'string' ? b.consulta : null, util: b.util, usuario: comPapel(req), tenant: tenantDe(req) });
+}));
+
 module.exports = router;

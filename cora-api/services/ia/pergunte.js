@@ -247,6 +247,138 @@ const CONSULTAS = {
             };
         },
     },
+    /* ---------- Fase 4: PMOC, agenda, estoque, NPS, margem, custo e RH ---------- */
+    visitas_pmoc: {
+        titulo: 'Visitas preventivas (PMOC)',
+        desc: 'visitas preventivas dos contratos num período, ou só as atrasadas',
+        papeis: ['admin', 'superadmin', 'tech'],
+        parametros: { data_de: P.data('início (AAAA-MM-DD)'), data_ate: P.data('fim (AAAA-MM-DD)'), so_atrasadas: P.sim('só as atrasadas (data passada e não realizadas)') },
+        async executar(db, t, p, hoje) {
+            const params = [t, t];
+            let filtro;
+            if (p.so_atrasadas) { filtro = " AND v.status IN ('agendada', 'chamado_aberto') AND v.data_prevista < ?"; params.push(hoje); }
+            else { const de = p.data_de || hoje, ate = p.data_ate || somaDias(de, 30); filtro = ' AND v.data_prevista BETWEEN ? AND ?'; params.push(de, ate); }
+            const rows = await db.dbAll(`SELECT v.contrato_id, c.nome AS cliente, v.data_prevista, v.status, COALESCE(ch.numero, ch.id) AS chamado, COALESCE(u.name, u.nome) AS tecnico
+                FROM contrato_visitas v LEFT JOIN clientes c ON c.id = v.cliente_id LEFT JOIN chamados ch ON ch.id = v.chamado_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
+                WHERE COALESCE(v.tenant_id, ?) = ? AND v.status <> 'cancelada'${filtro} ORDER BY v.data_prevista LIMIT 300`, params);
+            const SIT = { agendada: 'agendada', chamado_aberto: 'chamado aberto', realizada: 'realizada' };
+            return {
+                colunas: ['Contrato', 'Cliente', 'Prevista', 'Situação', 'Chamado', 'Técnico'],
+                linhas: rows.map((r) => [r.contrato_id, r.cliente || '—', dataBr(isoData(r.data_prevista)), (SIT[r.status] || r.status) + (r.status !== 'realizada' && isoData(r.data_prevista) < hoje ? ' (atrasada)' : ''), r.chamado || '—', r.tecnico || '—']),
+                totais: { visitas: rows.length, atrasadas: rows.filter((r) => r.status !== 'realizada' && isoData(r.data_prevista) < hoje).length },
+                link: (r) => `contrato.html?id=${encodeURIComponent(r[0])}`,
+            };
+        },
+    },
+    agenda_tecnicos: {
+        titulo: 'Agenda dos técnicos',
+        desc: 'atendimentos e horas agendadas por técnico num período (padrão: próximos 7 dias); filtra por nome do técnico',
+        papeis: ['admin', 'superadmin', 'tech'],
+        parametros: { data_de: P.data('início (AAAA-MM-DD)'), data_ate: P.data('fim (AAAA-MM-DD)'), tecnico: P.texto('nome (ou parte) do técnico', 60) },
+        async executar(db, t, p, hoje) {
+            const de = p.data_de || hoje, ate = p.data_ate || somaDias(de, 6);
+            const params = [t, `${de}T00:00:00-03:00`, `${ate}T23:59:59-03:00`];
+            let extra = '';
+            if (p.tecnico) { extra = ` AND ${SEM_ACENTO_SQL('COALESCE(u.name, u.nome)')} LIKE ?`; params.push(like(p.tecnico)); }
+            const rows = await db.dbAll(`SELECT a.tecnico_id, COALESCE(u.name, u.nome) AS tecnico, a.inicio, a.fim, a.status FROM agenda_tecnico a LEFT JOIN usuarios u ON u.id = a.tecnico_id
+                WHERE COALESCE(a.tenant_id, 'tnt_default') = ? AND a.status IN ('agendado', 'em_andamento', 'concluido') AND a.inicio BETWEEN ? AND ?${extra} ORDER BY a.inicio LIMIT 2000`, params);
+            const por = new Map();
+            for (const r of rows) {
+                const k = r.tecnico || 'sem nome';
+                if (!por.has(k)) por.set(k, { n: 0, horas: 0, proximo: null });
+                const x = por.get(k);
+                x.n++; x.horas += Math.max(0, (new Date(r.fim) - new Date(r.inicio)) / 3600000);
+                if (!x.proximo && r.status === 'agendado') x.proximo = r.inicio;
+            }
+            const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—');
+            const linhas = [...por.entries()].sort((a, b) => b[1].horas - a[1].horas).map(([k, x]) => [k, x.n, `${Math.round(x.horas * 10) / 10} h`, quando(x.proximo)]);
+            return {
+                colunas: ['Técnico', 'Atendimentos', 'Horas agendadas', 'Próximo'],
+                linhas,
+                totais: { tecnicos: linhas.length, atendimentos: rows.length, periodo: `${dataBr(de)} a ${dataBr(ate)}` },
+            };
+        },
+    },
+    estoque_baixo: {
+        titulo: 'Estoque abaixo do mínimo',
+        desc: 'produtos do estoque com saldo igual ou abaixo do mínimo (ou todos, com saldo)',
+        papeis: ['admin', 'superadmin', 'financeiro', 'tech'],
+        parametros: { todos: P.sim('listar todos os produtos, não só os abaixo do mínimo') },
+        async executar(db, t, p) {
+            const rows = await db.dbAll(`SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND excluido_em IS NULL LIMIT 5000`, [t]);
+            const itens = rows.map((r) => (typeof r.dados === 'string' ? JSON.parse(r.dados) : r.dados || {}))
+                .filter((d) => String(d.status || 'ATIVO').toUpperCase() === 'ATIVO')
+                .filter((d) => p.todos || (Number(d.minStock) > 0 && Number(d.currentStock) <= Number(d.minStock)))
+                .sort((a, b) => (Number(a.currentStock) - Number(a.minStock || 0)) - (Number(b.currentStock) - Number(b.minStock || 0)));
+            return {
+                colunas: ['Produto', 'SKU', 'Saldo', 'Mínimo', 'Segurança', 'Fornecedor'],
+                linhas: itens.slice(0, 300).map((d) => [d.name || '—', d.sku || '—', `${Number(d.currentStock) || 0} ${d.unit || 'un'}`, Number(d.minStock) || 0, Number(d.safetyStock) || 0, d.supplierName || '—']),
+                totais: { produtos: itens.length, zerados: itens.filter((d) => Number(d.currentStock) <= 0).length },
+            };
+        },
+    },
+    nps_periodo: {
+        titulo: 'NPS dos atendimentos',
+        desc: 'NPS (nota de 0 a 10 dos clientes) num período em dias, geral e por técnico',
+        papeis: GESTAO,
+        parametros: { dias: P.inteiro('últimos N dias', 1, 730) },
+        async executar(db, t, p) {
+            const r = await require('../chamados/nps').resumo(db, t, { dias: p.dias || 90 });
+            return {
+                colunas: ['Técnico', 'Respostas', 'NPS', 'Promotores', 'Detratores'],
+                linhas: r.por_tecnico.map((x) => [x.tecnico, x.respostas, x.nps == null ? '—' : x.nps, x.promotores, x.detratores]),
+                totais: { nps: r.nps == null ? 'sem respostas' : r.nps, respostas: r.respostas, detratores: r.detratores, taxa_resposta: r.taxa_resposta == null ? '—' : `${r.taxa_resposta}%`, periodo: `${r.periodo_dias} dias` },
+            };
+        },
+    },
+    margem_contratos: {
+        titulo: 'Margem por contrato',
+        desc: 'receita, custo (peças, mão de obra, despesas) e margem de cada contrato num período; pode trazer só os com prejuízo',
+        papeis: COMERCIAL,
+        parametros: { data_de: P.data('início (AAAA-MM-DD)'), data_ate: P.data('fim (AAAA-MM-DD)'), so_negativas: P.sim('só os contratos com prejuízo') },
+        async executar(db, t, p, hoje) {
+            const de = p.data_de || somaDias(hoje, -90), ate = p.data_ate || hoje;
+            const m = await require('../executivo').margens(db, t, { de, ate });
+            const lista = (m.contratos || []).filter((c) => !p.so_negativas || c.margem < 0);
+            return {
+                colunas: ['Contrato', 'Cliente', 'Receita', 'Custo', 'Margem', 'Margem %'],
+                linhas: lista.slice(0, 200).map((c) => [c.contrato_id, c.cliente || '—', brl(c.receita), brl(c.custo), brl(c.margem), c.margem_pct == null ? '—' : `${c.margem_pct}%`]),
+                totais: { contratos: lista.length, com_prejuizo: lista.filter((c) => c.margem < 0).length, margem_total: brl(lista.reduce((s, c) => s + c.margem, 0)), periodo: `${dataBr(de)} a ${dataBr(ate)}`, custo_hora_configurado: m.custo_hora_configurado ? 'sim' : 'não' },
+                link: (r) => `contrato.html?id=${encodeURIComponent(r[0])}`,
+            };
+        },
+    },
+    custo_tecnicos: {
+        titulo: 'Custo por hora de cada técnico',
+        desc: 'custo/hora e jornada de cada técnico ativo, e de onde vem o valor (ficha do RH ou padrão)',
+        papeis: GESTAO,
+        parametros: {},
+        async executar(db, t) {
+            const r = await require('../custoTecnico').listar(db, t);
+            const ORIG = { fixo: 'custo/hora fixo da ficha', rh: 'salário do RH', padrao: 'padrão da empresa' };
+            return {
+                colunas: ['Técnico', 'Contrato', 'Jornada', 'Custo/hora', 'Origem'],
+                linhas: r.tecnicos.map((x) => [x.nome, x.tipo_contrato || '—', `${x.jornada} h/dia`, x.custo_hora ? brl(x.custo_hora) : '—', ORIG[x.origem] || x.origem]),
+                totais: { tecnicos: r.tecnicos.length, sem_ficha_no_rh: r.tecnicos.filter((x) => !x.no_rh).length, custo_hora_padrao: r.parametros.custo_hora_padrao ? brl(r.parametros.custo_hora_padrao) : 'não definido' },
+            };
+        },
+    },
+    certificacoes_vencendo: {
+        titulo: 'Certificações (NR) vencendo',
+        desc: 'certificações dos colaboradores ativos vencidas ou que vencem até uma data (padrão: 60 dias)',
+        papeis: GESTAO,
+        parametros: { data_ate: P.data('vence até (AAAA-MM-DD)') },
+        async executar(db, t, p, hoje) {
+            const ate = p.data_ate || somaDias(hoje, 60);
+            const rows = await db.dbAll(`SELECT r.nome, k.tipo, k.nome_outro, k.valida_ate FROM rh_certificacoes k JOIN rh_colaboradores r ON r.id = k.colaborador_id
+                WHERE COALESCE(k.tenant_id, ?) = ? AND r.situacao <> 'desligado' AND k.valida_ate IS NOT NULL AND k.valida_ate <= ? ORDER BY k.valida_ate LIMIT 300`, [t, t, ate]);
+            return {
+                colunas: ['Colaborador', 'Certificação', 'Válida até', 'Situação'],
+                linhas: rows.map((r) => { const v = isoData(r.valida_ate); const d = diasEntre(hoje, v); return [r.nome, r.tipo === 'outro' && r.nome_outro ? r.nome_outro : String(r.tipo || '').toUpperCase(), dataBr(v), d < 0 ? `vencida há ${-d} dias` : `vence em ${d} dias`]; }),
+                totais: { certificacoes: rows.length, vencidas: rows.filter((r) => isoData(r.valida_ate) < hoje).length, ate: dataBr(ate) },
+            };
+        },
+    },
 };
 
 /* ---------- fluxo ---------- */
@@ -281,10 +413,12 @@ async function daMemoria(db, tenant, texto, papel, agora) {
     const alvo = normalizar(texto);
     const desde = new Date(agora.getTime() - MEMORIA_DIAS * 86400000);
     const rows = await db.dbAll(`SELECT dados_json FROM ia_sugestoes WHERE tenant_id = ? AND entidade = 'pergunta' AND criado_em >= ? ORDER BY criado_em DESC LIMIT 300`, [tenant, desde]);
+    const ruins = new Set((await db.dbAll(`SELECT dados_json FROM ia_sugestoes WHERE tenant_id = ? AND entidade = 'pergunta_feedback' AND criado_em >= ? LIMIT 500`, [tenant, desde]))
+        .map((r) => { try { const d = JSON.parse(r.dados_json); return d.util === false ? `${normalizar(d.pergunta)}|${d.consulta}` : null; } catch (e) { return null; } }).filter(Boolean));
     for (const r of rows) {
         let d; try { d = JSON.parse(r.dados_json); } catch (e) { continue; }
         if (!d || !d.consulta || !CONSULTAS[d.consulta] || !CONSULTAS[d.consulta].papeis.includes(papel)) continue;
-        if (normalizar(d.pergunta) !== alvo || temData(d.consulta, d.parametros)) continue;
+        if (normalizar(d.pergunta) !== alvo || temData(d.consulta, d.parametros) || ruins.has(`${alvo}|${d.consulta}`)) continue;
         return { consulta: d.consulta, parametros: d.parametros || {} };
     }
     return null;
@@ -393,6 +527,13 @@ function sugestoes(papel, hoje = hojeSP()) {
         receita_recorrente: { texto: 'Qual é o MRR por tipo de contrato?', parametros: {} },
         cobrancas_periodo: { texto: 'Quanto recebemos este mês?', parametros: { status: 'PAID', data_de: `${hoje.slice(0, 8)}01`, data_ate: hoje } },
         contas_a_pagar: { texto: 'Quais contas a pagar vencem nos próximos 7 dias?', parametros: { data_ate: somaDias(hoje, 7) } },
+        visitas_pmoc: { texto: 'Quais visitas preventivas estão atrasadas?', parametros: { so_atrasadas: true } },
+        agenda_tecnicos: { texto: 'Como está a agenda dos técnicos nos próximos 7 dias?', parametros: { data_de: hoje, data_ate: somaDias(hoje, 6) } },
+        estoque_baixo: { texto: 'Quais itens estão abaixo do estoque mínimo?', parametros: {} },
+        nps_periodo: { texto: 'Qual é o NPS dos últimos 90 dias?', parametros: { dias: 90 } },
+        margem_contratos: { texto: 'Quais contratos deram prejuízo nos últimos 90 dias?', parametros: { data_de: somaDias(hoje, -90), data_ate: hoje, so_negativas: true } },
+        custo_tecnicos: { texto: 'Quanto custa a hora de cada técnico?', parametros: {} },
+        certificacoes_vencendo: { texto: 'Quais certificações (NR) vencem nos próximos 60 dias?', parametros: { data_ate: somaDias(hoje, 60) } },
         ficha_cliente: { texto: 'Como está a situação do cliente …? (digite o nome)', parametros: null },
     };
     return Object.entries(CONSULTAS).filter(([, q]) => q.papeis.includes(papel)).map(([id]) => ex[id] && ({
@@ -421,14 +562,15 @@ async function inicio(db, { usuario = {}, tenant = 'tnt_default', agora = new Da
     let semResposta = [];
     if (['admin', 'superadmin'].includes(papel)) {
         const desde = new Date(agora.getTime() - 90 * 86400000);
-        const s = await db.dbAll(`SELECT dados_json FROM ia_sugestoes WHERE tenant_id = ? AND entidade = 'pergunta' AND entidade_id = '' AND criado_em >= ? ORDER BY criado_em DESC LIMIT 500`, [tenant, desde]);
+        const s = await db.dbAll(`SELECT dados_json FROM ia_sugestoes WHERE tenant_id = ? AND ((entidade = 'pergunta' AND entidade_id = '') OR entidade = 'pergunta_feedback') AND criado_em >= ? ORDER BY criado_em DESC LIMIT 500`, [tenant, desde]);
         const cont = new Map();
         for (const r of s) {
             let d; try { d = JSON.parse(r.dados_json); } catch (e) { continue; }
-            if (!d || !d.pergunta) continue;
+            if (!d || !d.pergunta || d.util === true) continue;
             const k = normalizar(d.pergunta);
-            const atual = cont.get(k) || { pergunta: d.pergunta, vezes: 0 };
+            const atual = cont.get(k) || { pergunta: d.pergunta, vezes: 0, nao_ajudou: 0 };
             atual.vezes++;
+            if (d.util === false) atual.nao_ajudou++;
             cont.set(k, atual);
         }
         semResposta = [...cont.values()].sort((a, b) => b.vezes - a.vezes).slice(0, 10);
@@ -441,4 +583,16 @@ async function inicio(db, { usuario = {}, tenant = 'tnt_default', agora = new Da
     };
 }
 
-module.exports = { CONSULTAS, perguntar, inicio, validarParametros, sugestoes, catalogoParaIA, hojeSP, somaDias };
+/** "Ajudou" / "Não era isso": guarda a opinião; "não era isso" entra na lista do que falta e a memória deixa de usar aquela consulta. */
+async function feedback(db, { pergunta, consulta = null, util, usuario = {}, tenant = 'tnt_default', agora = new Date() }) {
+    const texto = corta(pergunta, 500);
+    if (texto.length < 5) throw erro('PERGUNTA_CURTA', 'Pergunta inválida.', 422);
+    if (typeof util !== 'boolean') throw erro('FEEDBACK_INVALIDO', 'Diga se ajudou (true) ou não (false).', 422);
+    const id = consulta && Object.prototype.hasOwnProperty.call(CONSULTAS, consulta) ? consulta : null;
+    await db.dbRun(`INSERT INTO ia_sugestoes (id, tenant_id, entidade, entidade_id, tarefa, dados_json, modelo, usuario_id, criado_em)
+        VALUES (?, ?, 'pergunta_feedback', ?, 'pergunte', ?, NULL, ?, ?)`,
+    [`ias_${crypto.randomBytes(8).toString('hex')}`, tenant, id || '', JSON.stringify({ pergunta: texto, consulta: id, util }), usuario.id || null, agora]);
+    return { ok: true };
+}
+
+module.exports = { feedback, CONSULTAS, perguntar, inicio, validarParametros, sugestoes, catalogoParaIA, hojeSP, somaDias };
