@@ -7,6 +7,8 @@
  * A tabela do resultado sempre aparece junto: é ela que vale.
  *
  * Cada consulta tem os papéis que podem usá-la (financeiro não vê chamados de técnico etc.).
+ * Atalhos sem IA: as sugestões e o histórico já trazem a consulta pronta; pergunta repetida (sem datas) usa a memória.
+ * A tabela sai primeiro; o texto da IA vem numa 2ª chamada (a tela não fica esperando a IA para mostrar os dados).
  */
 const crypto = require('crypto');
 const IA = require('./cliente');
@@ -249,6 +251,11 @@ const CONSULTAS = {
 
 /* ---------- fluxo ---------- */
 
+/* Prazos da IA nesta tela: a resposta precisa caber no prazo da rota (55 s) com folga. */
+const PRAZO_ESCOLHER_MS = 25000;
+const PRAZO_RESPONDER_MS = 20000;
+const MEMORIA_DIAS = 60;
+
 function catalogoParaIA(papel) {
     return Object.entries(CONSULTAS).filter(([, q]) => q.papeis.includes(papel)).map(([id, q]) => {
         const ps = Object.entries(q.parametros).map(([n, p]) => `${n} (${p.tipo}${p.opcoes ? `: ${p.opcoes.join(' | ')}` : ''}) — ${p.desc}`);
@@ -265,7 +272,37 @@ async function nomesNaPergunta(db, tenant, pergunta) {
     return [...nomes];
 }
 
-async function perguntar(db, { pergunta, usuario = {}, tenant = 'tnt_default', agora = new Date() }) {
+const normalizar = (s) => semAcento(s).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** Parâmetros com data guardados valem para o dia em que foram calculados ("este mês" muda): esses não são reaproveitados. */
+const temData = (id, parametros) => Object.keys(parametros || {}).some((n) => CONSULTAS[id] && CONSULTAS[id].parametros[n] && CONSULTAS[id].parametros[n].tipo === 'data');
+
+/** Mesma pergunta já respondida (sem datas) → reaproveita a consulta escolhida, sem chamar a IA. */
+async function daMemoria(db, tenant, texto, papel, agora) {
+    const alvo = normalizar(texto);
+    const desde = new Date(agora.getTime() - MEMORIA_DIAS * 86400000);
+    const rows = await db.dbAll(`SELECT dados_json FROM ia_sugestoes WHERE tenant_id = ? AND entidade = 'pergunta' AND criado_em >= ? ORDER BY criado_em DESC LIMIT 300`, [tenant, desde]);
+    for (const r of rows) {
+        let d; try { d = JSON.parse(r.dados_json); } catch (e) { continue; }
+        if (!d || !d.consulta || !CONSULTAS[d.consulta] || !CONSULTAS[d.consulta].papeis.includes(papel)) continue;
+        if (normalizar(d.pergunta) !== alvo || temData(d.consulta, d.parametros)) continue;
+        return { consulta: d.consulta, parametros: d.parametros || {} };
+    }
+    return null;
+}
+
+async function registrarPergunta(db, { tenant, usuario, texto, consulta, parametros, linhas, entendi, modelo, agora }) {
+    await db.dbRun(`INSERT INTO ia_sugestoes (id, tenant_id, entidade, entidade_id, tarefa, dados_json, modelo, usuario_id, criado_em)
+        VALUES (?, ?, 'pergunta', ?, 'pergunte', ?, ?, ?, ?)`,
+    [`ias_${crypto.randomBytes(8).toString('hex')}`, tenant, consulta || '', JSON.stringify({ pergunta: texto, consulta: consulta || null, parametros: parametros || {}, linhas: linhas == null ? null : linhas, entendi: entendi || null }), modelo || null, usuario.id || null, agora]);
+}
+
+/**
+ * Pergunta ao ERP.
+ *  - `consulta` + `parametros` (atalho das sugestões/histórico): pula a IA do passo 1.
+ *  - sem eles: tenta a memória (mesma pergunta já respondida) e só então a IA.
+ *  - `comTexto: false`: devolve a tabela na hora; a tela pede o texto da IA numa 2ª chamada (`soTexto: true`).
+ */
+async function perguntar(db, { pergunta, consulta = null, parametros = null, comTexto = true, soTexto = false, usuario = {}, tenant = 'tnt_default', agora = new Date() }) {
     const texto = corta(pergunta, 500);
     if (texto.length < 5) throw erro('PERGUNTA_CURTA', 'Escreva a pergunta com um pouco mais de detalhe.', 422);
     const papel = usuario.role === 'tecnico' ? 'tech' : usuario.role;
@@ -274,27 +311,52 @@ async function perguntar(db, { pergunta, usuario = {}, tenant = 'tnt_default', a
     if (!catalogo) throw erro('SEM_PERMISSAO', 'Seu perfil ainda não tem consultas disponíveis no "Pergunte ao ERP".', 403);
     const nomes = await nomesNaPergunta(db, tenant, texto);
 
-    // 1) a IA escolhe a consulta e os parâmetros (nunca SQL)
-    const sistema1 = [
-        'Você traduz perguntas sobre o ERP da Renostter (climatização) para UMA consulta do catálogo abaixo.',
-        `Hoje é ${hoje} (AAAA-MM-DD). Converta datas relativas ("dezembro", "próximo mês", "esta semana") em datas exatas.`,
-        'Catálogo (use somente estes códigos e parâmetros):', catalogo,
-        'Formato: {"consulta": "código ou null", "parametros": {…}, "entendi": "a pergunta reescrita em 1 frase curta"}',
-        'Se nenhuma consulta responder à pergunta, use "consulta": null e explique em "entendi" o que falta.',
-    ].join('\n');
-    const r1 = await IA.perguntar(db, { tarefa: 'pergunte.escolher', sistema: sistema1, texto, json: true, mascara: { nomes }, usuario, tenant, maxTokens: 500, temperatura: 0 });
-    const escolha = r1.json || {};
-    const id = escolha.consulta && Object.prototype.hasOwnProperty.call(CONSULTAS, escolha.consulta) ? escolha.consulta : null;
-    const entendi = corta(escolha.entendi, 300);
-    if (!id || !CONSULTAS[id].papeis.includes(papel)) {
-        return { consulta: null, entendi, resposta: 'Ainda não sei responder a essa pergunta com os dados do ERP.', sugestoes: sugestoes(papel), ms: r1.ms };
+    let id = null, entendi = '', escolhidos = {}, origem = 'ia', ms = null, modelo1 = null;
+    if (consulta) {
+        // atalho: a consulta vem pronta da tela (sugestão, histórico ou 2ª chamada); o servidor confere tudo de novo
+        if (!Object.prototype.hasOwnProperty.call(CONSULTAS, consulta) || !CONSULTAS[consulta].papeis.includes(papel)) throw erro('CONSULTA_INVALIDA', 'Consulta não disponível para o seu perfil.', 403);
+        id = consulta; escolhidos = parametros && typeof parametros === 'object' ? parametros : {}; origem = 'atalho';
+    } else {
+        const mem = await daMemoria(db, tenant, texto, papel, agora);
+        if (mem) { id = mem.consulta; escolhidos = mem.parametros; origem = 'memoria'; }
+    }
+    if (!id) {
+        // 1) a IA escolhe a consulta e os parâmetros (nunca SQL)
+        const sistema1 = [
+            'Você traduz perguntas sobre o ERP da Renostter (climatização) para UMA consulta do catálogo abaixo.',
+            `Hoje é ${hoje} (AAAA-MM-DD). Converta datas relativas ("dezembro", "próximo mês", "esta semana") em datas exatas.`,
+            'Catálogo (use somente estes códigos e parâmetros):', catalogo,
+            'Formato: {"consulta": "código ou null", "parametros": {…}, "entendi": "a pergunta reescrita em 1 frase curta"}',
+            'Se nenhuma consulta responder à pergunta, use "consulta": null e explique em "entendi" o que falta.',
+        ].join('\n');
+        const r1 = await IA.perguntar(db, { tarefa: 'pergunte.escolher', sistema: sistema1, texto, json: true, mascara: { nomes }, usuario, tenant, maxTokens: 500, temperatura: 0, timeoutMs: PRAZO_ESCOLHER_MS });
+        const escolha = r1.json || {};
+        ms = r1.ms; modelo1 = r1.modelo;
+        id = escolha.consulta && Object.prototype.hasOwnProperty.call(CONSULTAS, escolha.consulta) ? escolha.consulta : null;
+        entendi = corta(escolha.entendi, 300);
+        escolhidos = escolha.parametros && typeof escolha.parametros === 'object' ? escolha.parametros : {};
+        if (!id || !CONSULTAS[id].papeis.includes(papel)) {
+            // pergunta sem consulta fica registrada: é a lista do que falta no catálogo
+            await registrarPergunta(db, { tenant, usuario, texto, consulta: null, entendi, modelo: modelo1, agora });
+            return { consulta: null, entendi, resposta: 'Ainda não sei responder a essa pergunta com os dados do ERP.', sugestoes: sugestoes(papel, hoje), ms };
+        }
     }
     const q = CONSULTAS[id];
-    const parametros = validarParametros(q.parametros, escolha.parametros && typeof escolha.parametros === 'object' ? escolha.parametros : {});
+    const validos = validarParametros(q.parametros, escolhidos);
 
     // 2) o ERP executa a consulta pronta
-    const res = await q.executar(db, tenant, parametros, hoje);
+    const res = await q.executar(db, tenant, validos, hoje);
     const linhas = res.linhas.slice(0, 200);
+    const padrao = linhas.length ? `${q.titulo}: ${linhas.length} resultado(s).` : `${q.titulo}: nenhum resultado.`;
+    if (!soTexto) await registrarPergunta(db, { tenant, usuario, texto, consulta: id, parametros: validos, linhas: linhas.length, entendi, modelo: modelo1, agora });
+    const base = {
+        consulta: id, titulo: q.titulo, entendi, parametros: validos, origem,
+        colunas: res.colunas, linhas, totais: res.totais,
+        links: res.link ? linhas.map(res.link) : null,
+        atalho: { consulta: id, parametros: validos },
+        ms,
+    };
+    if (!comTexto) return { ...base, resposta: padrao, texto_pendente: true };
 
     // 3) a IA escreve a resposta a partir do resultado (nomes do resultado mascarados)
     const nomesResultado = new Set(nomes);
@@ -306,58 +368,77 @@ async function perguntar(db, { pergunta, usuario = {}, tenant = 'tnt_default', a
     const amostra = linhas.slice(0, 25).map((l) => l.join(' | ')).join('\n');
     const dados = `Consulta: ${q.titulo}\nTotais: ${JSON.stringify(res.totais)}\nColunas: ${res.colunas.join(' | ')}\n${amostra || '(nenhuma linha)'}${linhas.length > 25 ? `\n(+${linhas.length - 25} linhas)` : ''}`;
     let resposta = '';
-    let modelo2 = null;
+    let textoFalhou = false;
     try {
         const r2 = await IA.perguntar(db, {
-            tarefa: 'pergunte.responder', json: true, mascara: { nomes: [...nomesResultado] }, usuario, tenant, maxTokens: 500, temperatura: 0.1,
+            tarefa: 'pergunte.responder', json: true, mascara: { nomes: [...nomesResultado] }, usuario, tenant, maxTokens: 500, temperatura: 0.1, timeoutMs: PRAZO_RESPONDER_MS,
             sistema: 'Responda à pergunta em português do Brasil, em 1 a 3 frases, usando SOMENTE os dados abaixo. Copie números e valores exatamente. '
                 + 'Se não houver linhas, diga isso claramente. Formato: {"resposta": "…"}',
             texto: `Pergunta: ${texto}\n\n${dados}`,
         });
         resposta = corta(r2.json && r2.json.resposta, 700);
-        modelo2 = r2.modelo;
     } catch (e) {
-        resposta = ''; // a tabela responde sozinha se a IA falhar aqui
+        textoFalhou = true; // a tabela responde sozinha se a IA falhar aqui
     }
-    if (!resposta) resposta = linhas.length ? `${q.titulo}: ${linhas.length} resultado(s).` : `${q.titulo}: nenhum resultado.`;
-
-    await db.dbRun(`INSERT INTO ia_sugestoes (id, tenant_id, entidade, entidade_id, tarefa, dados_json, modelo, usuario_id, criado_em)
-        VALUES (?, ?, 'pergunta', ?, 'pergunte', ?, ?, ?, ?)`,
-    [`ias_${crypto.randomBytes(8).toString('hex')}`, tenant, id, JSON.stringify({ pergunta: texto, consulta: id, parametros, linhas: linhas.length }), modelo2 || r1.modelo || null, usuario.id || null, agora]);
-
-    return {
-        consulta: id, titulo: q.titulo, entendi, parametros, resposta,
-        colunas: res.colunas, linhas, totais: res.totais,
-        links: res.link ? linhas.map(res.link) : null,
-        ms: r1.ms,
-    };
+    return { ...base, resposta: resposta || padrao, texto_falhou: textoFalhou || !resposta };
 }
 
-function sugestoes(papel) {
+/** Exemplos do perfil, já com a consulta pronta: um clique responde na hora, sem IA. */
+function sugestoes(papel, hoje = hojeSP()) {
     const ex = {
-        contratos_vencendo: 'Quais contratos PMOC vencem em dezembro?',
-        clientes_inadimplentes: 'Quem está com cobrança atrasada há mais de 30 dias?',
-        receita_recorrente: 'Qual é o MRR por tipo de contrato?',
-        cobrancas_periodo: 'Quanto recebemos este mês?',
-        contas_a_pagar: 'Quais contas a pagar vencem esta semana?',
-        chamados_abertos: 'Quais chamados críticos estão sem técnico?',
-        contratos_por_status: 'Quais contratos estão aguardando aprovação?',
-        ficha_cliente: 'Como está a situação da Padaria Pão Quente?',
+        chamados_abertos: { texto: 'Quais chamados críticos estão sem técnico?', parametros: { prioridade: 'Crítica', sem_tecnico: true } },
+        clientes_inadimplentes: { texto: 'Quem está com cobrança atrasada há mais de 30 dias?', parametros: { dias_minimos: 30 } },
+        contratos_vencendo: { texto: 'Quais contratos vencem nos próximos 30 dias?', parametros: { data_de: hoje, data_ate: somaDias(hoje, 30) } },
+        contratos_por_status: { texto: 'Quais contratos estão aguardando aprovação?', parametros: { status: 'Aguardando aprovação' } },
+        receita_recorrente: { texto: 'Qual é o MRR por tipo de contrato?', parametros: {} },
+        cobrancas_periodo: { texto: 'Quanto recebemos este mês?', parametros: { status: 'PAID', data_de: `${hoje.slice(0, 8)}01`, data_ate: hoje } },
+        contas_a_pagar: { texto: 'Quais contas a pagar vencem nos próximos 7 dias?', parametros: { data_ate: somaDias(hoje, 7) } },
+        ficha_cliente: { texto: 'Como está a situação do cliente …? (digite o nome)', parametros: null },
     };
-    return Object.entries(CONSULTAS).filter(([, q]) => q.papeis.includes(papel)).map(([id]) => ex[id]).filter(Boolean);
+    return Object.entries(CONSULTAS).filter(([, q]) => q.papeis.includes(papel)).map(([id]) => ex[id] && ({
+        texto: ex[id].texto, consulta: ex[id].parametros ? id : null, parametros: ex[id].parametros,
+    })).filter(Boolean);
 }
 
-/** Tela inicial: exemplos do perfil + últimas perguntas da própria pessoa (sem resultados guardados). */
-async function inicio(db, { usuario = {}, tenant = 'tnt_default' }) {
+/** Tela inicial: exemplos do perfil + últimas perguntas da própria pessoa (sem resultados guardados) + o que ficou sem resposta (gestão). */
+async function inicio(db, { usuario = {}, tenant = 'tnt_default', agora = new Date() }) {
     const papel = usuario.role === 'tecnico' ? 'tech' : usuario.role;
+    const hoje = hojeSP(agora);
     const rows = usuario.id ? await db.dbAll(`SELECT dados_json, criado_em FROM ia_sugestoes
-        WHERE tenant_id = ? AND entidade = 'pergunta' AND usuario_id = ? ORDER BY criado_em DESC LIMIT 10`, [tenant, usuario.id]) : [];
-    const historico = rows.map((r) => { try { const d = JSON.parse(r.dados_json); return { pergunta: d.pergunta, consulta: d.consulta, em: r.criado_em }; } catch (e) { return null; } }).filter(Boolean);
+        WHERE tenant_id = ? AND entidade = 'pergunta' AND usuario_id = ? ORDER BY criado_em DESC LIMIT 30`, [tenant, usuario.id]) : [];
+    const vistos = new Set();
+    const historico = [];
+    for (const r of rows) {
+        let d; try { d = JSON.parse(r.dados_json); } catch (e) { continue; }
+        const chave = normalizar(d.pergunta);
+        if (!d.pergunta || vistos.has(chave)) continue;
+        vistos.add(chave);
+        const atalho = d.consulta && CONSULTAS[d.consulta] && CONSULTAS[d.consulta].papeis.includes(papel) && !temData(d.consulta, d.parametros)
+            ? { consulta: d.consulta, parametros: d.parametros || {} } : null;
+        historico.push({ pergunta: d.pergunta, consulta: d.consulta || null, respondida: !!d.consulta, atalho, em: r.criado_em });
+        if (historico.length >= 10) break;
+    }
+    let semResposta = [];
+    if (['admin', 'superadmin'].includes(papel)) {
+        const desde = new Date(agora.getTime() - 90 * 86400000);
+        const s = await db.dbAll(`SELECT dados_json FROM ia_sugestoes WHERE tenant_id = ? AND entidade = 'pergunta' AND entidade_id = '' AND criado_em >= ? ORDER BY criado_em DESC LIMIT 500`, [tenant, desde]);
+        const cont = new Map();
+        for (const r of s) {
+            let d; try { d = JSON.parse(r.dados_json); } catch (e) { continue; }
+            if (!d || !d.pergunta) continue;
+            const k = normalizar(d.pergunta);
+            const atual = cont.get(k) || { pergunta: d.pergunta, vezes: 0 };
+            atual.vezes++;
+            cont.set(k, atual);
+        }
+        semResposta = [...cont.values()].sort((a, b) => b.vezes - a.vezes).slice(0, 10);
+    }
     return {
-        sugestoes: sugestoes(papel),
+        sugestoes: sugestoes(papel, hoje),
         consultas: Object.entries(CONSULTAS).filter(([, q]) => q.papeis.includes(papel)).map(([id, q]) => ({ id, titulo: q.titulo })),
         historico,
+        sem_resposta: semResposta,
     };
 }
 
-module.exports = { CONSULTAS, perguntar, inicio, validarParametros, sugestoes, catalogoParaIA };
+module.exports = { CONSULTAS, perguntar, inicio, validarParametros, sugestoes, catalogoParaIA, hojeSP, somaDias };

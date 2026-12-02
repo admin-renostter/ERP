@@ -300,8 +300,9 @@ async function processBoletoReminders() {
 
             // Verifica se já enviou esse estágio
             const alreadySent = await dbGet(
-                `SELECT id FROM logs_auditoria WHERE entidade = 'reminder' AND acao = ? AND detalhes_json LIKE ? LIMIT 1`,
-                [stage.key, `%"cobrancaId":"${cob.id}"%`]
+                // detalhes_json é JSONB no PostgreSQL (LIKE nele dá erro): o id da cobrança já está em entidade_id
+                `SELECT id FROM logs_auditoria WHERE entidade = 'reminder' AND acao = ? AND entidade_id = ? LIMIT 1`,
+                [stage.key, String(cob.id)]
             );
             if (alreadySent) continue;
 

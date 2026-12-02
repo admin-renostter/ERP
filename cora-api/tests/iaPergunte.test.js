@@ -121,3 +121,73 @@ T('todas as consultas do catálogo rodam no PostgreSQL', async () => {
     const status = await P.CONSULTAS.contratos_por_status.executar(db, TN, { status: 'Enviado' }, '2026-12-01');
     assert.equal(status.linhas.length, 1);
 });
+
+// ---------- Fase 1: atalhos sem IA, tabela antes do texto, memória, perguntas sem resposta, prazo ----------
+
+T('atalho: sugestão com consulta pronta responde sem chamar a IA; servidor confere o perfil', async () => {
+    enviados.length = 0;
+    const r = await P.perguntar(db, { pergunta: 'Quais chamados críticos estão sem técnico?', consulta: 'chamados_abertos', parametros: { prioridade: 'Crítica', sem_tecnico: true }, comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(enviados.length, 0, 'nenhuma chamada à IA');
+    assert.equal(r.origem, 'atalho');
+    assert.equal(r.texto_pendente, true);
+    assert.equal(r.linhas.length, 1);
+    assert.deepEqual(r.atalho, { consulta: 'chamados_abertos', parametros: { prioridade: 'Crítica', sem_tecnico: true } });
+    await assert.rejects(P.perguntar(db, { pergunta: 'Quem está devendo?', consulta: 'clientes_inadimplentes', parametros: {}, usuario: { id: 'usr_t', role: 'tech' }, tenant: TN, agora: AGORA }), /não disponível/);
+    await assert.rejects(P.perguntar(db, { pergunta: 'Quais chamados críticos?', consulta: 'chamados_abertos', parametros: { prioridade: 'DROP' }, usuario: ADMIN, tenant: TN, agora: AGORA }), /Opção inválida/);
+});
+
+T('2ª chamada (soTexto) só escreve o resumo e não repete o histórico', async () => {
+    enviados.length = 0;
+    resposta = { resposta: 'Um chamado crítico sem técnico.' };
+    const antes = await db.dbGet(`SELECT COUNT(*) AS n FROM ia_sugestoes WHERE entidade = 'pergunta'`);
+    const r = await P.perguntar(db, { pergunta: 'Quais chamados críticos estão sem técnico?', consulta: 'chamados_abertos', parametros: { prioridade: 'Crítica', sem_tecnico: true }, comTexto: true, soTexto: true, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(enviados.length, 1, 'só o passo 2');
+    assert.equal(r.resposta, 'Um chamado crítico sem técnico.');
+    const depois = await db.dbGet(`SELECT COUNT(*) AS n FROM ia_sugestoes WHERE entidade = 'pergunta'`);
+    assert.equal(Number(depois.n), Number(antes.n));
+});
+
+T('memória: pergunta repetida sem datas reaproveita a consulta; com datas, pergunta de novo à IA', async () => {
+    enviados.length = 0;
+    const r = await P.perguntar(db, { pergunta: 'qual o MRR por tipo', comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(r.origem, 'memoria', '"Qual o MRR por tipo?" já foi respondida');
+    assert.equal(enviados.length, 0);
+    escolha = { consulta: 'contratos_vencendo', parametros: { data_de: '2026-12-01', data_ate: '2026-12-31', tipo: 'pmoc' } };
+    await P.perguntar(db, { pergunta: 'Quais contratos PMOC da Padaria Pão Quente vencem em dezembro?', comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(enviados.length, 1, 'tem datas: "dezembro" de outro ano não pode vir da memória');
+});
+
+T('pergunta sem consulta fica registrada e aparece para a gestão; histórico traz atalhos', async () => {
+    escolha = { consulta: null, entendi: 'Quer saber o estoque de gás' };
+    const r = await P.perguntar(db, { pergunta: 'Quanto gás R410 temos no estoque?', usuario: ADMIN, tenant: TN, agora: new Date(AGORA.getTime() + 60000) });
+    assert.equal(r.consulta, null);
+    assert.ok(r.sugestoes.every((s) => typeof s.texto === 'string'));
+    const h = await P.inicio(db, { usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(h.sem_resposta[0].pergunta, 'Quanto gás R410 temos no estoque?');
+    assert.equal(h.historico[0].respondida, false);
+    const mrr = h.historico.find((x) => x.consulta === 'receita_recorrente');
+    assert.deepEqual(mrr.atalho, { consulta: 'receita_recorrente', parametros: {} });
+    const venc = h.historico.find((x) => x.consulta === 'contratos_vencendo');
+    assert.equal(venc.atalho, null, 'com datas não vira atalho');
+    const tec = await P.inicio(db, { usuario: { id: 'usr_t', role: 'tech' }, tenant: TN, agora: AGORA });
+    assert.deepEqual(tec.sem_resposta, [], 'só a gestão vê a lista');
+    const sug = P.sugestoes('admin', '2026-12-01').find((s) => s.consulta === 'contratos_vencendo');
+    assert.deepEqual(sug.parametros, { data_de: '2026-12-01', data_ate: '2026-12-31' });
+});
+
+T('IA que estoura o prazo vira IA_DEMOROU (e o passo 2 que falha não esconde a tabela)', async () => {
+    IA._usarTransporte(async () => { const e = new Error('The operation was aborted due to timeout'); e.name = 'TimeoutError'; throw e; });
+    try {
+        await assert.rejects(P.perguntar(db, { pergunta: 'Algo totalmente novo sobre chamados?', usuario: ADMIN, tenant: TN, agora: AGORA }), (e) => e.code === 'IA_DEMOROU' && e.status === 504);
+        const r = await P.perguntar(db, { pergunta: 'Qual é o MRR por tipo de contrato?', consulta: 'receita_recorrente', parametros: {}, comTexto: true, soTexto: true, usuario: ADMIN, tenant: TN, agora: AGORA });
+        assert.equal(r.texto_falhou, true);
+        assert.equal(r.linhas.length, 2);
+    } finally {
+        IA._usarTransporte(async (url, opts) => {
+            const corpo = JSON.parse(opts.body);
+            enviados.push(corpo);
+            const passo1 = corpo.messages[0].content.includes('Catálogo');
+            return { ok: true, status: 200, json: async () => ({ model: 'teste/modelo', choices: [{ message: { content: JSON.stringify(passo1 ? escolha : resposta) } }] }) };
+        });
+    }
+});

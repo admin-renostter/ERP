@@ -394,16 +394,21 @@ app.use(express.json({
     }
 }));
 
-// [RESILIÊNCIA] Request timeout — gateway Cora pode travar em produção.
-// 30s é o limite confortável para operações normais (emissão, listagem).
+// [RESILIÊNCIA] Prazo máximo de cada pedido (30 s), para nada ficar pendurado (ex.: gateway Cora travado).
+// A IA tem prazo próprio por chamada (services/ia/cliente.js) e aqui recebe 55 s: menos que os 60 s do nginx.
+const PRAZO_IA_MS = 55_000;
 app.use((req, res, next) => {
-    res.setTimeout(30_000, () => {
+    const ehIa = req.path.startsWith('/api/ia/') || req.path.startsWith('/api/problemas');
+    const prazo = ehIa ? PRAZO_IA_MS : 30_000;
+    res.setTimeout(prazo, () => {
         if (!res.headersSent) {
-            console.warn(`[Timeout] ${req.method} ${req.path} após 30s`);
+            console.warn(`[Timeout] ${req.method} ${req.path} após ${prazo / 1000}s`);
             res.status(504).json({
                 success: false,
-                error: 'Timeout: gateway não respondeu a tempo',
-                code: 'GATEWAY_TIMEOUT'
+                error: ehIa
+                    ? 'A IA demorou demais para responder. Tente de novo ou use um atalho.'
+                    : 'O servidor demorou mais que o esperado para responder. Tente de novo em instantes.',
+                code: ehIa ? 'IA_DEMOROU' : 'GATEWAY_TIMEOUT'
             });
         }
     });

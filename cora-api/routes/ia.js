@@ -16,7 +16,8 @@
  *   POST /api/ia/financeiro/resumo   gera o resumo da semana agora
  * IA-4 Pergunte ao ERP:
  *   GET  /api/ia/perguntar   exemplos do seu perfil + suas últimas perguntas
- *   POST /api/ia/perguntar   { pergunta } → a IA escolhe uma consulta pronta; volta resposta + tabela
+ *   POST /api/ia/perguntar   { pergunta, consulta?, parametros?, comTexto?, soTexto? }
+ *                            → a IA (ou o atalho) escolhe uma consulta pronta; volta tabela (+ texto da IA)
  */
 const express = require('express');
 const db = require('../database');
@@ -74,6 +75,16 @@ router.post('/financeiro/resumo', COMERCIAL, responder((req) => Financeiro.gerar
 
 const comPapel = (req) => ({ ...usuarioDe(req), role: (req.auditInfo && req.auditInfo.role) || (req.user && req.user.role) || null });
 router.get('/perguntar', PERGUNTA, responder((req) => Pergunte.inicio(db, { usuario: comPapel(req), tenant: tenantDe(req) })));
-router.post('/perguntar', PERGUNTA, responder((req) => Pergunte.perguntar(db, { pergunta: req.body && req.body.pergunta, usuario: comPapel(req), tenant: tenantDe(req) })));
+router.post('/perguntar', PERGUNTA, responder((req) => {
+    const b = req.body || {};
+    return Pergunte.perguntar(db, {
+        pergunta: b.pergunta,
+        consulta: typeof b.consulta === 'string' ? b.consulta : null,
+        parametros: b.parametros && typeof b.parametros === 'object' && !Array.isArray(b.parametros) ? b.parametros : null,
+        comTexto: b.comTexto !== false,
+        soTexto: b.soTexto === true,
+        usuario: comPapel(req), tenant: tenantDe(req),
+    });
+}));
 
 module.exports = router;

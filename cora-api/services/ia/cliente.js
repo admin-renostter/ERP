@@ -75,8 +75,10 @@ async function usosNaUltimaHora(db, usuarioId) {
  * Pergunta à IA. `texto` e `sistema` passam pela máscara; a resposta volta restaurada.
  * Com json=true, `json` traz o objeto (ou erro IA_RESPOSTA_INVALIDA se não vier JSON).
  */
-async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascara = {}, usuario = {}, tenant = 'tnt_default', maxTokens = 600, temperatura = 0.2, modelo = null }) {
+async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascara = {}, usuario = {}, tenant = 'tnt_default', maxTokens = 600, temperatura = 0.2, modelo = null, timeoutMs = null }) {
     const c = config();
+    // prazo desta chamada: o menor entre o do .env e o pedido pela tarefa (telas interativas pedem menos)
+    if (timeoutMs) c.timeoutMs = Math.max(3000, Math.min(c.timeoutMs, Number(timeoutMs) || c.timeoutMs));
     if (!c.ativa) throw erro('IA_DESLIGADA', 'A IA do ERP está desligada.', 503);
     if (!c.chave) throw erro('IA_SEM_CHAVE', 'A IA do ERP não está configurada (IA_API_KEY).', 503);
     if (!tarefa) throw erro('IA_SEM_TAREFA', 'Informe a tarefa.', 500);
@@ -110,7 +112,9 @@ async function perguntar(db, { tarefa, sistema = '', texto, json = false, mascar
         resposta = corpo;
     } catch (e) {
         const ms = Date.now() - inicio;
-        await registrar(db, { ...base, ok: false, ms, erro: e.name === 'TimeoutError' ? 'tempo esgotado' : e.message });
+        const demorou = e.name === 'TimeoutError';
+        await registrar(db, { ...base, ok: false, ms, erro: demorou ? 'tempo esgotado' : e.message });
+        if (demorou) throw erro('IA_DEMOROU', `A IA demorou mais de ${Math.round(c.timeoutMs / 1000)} s para responder. Tente de novo ou use um atalho.`, 504);
         throw erro('IA_INDISPONIVEL', 'A IA não respondeu agora. Tente de novo em instantes.', 502);
     }
     const ms = Date.now() - inicio;
