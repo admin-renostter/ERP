@@ -192,6 +192,12 @@
                     <div class="form-group"><label class="form-label" for="eSalario">Salário / valor</label><input class="form-input" id="eSalario" maxlength="80" /></div>
                     <div class="form-group"><label class="form-label" for="eCpf">CPF (deixe vazio para manter)</label><input class="form-input" id="eCpf" maxlength="14" inputmode="numeric" /></div>
                 </div>
+                <p class="td-muted" style="margin:4px 0 8px;font-size:.8rem">Custo da mão de obra e jornada (margem do painel executivo e capacidade na agenda). Em branco = padrão da empresa em Configurações do sistema.</p>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label" for="eJornada">Jornada (horas por dia)</label><input class="form-input" id="eJornada" inputmode="decimal" maxlength="5" placeholder="8" /></div>
+                    <div class="form-group"><label class="form-label" for="eCustoExtra">Custo extra mensal (R$)</label><input class="form-input" id="eCustoExtra" inputmode="decimal" maxlength="12" placeholder="benefícios, carro, ferramentas" /></div>
+                    <div class="form-group"><label class="form-label" for="eCustoHora">Custo por hora fixo (R$)</label><input class="form-input" id="eCustoHora" inputmode="decimal" maxlength="10" placeholder="só PJ/freelancer: substitui o cálculo" /></div>
+                </div>
                 <p class="td-muted" style="margin:4px 0 8px;font-size:.8rem">Dados para o contrato (RG, PIS e CTPS ficam cifrados, como o CPF).</p>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label" for="eNacionalidade">Nacionalidade</label><input class="form-input" id="eNacionalidade" maxlength="60" placeholder="brasileiro(a)" /></div>

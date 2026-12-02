@@ -540,6 +540,10 @@ const STATEMENTS = [
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS sla_resolvido_em TIMESTAMP`,
     // App mobile (/api/mobile): versão do chamado para resolver conflito de edição offline
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1`,
+    // Custo/hora e jornada por técnico (services/custoTecnico.js): opcionais na ficha do RH
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS jornada_horas_dia NUMERIC(4,1)`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS custo_extra_mensal NUMERIC(12,2)`,
+    `ALTER TABLE rh_colaboradores ADD COLUMN IF NOT EXISTS custo_hora_fixo NUMERIC(10,2)`,
     // Configurações do sistema editadas na tela (services/configSistema.js); segredo=1 → valor criptografado
     `CREATE TABLE IF NOT EXISTS config_sistema (
         chave TEXT PRIMARY KEY,

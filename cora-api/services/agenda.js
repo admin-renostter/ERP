@@ -5,7 +5,8 @@
  * folga, férias, treinamento). Regras:
  *   - o mesmo técnico não fica com dois blocos no mesmo horário (409, a não ser que a equipe force);
  *   - check-in / check-out do técnico registram as horas trabalhadas (base da margem por contrato);
- *   - capacidade: horas úteis do dia (AGENDA_HORAS_DIA=8 seg–sex, AGENDA_HORAS_SABADO=4) menos bloqueios;
+ *   - capacidade: horas úteis do dia (seg-sex: jornada do técnico na ficha do RH ou AGENDA_HORAS_DIA=8;
+ *     sábado: AGENDA_HORAS_SABADO=4, limitado à jornada) menos bloqueios;
  *     utilização = horas agendadas ÷ capacidade.
  *   - "a agendar": chamados abertos sem bloco futuro (inclui os das visitas preventivas).
  *   - ao agendar um chamado, o técnico vira o responsável e o cliente recebe aviso (e-mail; WhatsApp quando ligado).
@@ -21,12 +22,13 @@ const diaSP = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Americ
 const quem = (u) => (u && (u.userName || u.nome || u.userId)) || 'equipe';
 const papel = (u) => (u && (u.role === 'tecnico' ? 'tech' : u.role)) || '';
 
-function horasDoDia(dataISO) {
+function horasDoDia(dataISO, jornada = null) {
     const dow = new Date(`${dataISO}T12:00:00-03:00`).getUTCDay();
     const feriado = require('./chamados/horarioComercial').feriados(Number(dataISO.slice(0, 4))).has(dataISO);
     if (feriado || dow === 0) return 0;
-    if (dow === 6) return Number(process.env.AGENDA_HORAS_SABADO ?? 4);
-    return Number(process.env.AGENDA_HORAS_DIA ?? 8);
+    const dia = jornada || Number(process.env.AGENDA_HORAS_DIA ?? 8);
+    if (dow === 6) return Math.min(Number(process.env.AGENDA_HORAS_SABADO ?? 4), dia);
+    return dia;
 }
 
 async function tecnicos(db) {
@@ -163,11 +165,14 @@ async function semana(db, tenant, { de, ate, tecnicoId = null } = {}) {
         ORDER BY a.inicio`, tecnicoId ? [tenant, fim, ini, tecnicoId] : [tenant, fim, ini]);
     const dias = [];
     for (let t = ini.getTime(); t <= fim.getTime(); t += 24 * H) dias.push(diaSP(t));
+    const Custo = require('./custoTecnico');
+    const fichas = await Custo.porUsuario(db, tenant);
     const capacidade = tecs.map((t) => {
+        const jornada = Custo.jornadaDe(fichas, t.id);
         const meus = blocos.filter((b) => b.tecnico_id === t.id);
         let disp = 0, agendado = 0;
         const porDia = dias.map((dia) => {
-            const cap = horasDoDia(dia);
+            const cap = horasDoDia(dia, jornada);
             const doDia = meus.filter((b) => diaSP(quando(b.inicio)) === dia);
             const bloqueio = doDia.filter((b) => b.tipo === 'bloqueio').reduce((s, b) => s + (quando(b.fim) - quando(b.inicio)) / H, 0);
             const trabalho = doDia.filter((b) => b.tipo !== 'bloqueio').reduce((s, b) => s + (quando(b.fim) - quando(b.inicio)) / H, 0);
@@ -199,6 +204,8 @@ async function sugerir(db, tenant, { duracao = 2, desde = new Date(), dias = 10 
     const dur = Math.min(Math.max(Number(duracao) || 2, 0.5), 10);
     const tecs = await tecnicos(db);
     const fimBusca = new Date(desde.getTime() + dias * 24 * H);
+    const Custo = require('./custoTecnico');
+    const fichas = await Custo.porUsuario(db, tenant);
     const out = [];
     for (const t of tecs) {
         const ocupados = (await db.dbAll(`SELECT inicio, fim FROM agenda_tecnico WHERE tecnico_id = ? AND COALESCE(tenant_id, 'tnt_default') = ? AND status IN ('agendado', 'em_andamento') AND fim > ? AND inicio < ? ORDER BY inicio`,
@@ -206,7 +213,7 @@ async function sugerir(db, tenant, { duracao = 2, desde = new Date(), dias = 10 
         let achou = null;
         for (let d = 0; d < dias && !achou; d++) {
             const dia = diaSP(desde.getTime() + d * 24 * H);
-            const cap = horasDoDia(dia);
+            const cap = horasDoDia(dia, Custo.jornadaDe(fichas, t.id));
             if (!cap) continue;
             const abre = new Date(`${dia}T08:00:00-03:00`).getTime();
             const fecha = abre + (cap <= 4 ? 4 : cap + 2) * H; // seg–sex 8h–18h (8h úteis + almoço), sábado 8h–12h

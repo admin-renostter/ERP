@@ -96,6 +96,18 @@ function validarDadosColaborador(body, { parcial = false } = {}) {
         if (out.modalidade && !['obrigatório', 'não obrigatório'].includes(out.modalidade)) erro('Modalidade do estágio inválida.');
         c.contrato_extras = Object.keys(out).length ? JSON.stringify(out) : null;
     }
+    // custo da mão de obra e jornada (margem do painel executivo e capacidade da agenda)
+    const decimal = (k, rotulo, min, max) => {
+        if (!tem(k)) return;
+        const bruto = String(b[k] == null ? '' : b[k]).trim().replace(/\./g, (m, i, s) => (s.includes(',') ? '' : m)).replace(',', '.');
+        if (!bruto) { c[k] = null; return; }
+        const n = Number(bruto);
+        if (!Number.isFinite(n) || n < min || n > max) erro(`${rotulo}: número entre ${min} e ${max}.`);
+        c[k] = Math.round(n * 100) / 100;
+    };
+    decimal('jornada_horas_dia', 'Jornada (horas por dia)', 1, 12);
+    decimal('custo_extra_mensal', 'Custo extra mensal', 0, 100000);
+    decimal('custo_hora_fixo', 'Custo por hora fixo', 0, 10000);
     if (tem('salario')) {
         const s = txt(b.salario, 80);
         c.salario_cifrado = s ? encrypt(s) : null;
@@ -107,7 +119,7 @@ function colaboradorPublico(row, { verSensivel = false } = {}) {
     const out = { ...row };
     delete out.cpf_cifrado; delete out.salario_cifrado; delete out.cpf_final;
     for (const k of CIFRADOS_EXTRA) delete out[k + '_cifrado'];
-    if (!verSensivel) delete out.contrato_extras;
+    if (!verSensivel) { delete out.contrato_extras; delete out.custo_extra_mensal; delete out.custo_hora_fixo; }
     out.cpf_mascarado = row.cpf_final ? `***.***.***-${row.cpf_final}` : null;
     if (verSensivel) {
         try { out.salario = row.salario_cifrado ? decrypt(row.salario_cifrado) : null; } catch (_) { out.salario = null; }
@@ -149,7 +161,8 @@ const podeVerColaborador = (auditInfo, col) =>
     isRhStaff(auditInfo) || !!(auditInfo && col && col.gestor_id && col.gestor_id === auditInfo.userId);
 
 const COLUNAS = ['nome', 'cpf_cifrado', 'cpf_final', 'email', 'telefone', 'cargo', 'area', 'tipo_contrato', 'admissao',
-    'gestor_id', 'perfil_erp', 'salario_cifrado', 'rg_cifrado', 'pis_cifrado', 'ctps_cifrado', 'nacionalidade', 'estado_civil', 'endereco', 'contrato_extras'];
+    'gestor_id', 'perfil_erp', 'salario_cifrado', 'rg_cifrado', 'pis_cifrado', 'ctps_cifrado', 'nacionalidade', 'estado_civil', 'endereco', 'contrato_extras',
+    'jornada_horas_dia', 'custo_extra_mensal', 'custo_hora_fixo'];
 const ETAPAS_CONTRATAVEIS = ['entrevista', 'teste_tecnico', 'proposta'];
 
 /** CPF já usado por outro colaborador não desligado? (CPF é cifrado com IV aleatório: compara abrindo os candidatos pelo final) */

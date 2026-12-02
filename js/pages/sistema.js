@@ -40,7 +40,7 @@
     $('csGrupos').innerHTML = grupos.map(function (g, n) {
       var lista = itens.filter(function (it) { return it.grupo === g; });
       var zap = lista.some(function (it) { return /^WHATSAPP_/.test(it.chave); });
-      return '<section class="card cs-card" data-grupo="' + n + '"><h2>' + esc(g) + '</h2>' + lista.map(campo).join('')
+      return '<section class="card cs-card" data-grupo="' + n + '" data-grupo-nome="' + esc(g) + '"><h2>' + esc(g) + '</h2>' + lista.map(campo).join('')
         + (zap ? '<div id="csToken" class="cs-token" hidden></div>' : '')
         + '<div class="cs-acoes"><button type="button" class="btn btn-primary btn-sm" data-salvar="' + n + '">Salvar</button>'
         + (zap ? '<button type="button" class="btn btn-ghost btn-sm" data-gerar-token>Gerar token de verificação</button>'
@@ -49,10 +49,33 @@
     }).join('');
   }
 
+  var ORIGEM_CUSTO = { rh: 'salário do RH', fixo: 'custo/hora fixo (RH)', padrao: 'padrão da empresa' };
+  function brl(v) { return v ? Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—'; }
+  /* Custo/hora calculado de cada técnico (sem salário): conferência depois de mexer nos parâmetros. */
+  function custos() {
+    var alvo = document.querySelector('[data-grupo-nome="Custo da mão de obra"]');
+    if (!alvo) return;
+    api('/api/config-sistema/custos-tecnicos').then(function (d) {
+      var linhas = d.tecnicos.map(function (t) {
+        var nome = t.colaborador_id ? '<a href="rh-colaborador.html?id=' + encodeURIComponent(t.colaborador_id) + '">' + esc(t.nome) + '</a>' : esc(t.nome);
+        var origem = t.no_rh ? ORIGEM_CUSTO[t.origem] : 'sem ficha no RH — usa o padrão';
+        return '<tr><td>' + nome + '</td><td>' + esc([t.cargo, t.tipo_contrato === 'Estagio' ? 'Estágio' : t.tipo_contrato].filter(Boolean).join(' · ') || '—') + '</td><td class="n">' + String(t.jornada).replace('.', ',') + ' h</td><td class="n">' + brl(t.custo_hora) + '</td><td>' + esc(origem) + '</td></tr>';
+      }).join('');
+      var box = document.createElement('div');
+      box.className = 'cs-custos';
+      box.innerHTML = '<h3>Custo por hora de cada técnico (calculado agora)</h3>'
+        + (linhas ? '<div class="cs-rolagem"><table class="cs-tab"><thead><tr><th>Técnico</th><th>Cargo · contrato</th><th class="n">Jornada</th><th class="n">Custo/hora</th><th>Origem</th></tr></thead><tbody>' + linhas + '</tbody></table></div>'
+          : '<p class="cs-ajuda">Nenhum técnico ativo.</p>')
+        + '<p class="cs-ajuda">Para individualizar: na ficha do colaborador no RH, ligue o acesso ao ERP (usuário do técnico) e preencha salário, jornada e, se quiser, custo extra ou custo/hora fixo. O salário não aparece aqui nem no painel executivo.</p>';
+      var velho = alvo.querySelector('.cs-custos'); if (velho) velho.remove();
+      alvo.insertBefore(box, alvo.querySelector('.cs-acoes').nextSibling);
+    }).catch(function () { /* tabela é só conferência */ });
+  }
+
   function msg(n, texto, ok) { var el = document.querySelector('[data-msg="' + n + '"]'); if (el) { el.textContent = texto; el.className = 'cs-msg ' + (ok ? 'ok' : 'erro'); } }
 
   function carregar() {
-    return api('/api/config-sistema').then(function (d) { itens = d; $('csErro').hidden = true; render(); })
+    return api('/api/config-sistema').then(function (d) { itens = d; $('csErro').hidden = true; render(); custos(); })
       .catch(function (e) {
         $('csGrupos').innerHTML = '';
         $('csErro').hidden = false;

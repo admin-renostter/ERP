@@ -4,7 +4,8 @@
  * Fontes (tudo já no banco depois das Ondas 1 e 2):
  *   - receita realizada: fin_contas a receber pagas (valor líquido) e o caixa realizado (fin_fluxo_caixa);
  *   - peças: saídas de estoque com chamado (erp_colecoes stock_movements × custo do produto em inventory);
- *   - mão de obra: horas de check-in/check-out da agenda × CUSTO_HORA_TECNICO (R$/h, .env);
+ *   - mão de obra: horas de check-in/check-out da agenda × custo/hora de CADA técnico (services/custoTecnico.js:
+ *     salário do RH + encargos + custo extra ÷ horas do mês; sem ficha, o padrão CUSTO_HORA_TECNICO);
  *   - despesas diretas: contas a pagar pagas ligadas ao contrato;
  *   - MRR: valor mensal dos contratos ativos; churn: contrato que saiu de Ativo (contrato_eventos) no mês.
  */
@@ -49,12 +50,14 @@ async function custosPorChamado(db, tenant, ini, fim) {
           AND COALESCE(m.dados->>'ticketId', '') <> '' AND COALESCE(m.dados->>'status', 'aprovado') <> 'recusado'
           AND m.criado_em BETWEEN ? AND ?
         GROUP BY 1`, [tenant, ini, fim]);
-    const horas = await db.dbAll(`SELECT chamado_id, SUM(horas_trabalhadas) AS horas FROM agenda_tecnico
-        WHERE COALESCE(tenant_id, 'tnt_default') = ? AND status = 'concluido' AND chamado_id IS NOT NULL AND check_out_em BETWEEN ? AND ? GROUP BY chamado_id`, [tenant, ini, fim]);
+    const horas = await db.dbAll(`SELECT chamado_id, tecnico_id, SUM(horas_trabalhadas) AS horas FROM agenda_tecnico
+        WHERE COALESCE(tenant_id, 'tnt_default') = ? AND status = 'concluido' AND chamado_id IS NOT NULL AND check_out_em BETWEEN ? AND ? GROUP BY chamado_id, tecnico_id`, [tenant, ini, fim]);
+    const Custo = require('./custoTecnico');
+    const custos = horas.length ? await Custo.porUsuario(db, tenant) : new Map();
     const mapa = new Map();
-    const pega = (id) => { if (!mapa.has(id)) mapa.set(id, { pecas: 0, horas: 0 }); return mapa.get(id); };
+    const pega = (id) => { if (!mapa.has(id)) mapa.set(id, { pecas: 0, horas: 0, mao_obra: 0 }); return mapa.get(id); };
     pecas.forEach((p) => { pega(p.chamado_id).pecas += Number(p.custo) || 0; });
-    horas.forEach((h) => { pega(h.chamado_id).horas += Number(h.horas) || 0; });
+    horas.forEach((h) => { const x = pega(h.chamado_id); const hh = Number(h.horas) || 0; x.horas += hh; x.mao_obra += hh * Custo.custoDe(custos, h.tecnico_id); });
     if (!mapa.size) return [];
     const ids = [...mapa.keys()];
     const ch = await db.dbAll(`SELECT id, cliente_id, sla_contrato_id, dados_json FROM chamados WHERE id = ANY(?::text[])`, [ids]);
@@ -67,6 +70,7 @@ async function custosPorChamado(db, tenant, ini, fim) {
 async function margens(db, tenant, opts = {}) {
     const { ini, fim } = periodo(opts);
     const ch = custoHora();
+    const comFicha = (await db.dbGet(`SELECT COUNT(*) AS n FROM rh_colaboradores WHERE usuario_id IS NOT NULL AND situacao <> 'desligado' AND (custo_hora_fixo > 0 OR salario_cifrado IS NOT NULL)`)).n;
     const receitas = await db.dbAll(`SELECT contrato_id, cliente_id, SUM(COALESCE(valor_pago, valor_inicial)) AS receita FROM fin_contas
         WHERE COALESCE(tenant_id, 'tnt_default') = ? AND tipo = 'receber' AND status = 'pago' AND data_pagamento BETWEEN ? AND ? GROUP BY contrato_id, cliente_id`,
     [tenant, ini.toISOString().slice(0, 10), fim.toISOString().slice(0, 10)]);
@@ -91,7 +95,7 @@ async function margens(db, tenant, opts = {}) {
         if (l.cliente_id) linha(porCliente, l.cliente_id, { cliente_id: l.cliente_id, cliente: clientes.get(l.cliente_id) || l.cliente_id }).despesas += Number(d.despesa);
     }
     for (const c of custos) {
-        const mo = c.horas * ch;
+        const mo = c.mao_obra;
         if (c.contrato_id && porContrato.has(c.contrato_id)) { const l = porContrato.get(c.contrato_id); l.pecas += c.pecas; l.horas += c.horas; l.mao_obra += mo; l.chamados++; }
         if (c.cliente_id) { const l = linha(porCliente, c.cliente_id, { cliente_id: c.cliente_id, cliente: clientes.get(c.cliente_id) || c.cliente_id }); l.pecas += c.pecas; l.horas += c.horas; l.mao_obra += mo; l.chamados++; }
     }
@@ -103,7 +107,7 @@ async function margens(db, tenant, opts = {}) {
     };
     const lc = [...porContrato.values()].filter((l) => l.receita || l.pecas || l.horas || l.despesas || l.status === 'Ativo').map(fecha).sort((a, b) => a.margem - b.margem);
     const lcl = [...porCliente.values()].map(fecha).sort((a, b) => b.margem - a.margem);
-    return { periodo: { de: ini.toISOString().slice(0, 10), ate: fim.toISOString().slice(0, 10) }, custo_hora: ch, custo_hora_configurado: ch > 0, contratos: lc, clientes: lcl };
+    return { periodo: { de: ini.toISOString().slice(0, 10), ate: fim.toISOString().slice(0, 10) }, custo_hora: ch, custo_hora_configurado: ch > 0 || Number(comFicha) > 0, contratos: lc, clientes: lcl };
 }
 
 /** Painel: KPIs, série mensal, MRR/churn e destaques. */

@@ -117,6 +117,8 @@ function render() {
         linha('E-mail', esc(col.email || '—')), linha('Telefone', esc(col.telefone || '—')),
         STAFF ? linha('CPF', cpf) : '',
         STAFF ? linha('Salário / valor', esc(col.salario || '—')) : '',
+        linha('Jornada', col.jornada_horas_dia ? esc(String(col.jornada_horas_dia).replace('.', ',')) + ' h por dia' : 'padrão da empresa'),
+        STAFF ? linha('Custo da mão de obra', esc([col.custo_hora_fixo ? 'R$ ' + String(col.custo_hora_fixo).replace('.', ',') + '/h (fixo)' : null, col.custo_extra_mensal != null && col.custo_extra_mensal !== '' ? 'extra R$ ' + String(col.custo_extra_mensal).replace('.', ',') + '/mês' : null].filter(Boolean).join(' · ') || 'calculado pelo salário (padrões da empresa)')) : '',
         STAFF ? linha('Nacionalidade / estado civil', esc([col.nacionalidade, col.estado_civil].filter(Boolean).join(' · ') || '—')) : '',
         STAFF ? linha('RG / PIS / CTPS', esc([col.rg ? 'RG ' + col.rg : null, col.pis ? 'PIS ' + col.pis : null, col.ctps ? 'CTPS ' + col.ctps : null].filter(Boolean).join(' · ') || '—')) : '',
         STAFF ? linha('Endereço', esc(col.endereco || '—')) : '',
@@ -205,6 +207,8 @@ async function abrirEdicao() {
     v('eNome', col.nome); v('eEmail', col.email); v('eTelefone', col.telefone); v('eCargo', col.cargo); v('eArea', col.area);
     v('eTipo', col.tipo_contrato || 'CLT'); v('eAdmissao', col.admissao ? String(col.admissao).slice(0, 10) : '');
     v('eSalario', col.salario); v('eCpf', ''); v('ePerfil', col.perfil_erp || 'nenhum');
+    const br = (x) => (x == null || x === '' ? '' : String(x).replace('.', ','));
+    v('eJornada', br(col.jornada_horas_dia)); v('eCustoExtra', br(col.custo_extra_mensal)); v('eCustoHora', br(col.custo_hora_fixo));
     v('eNacionalidade', col.nacionalidade); v('eEstadoCivil', col.estado_civil || ''); v('eRg', col.rg); v('ePis', col.pis); v('eCtps', col.ctps); v('eEndereco', col.endereco);
     document.getElementById('ePerfil').disabled = !!col.usuario_id;
     document.getElementById('eEmail').disabled = !!col.usuario_id; // com acesso criado, e-mail e perfil mudam em Usuários
@@ -261,7 +265,8 @@ async function salvarEdicao() {
     if (!g('eNome')) return toast('Informe o nome', '', 'warning');
     const corpo = { nome: g('eNome'), telefone: g('eTelefone'), cargo: g('eCargo'), area: g('eArea'),
         tipo_contrato: g('eTipo'), admissao: g('eAdmissao'), salario: g('eSalario'), gestor_id: g('eGestor'),
-        nacionalidade: g('eNacionalidade'), estado_civil: g('eEstadoCivil'), rg: g('eRg'), pis: g('ePis'), ctps: g('eCtps'), endereco: g('eEndereco') };
+        nacionalidade: g('eNacionalidade'), estado_civil: g('eEstadoCivil'), rg: g('eRg'), pis: g('ePis'), ctps: g('eCtps'), endereco: g('eEndereco'),
+        jornada_horas_dia: g('eJornada'), custo_extra_mensal: g('eCustoExtra'), custo_hora_fixo: g('eCustoHora') };
     if (EXTRAS[g('eTipo')]) corpo.contrato_extras = lerExtras();
     if (!col.usuario_id) { corpo.perfil_erp = g('ePerfil'); corpo.email = g('eEmail'); }
     if (g('eCpf')) corpo.cpf = g('eCpf');
