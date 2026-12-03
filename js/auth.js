@@ -20,7 +20,7 @@ function redirectToDashboard(role) {
     const base = rootPath();
     if (role === 'superadmin' || role === 'admin') window.location.href = base + 'admin/dashboard.html';
     else if (role === 'rh') window.location.href = base + 'admin/rh-vagas.html';
-    else if (role === 'tecnico' || role === 'tech') window.location.href = base + 'tech/agenda.html';
+    else if (role === 'tecnico' || role === 'tech') window.location.href = base + 'tech/dashboard.html';
     else if (role === 'financeiro') window.location.href = base + 'admin/financeiro.html';
     // Onda 3: o portal antigo (client/, dados no navegador) saiu; cliente usa o Portal do Cliente
     else window.location.href = base + 'portal/';
