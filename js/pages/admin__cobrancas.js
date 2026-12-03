@@ -33,7 +33,7 @@
 })();
 /* ── fim do bloco gerado ── */
 
-        const session = auth.protect(['admin', 'superadmin']);
+        const session = auth.protect(['admin', 'superadmin', 'financeiro']);
         const CORA_API = ''; // mesma origem (/api/...)
 
         let cobrancas = [];

@@ -19,7 +19,7 @@ module.exports = function registrar(app, { path, requireRole, dbAll, dbGet, dbRu
 // ═══════════════════════════════════════════
 
 // SECURITY HARDENING 2 — V02: rotas financeiras restritas a admin/financeiro/superadmin
-app.post('/api/faturas', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.post('/api/faturas', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { chamadoId, clienteId, itens, userId } = req.body;
         if (!chamadoId || !clienteId || !itens || !itens.length) {
@@ -32,7 +32,7 @@ app.post('/api/faturas', requireRole('admin', 'superadmin', 'financeiro', 'tech'
     }
 });
 
-app.get('/api/faturas', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/faturas', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { clienteId, status, page, size } = req.query;
         const pSize = parseInt(size) || 50;
@@ -44,7 +44,7 @@ app.get('/api/faturas', requireRole('admin', 'superadmin', 'financeiro', 'tech')
     }
 });
 
-app.get('/api/faturas/:id', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/faturas/:id', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const fat = await manager.buscarFatura(req.params.id);
         if (!fat) return res.status(404).json({ success: false, error: 'Fatura não encontrada' });
@@ -102,7 +102,7 @@ app.post('/api/cobrancas/emitir', requireRole('admin', 'superadmin', 'financeiro
 
 // ── Listar Cobranças (Requisito 4: page/size) ──
 // SECURITY HARDENING 2 — V02: listagem restrita (admin/financeiro/tech)
-app.get('/api/cobrancas', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { clientId, status, page, size, limit, offset } = req.query;
         
@@ -125,7 +125,7 @@ app.get('/api/cobrancas', requireRole('admin', 'superadmin', 'financeiro', 'tech
 
 // ── Estatísticas para Gráficos ──
 // SECURITY HARDENING 2 — V02
-app.get('/api/cobrancas/stats', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/stats', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         // Volume por mês (últimos 6 meses)
         const volumeMensal = await dbAll(`
@@ -155,20 +155,20 @@ app.get('/api/cobrancas/stats', requireRole('admin', 'superadmin', 'financeiro',
 
 // ── Relatórios ──
 // SECURITY HARDENING 2 — V02
-app.get('/api/cobrancas/aging', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/aging', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const report = await manager.getAgingReport();
         res.json({ success: true, data: report });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-app.get('/api/cobrancas/summary', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/summary', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const summary = await manager.getExecutiveSummary();
         res.json({ success: true, data: summary });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
-app.get('/api/cobrancas/kpis', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/kpis', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const kpis = await manager.getKPIs();
         res.json({ success: true, data: kpis });
@@ -262,7 +262,7 @@ app.get('/api/cora/statement', requireRole('admin', 'superadmin', 'financeiro'),
 
 // ── Notificações ──
 // SECURITY HARDENING 2 — V02
-app.post('/api/cobrancas/notificacoes', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.post('/api/cobrancas/notificacoes', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { invoiceId, cobrancaId, send_sms, send_whatsapp, send_email, provider } = req.body;
         const id = cobrancaId || invoiceId;
@@ -278,7 +278,7 @@ app.post('/api/cobrancas/notificacoes', requireRole('admin', 'superadmin', 'fina
     } catch (error) { res.status(500).json({ success: false, error: error.message }); }
 });
 
-app.get('/api/cobrancas/notificacoes/:id', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/notificacoes/:id', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { provider = 'cora' } = req.query;
         const gw = await getGateway(provider);
@@ -304,7 +304,7 @@ app.post('/api/cobrancas/webhook', verifyWebhookSignature(), async (req, res) =>
 
 // ── Sync (frontend) ──
 // SECURITY HARDENING 2 — V02
-app.get('/api/cobrancas/sync', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/sync', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         // [PERF] Sync paginado — antes retornava TODAS as cobranças num único payload
         // (degrada para 50ms+ com 1000 cobranças e trava memória do navegador).
@@ -363,7 +363,7 @@ app.delete('/api/cobrancas/recorrencia/:contractId', requireRole('admin', 'super
 
 // ── Email Manual ──
 // SECURITY HARDENING 2 — V02
-app.post('/api/cobrancas/email', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.post('/api/cobrancas/email', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { cobrancaId, email } = req.body;
         if (!cobrancaId || !email) return res.status(400).json({ success: false, error: 'cobrancaId e email obrigatórios' });
@@ -387,7 +387,7 @@ app.get('/api/cobrancas/webhooks', requireRole('admin', 'superadmin', 'financeir
 
 // Autocomplete de Bancos de Referência
 // SECURITY HARDENING 2 — V02
-app.get('/api/bancos/referencia', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/bancos/referencia', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     const q = req.query.q || '';
     try {
         const rows = await dbAll(`
@@ -638,7 +638,7 @@ app.post('/api/configuracoes', requireRole('admin', 'superadmin'), async (req, r
 
 // ── Detalhe de cobrança (DEVE ficar depois das rotas nomeadas) ──
 // SECURITY HARDENING 2 — V02
-app.get('/api/cobrancas/:id', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/:id', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const cob = await manager.buscarCobranca(req.params.id);
         if (!cob) return res.status(404).json({ success: false, error: 'Cobrança não encontrada' });
@@ -655,7 +655,7 @@ app.get('/api/cobrancas/:id', requireRole('admin', 'superadmin', 'financeiro', '
 
 // ── Cobranças por contrato ──
 // SECURITY HARDENING 2 — V02
-app.get('/api/cobrancas/contrato/:cid', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cobrancas/contrato/:cid', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const data = await manager.buscarPorContrato(req.params.cid);
         res.json({ success: true, data });

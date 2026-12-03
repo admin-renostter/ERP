@@ -49,7 +49,7 @@ app.get('/api/cora/extrato', requireRole('admin', 'superadmin', 'financeiro'), a
     }
 });
 
-app.post('/api/cora/notificacoes', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.post('/api/cora/notificacoes', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { invoiceId, send_sms, send_whatsapp, send_email } = req.body;
         if (!invoiceId) return res.status(400).json({ success: false, error: 'invoiceId obrigatório' });
@@ -61,7 +61,7 @@ app.post('/api/cora/notificacoes', requireRole('admin', 'superadmin', 'financeir
     } catch (error) { res.status(500).json({ success: false, error: error.message }); }
 });
 
-app.get('/api/cora/notificacoes/:invoiceId', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cora/notificacoes/:invoiceId', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const gw = await getGateway('cora');
         const data = await gw.getNotificationStatus(req.params.invoiceId);
@@ -92,7 +92,7 @@ app.post('/api/cora/webhook/receber', verifyWebhookSignature(), async (req, res)
     }
 });
 
-app.get('/api/cora/sync', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cora/sync', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const rows = await dbAll(
             `SELECT id as cobranca_id, contract_id, client_id, gateway_charge_id as charge_id, 
@@ -111,7 +111,7 @@ app.get('/api/cora/sync', requireRole('admin', 'superadmin', 'financeiro', 'tech
     }
 });
 
-app.get('/api/cora/boletos', requireRole('admin', 'superadmin', 'financeiro', 'tech'), async (req, res) => {
+app.get('/api/cora/boletos', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
         const { contractId, status } = req.query;
         const page = parseInt(req.query.page) || 0;

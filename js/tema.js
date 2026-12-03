@@ -67,7 +67,33 @@
     return itens;
   }
 
+  /* ─── Itens do menu por perfil ───
+     Financeiro e Cobranças: Admin, Super Admin e Financeiro. CRM comercial: só Admin e Super Admin.
+     (O menu é HTML repetido em cada tela; aqui some para quem não pode. Quem barra de verdade é o servidor.) */
+  var SO_PARA = [
+    { casa: function (a) { return /(^|\/)financeiro\.html(\?|#|$)/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin', 'financeiro'] },
+    { casa: function (a) { return /(^|\/)cobrancas\.html(\?|#|$)/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin', 'financeiro'] },
+    { casa: function (a) { return /crm\.renostter\.com/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin'] },
+  ];
+  function papelAtual() {
+    try { var s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); return s && s.role ? s.role : null; } catch (e) { return null; }
+  }
+  function filtrarPorPerfil(nav) {
+    var papel = papelAtual();
+    if (!papel) return;
+    nav.querySelectorAll('a.nav-item').forEach(function (a) {
+      for (var i = 0; i < SO_PARA.length; i++) if (SO_PARA[i].casa(a) && SO_PARA[i].papeis.indexOf(papel) < 0) { a.remove(); return; }
+    });
+    // seção que ficou sem itens some junto
+    nav.querySelectorAll(':scope > .nav-section-label').forEach(function (label) {
+      var el = label.nextElementSibling, tem = false;
+      while (el && !el.classList.contains('nav-section-label')) { if (el.matches('a, .nav-item')) { tem = true; break; } el = el.nextElementSibling; }
+      if (!tem) label.remove();
+    });
+  }
+
   function aplicarMenu(nav) {
+    filtrarPorPerfil(nav);
     var lista = fechadas();
     nav.querySelectorAll(':scope > .nav-section-label').forEach(function (label) {
       if (!label.hasAttribute('data-secao')) {

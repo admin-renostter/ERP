@@ -18,7 +18,7 @@
 })();
 /* ── fim do bloco gerado ── */
 
-        const session = auth.protect(['admin', 'superadmin']);
+        const session = auth.protect(['admin', 'superadmin', 'financeiro']);
         let currentTable = 'recebidos';
         let activeClientsList = [];
 
