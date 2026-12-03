@@ -68,12 +68,14 @@
   }
 
   /* ─── Itens do menu por perfil ───
-     Financeiro e Cobranças: Admin, Super Admin e Financeiro. CRM comercial: só Admin e Super Admin.
+     Financeiro e Cobranças: Admin, Super Admin e Financeiro. CRM comercial e Dashboard PM: só Admin e Super Admin.
      (O menu é HTML repetido em cada tela; aqui some para quem não pode. Quem barra de verdade é o servidor.) */
   var SO_PARA = [
     { casa: function (a) { return /(^|\/)financeiro\.html(\?|#|$)/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin', 'financeiro'] },
     { casa: function (a) { return /(^|\/)cobrancas\.html(\?|#|$)/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin', 'financeiro'] },
     { casa: function (a) { return /crm\.renostter\.com/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin'] },
+    // Dashboard PM (projetos): só a gestão — a tela já barra os outros perfis
+    { casa: function (a) { return /(^|\/)projects\.html(\?|#|$)/.test(a.getAttribute('href') || ''); }, papeis: ['admin', 'superadmin'] },
   ];
   function papelAtual() {
     try { var s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); return s && s.role ? s.role : null; } catch (e) { return null; }

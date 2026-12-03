@@ -27,4 +27,6 @@ test('telas Financeiro e Cobranças: Admin, Super Admin e Financeiro; menu escon
     const tema = fs.readFileSync(path.join(raiz, 'js', 'tema.js'), 'utf8');
     assert.match(tema, /financeiro\\\.html[\s\S]*papeis: \['admin', 'superadmin', 'financeiro'\]/);
     assert.match(tema, /crm\\\.renostter\\\.com[\s\S]*papeis: \['admin', 'superadmin'\]/);
+    assert.match(tema, /projects\\\.html[^\n]*papeis: \['admin', 'superadmin'\]/, 'Dashboard PM só para a gestão');
+    assert.match(fs.readFileSync(path.join(raiz, 'js', 'pages', 'admin__projects.js'), 'utf8'), /auth\.protect\(\['admin', 'superadmin'\]\)/);
 });
