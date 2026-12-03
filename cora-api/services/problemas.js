@@ -417,6 +417,39 @@ async function listar(db, { tenant = 'tnt_default', agora = new Date() } = {}) {
     };
 }
 
+/**
+ * Avisos do técnico: os mesmos problemas achados pela varredura, mas só os que são DELE —
+ * SLA dos chamados atribuídos a ele, visita preventiva dos chamados dele e as próprias certificações.
+ * Sem botões de correção e sem valores (isso é da gestão); um cartão ignorado pela gestão continua valendo para o técnico.
+ */
+const DO_TECNICO = ['sla_em_risco', 'pmoc_visita_atrasada', 'certificacao_vencendo'];
+async function meus(db, { tenant = 'tnt_default', usuario = {} } = {}) {
+    if (!usuario.id) return { itens: [], total: 0, criticos: 0 };
+    const rows = await db.dbAll(`SELECT p.* FROM problemas p
+        WHERE p.tenant_id = ? AND p.status IN ('aberto', 'ignorado') AND p.verificacao IN ('sla_em_risco', 'pmoc_visita_atrasada', 'certificacao_vencendo') AND (
+            (p.verificacao = 'sla_em_risco' AND EXISTS (SELECT 1 FROM chamados ch WHERE ch.id = p.registro_id AND ch.tecnico_id = ?))
+         OR (p.verificacao = 'pmoc_visita_atrasada' AND EXISTS (SELECT 1 FROM contrato_visitas v JOIN chamados ch ON ch.id = v.chamado_id WHERE v.id = p.registro_id AND ch.tecnico_id = ?))
+         OR (p.verificacao = 'certificacao_vencendo' AND EXISTS (SELECT 1 FROM rh_certificacoes k JOIN rh_colaboradores r ON r.id = k.colaborador_id WHERE k.id = p.registro_id AND r.usuario_id = ?)))
+        LIMIT 100`, [tenant, usuario.id, usuario.id, usuario.id]);
+    const visitas = new Map();
+    for (const p of rows.filter((x) => x.verificacao === 'pmoc_visita_atrasada')) {
+        const v = await db.dbGet('SELECT chamado_id FROM contrato_visitas WHERE id = ?', [p.registro_id]);
+        if (v && v.chamado_id) visitas.set(p.registro_id, v.chamado_id);
+    }
+    const itens = rows.map((p) => {
+        const t = paraTela(p);
+        // links do app do técnico (pasta tech/): chamado e checklist PMOC; o RH não abre para ele
+        const link = p.verificacao === 'sla_em_risco' ? `tickets.html?id=${encodeURIComponent(p.registro_id)}`
+            : p.verificacao === 'pmoc_visita_atrasada' && visitas.get(p.registro_id) ? `pmoc-visita.html?chamado=${encodeURIComponent(visitas.get(p.registro_id))}`
+                : null;
+        return {
+            id: t.id, area: t.area, titulo: t.titulo, detalhe: String(t.detalhe || '').replace(/ · sem técnico$/, ''),
+            gravidade: t.gravidade, gravidade_rotulo: t.gravidade_rotulo, link, aberto_em: t.aberto_em,
+        };
+    }).sort((a, b) => (RANK[a.gravidade] ?? 9) - (RANK[b.gravidade] ?? 9) || String(a.aberto_em).localeCompare(String(b.aberto_em)));
+    return { itens, total: itens.length, criticos: itens.filter((p) => p.gravidade === 'critica').length };
+}
+
 async function buscar(db, tenant, id) {
     const p = await db.dbGet(`SELECT * FROM problemas WHERE id = ? AND tenant_id = ?`, [id, tenant]);
     if (!p) throw erro('NAO_ENCONTRADO', 'Problema não encontrado.', 404);
@@ -649,4 +682,4 @@ async function rotinaRelatorio(db, { agora = new Date() } = {}) {
     return { enviado: !!res && res.mode !== 'falhou', mes };
 }
 
-module.exports = { relatorio, rotinaRelatorio, VERIFICACOES, ACOES, varrer, rotina, alertarCriticos, listar, ignorar, explicar, prepararAcao, executarAcao, _usarCarteiro };
+module.exports = { relatorio, rotinaRelatorio, VERIFICACOES, ACOES, DO_TECNICO, varrer, rotina, alertarCriticos, listar, meus, ignorar, explicar, prepararAcao, executarAcao, _usarCarteiro };

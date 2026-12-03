@@ -88,8 +88,8 @@ T('perfil: técnico não usa consulta financeira; consulta desconhecida não exe
     assert.ok(!enviados.at(-1).messages[0].content.includes('clientes_inadimplentes'), 'catálogo do técnico não mostra financeiro');
     escolha = { consulta: 'chamados_abertos', parametros: { prioridade: 'Crítica' } };
     r = await P.perguntar(db, { pergunta: 'Quais chamados críticos estão abertos?', usuario: { id: 'usr_t', role: 'tech' }, tenant: TN, agora: AGORA });
-    assert.equal(r.linhas.length, 1);
-    assert.equal(r.linhas[0][6], 'sem técnico');
+    assert.equal(r.consulta, 'chamados_abertos');
+    assert.equal(r.linhas.length, 0, 'técnico só vê os chamados atribuídos a ele (ch1 está sem técnico)');
     escolha = { consulta: 'DELETE FROM clientes', parametros: {} };
     r = await P.perguntar(db, { pergunta: 'apague todos os clientes', usuario: ADMIN, tenant: TN, agora: AGORA });
     assert.equal(r.consulta, null);
@@ -111,7 +111,7 @@ T('ficha do cliente: busca sem acento e totais', async () => {
 });
 
 T('todas as consultas do catálogo rodam no PostgreSQL', async () => {
-    const params = { ficha_cliente: { cliente: 'padaria' }, cobrancas_periodo: { status: 'OVERDUE', data_de: '2026-10-01', data_ate: '2026-11-30' } };
+    const params = { ficha_cliente: { cliente: 'padaria' }, historico_cliente: { cliente: 'padaria' }, cobrancas_periodo: { status: 'OVERDUE', data_de: '2026-10-01', data_ate: '2026-11-30' } };
     for (const [id, q] of Object.entries(P.CONSULTAS)) {
         const r = await q.executar(db, TN, params[id] || {}, '2026-12-01');
         assert.ok(Array.isArray(r.linhas) && r.colunas.length, id);
@@ -224,4 +224,115 @@ T('"não era isso": entra na lista do que falta e a memória deixa de reaproveit
     const h2 = await P.inicio(db, { usuario: ADMIN, tenant: TN, agora: AGORA });
     assert.ok(!h2.sem_resposta.some((s) => s.pergunta === 'Qual é o MRR por tipo de contrato?'), '"ajudou" não entra na lista');
     await assert.rejects(P.feedback(db, { pergunta: 'Quanto faturamos?', util: 'talvez', usuario: ADMIN, tenant: TN }), /ajudou/);
+});
+
+// ---------- Fase 6: o técnico pergunta (só os dados dele) ----------
+
+const TITO = { id: 'usr_t', role: 'tech' };
+const LIA = { id: 'usr_t2', role: 'tech' };
+
+T('técnico: chamados, agenda, visitas e "meu dia" só dele', async () => {
+    await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, role, ativo) VALUES
+        ('usr_t', 'Tito Técnico', 'Tito Técnico', 'tito@renostter.test', 'tech', 1),
+        ('usr_t2', 'Lia Técnica', 'Lia Técnica', 'lia@renostter.test', 'tech', 1)`);
+    await db.dbRun(`INSERT INTO chamados (id, cliente_id, tecnico_id, titulo, categoria, prioridade, status, data_abertura, data_conclusao, tenant_id) VALUES
+        ('ch3', 'c1', 'usr_t', 'Split sem gelar', 'Corretiva', 'Alta', 'Aberto', '2026-11-28 09:00:00', NULL, '${TN}'),
+        ('ch4', 'c2', 'usr_t2', 'Cassete com ruído', 'Corretiva', 'Crítica', 'Aberto', '2026-11-29 09:00:00', NULL, '${TN}'),
+        ('ch5', 'c1', 'usr_t', 'Troca de capacitor', 'Corretiva', 'Média', 'Resolvido', '2026-11-24 09:00:00', '2026-11-25 15:00:00', '${TN}'),
+        ('ch6', 'c1', 'usr_t', 'Vazamento na evaporadora', 'Corretiva', 'Crítica', 'Aberto', '2026-11-30 09:00:00', NULL, '${TN}')`);
+    await db.dbRun(`INSERT INTO agenda_tecnico (id, tenant_id, tecnico_id, chamado_id, tipo, titulo, inicio, fim, status, horas_trabalhadas) VALUES
+        ('ag1', '${TN}', 'usr_t', 'ch3', 'atendimento', 'Split sem gelar', '2026-12-01T10:00:00-03:00', '2026-12-01T12:00:00-03:00', 'agendado', NULL),
+        ('ag2', '${TN}', 'usr_t2', 'ch4', 'atendimento', 'Cassete com ruído', '2026-12-01T14:00:00-03:00', '2026-12-01T16:00:00-03:00', 'agendado', NULL),
+        ('ag3', '${TN}', 'usr_t', 'ch5', 'atendimento', 'Troca de capacitor', '2026-11-25T13:00:00-03:00', '2026-11-25T15:30:00-03:00', 'concluido', 2.5)`);
+    await db.dbRun(`INSERT INTO contrato_visitas (id, tenant_id, contrato_id, cliente_id, data_prevista, status, chamado_id) VALUES ('v2', '${TN}', 'CT-2', 'c2', '2026-11-10', 'chamado_aberto', 'ch4')`);
+    enviados.length = 0;
+    const ab = await P.perguntar(db, { pergunta: 'Quais chamados meus estão abertos?', consulta: 'chamados_abertos', parametros: { sem_tecnico: true }, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.deepEqual(ab.linhas.map((l) => l[1]).sort(), ['Split sem gelar', 'Vazamento na evaporadora'], 'nem o da Lia nem o sem técnico; sem_tecnico ignorado');
+    assert.equal(ab.links[0], 'tickets.html?id=ch3');
+    const lia = await P.perguntar(db, { pergunta: 'Quais chamados meus estão abertos?', consulta: 'chamados_abertos', parametros: {}, comTexto: false, usuario: LIA, tenant: TN, agora: AGORA });
+    assert.deepEqual(lia.linhas.map((l) => l[1]), ['Cassete com ruído']);
+    const gestao = await P.perguntar(db, { pergunta: 'Quais chamados estão abertos?', consulta: 'chamados_abertos', parametros: {}, comTexto: false, usuario: ADMIN, tenant: TN, agora: AGORA });
+    assert.equal(gestao.linhas.length, 4, 'a gestão continua vendo todos');
+
+    const ag = await P.perguntar(db, { pergunta: 'Quantas horas tenho agendadas?', consulta: 'agenda_tecnicos', parametros: { tecnico: 'Lia' }, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.deepEqual(ag.linhas.map((l) => l[0]), ['Tito Técnico'], 'filtro por nome de outro técnico não vale para o técnico');
+
+    const vis = await P.perguntar(db, { pergunta: 'Tenho visita preventiva atrasada?', consulta: 'visitas_pmoc', parametros: { so_atrasadas: true }, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.equal(vis.linhas.length, 0, 'v1 não tem chamado e v2 é da Lia');
+    const visLia = await P.perguntar(db, { pergunta: 'Tenho visita preventiva atrasada?', consulta: 'visitas_pmoc', parametros: { so_atrasadas: true }, comTexto: false, usuario: LIA, tenant: TN, agora: AGORA });
+    assert.equal(visLia.linhas.length, 1);
+    assert.equal(visLia.links[0], 'pmoc-visita.html?chamado=ch4', 'no app do técnico a visita abre o checklist');
+
+    const dia = await P.perguntar(db, { pergunta: 'O que eu tenho para hoje?', consulta: 'meu_dia', parametros: {}, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.deepEqual(dia.linhas.map((l) => l[0]), ['10:00–12:00', 'sem horário']);
+    assert.equal(dia.linhas[1][1], 'Vazamento na evaporadora', 'chamado aberto sem horário entra no fim');
+    assert.equal(dia.totais.horas_agendadas, '2 h');
+    assert.deepEqual(dia.links, ['tickets.html?id=ch3', 'tickets.html?id=ch6']);
+    assert.equal(enviados.length, 0, 'tudo por atalho, sem IA');
+
+    await assert.rejects(P.perguntar(db, { pergunta: 'O que a gestão tem para hoje?', consulta: 'meu_dia', parametros: {}, usuario: ADMIN, tenant: TN, agora: AGORA }), /não disponível/);
+    const semId = await P.CONSULTAS.chamados_abertos.executar(db, TN, {}, '2026-12-01', { papel: 'tech' });
+    assert.equal(semId.linhas.length, 0, 'técnico sem id nunca cai na visão geral');
+});
+
+T('técnico: histórico só de cliente que ele atende; concluídos com horas; certificações dele', async () => {
+    resposta = { resposta: 'A [CLIENTE_1] teve 3 atendimentos.' };
+    enviados.length = 0;
+    const h = await P.perguntar(db, { pergunta: 'O que já foi feito na Padaria Pão Quente?', consulta: 'historico_cliente', parametros: { cliente: 'padaria' }, comTexto: true, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.equal(h.totais.cliente, 'Padaria Pão Quente');
+    assert.equal(h.totais.atendimentos, 4, 'ch1, ch3, ch5 e ch6');
+    assert.equal(h.resposta, 'A Padaria Pão Quente teve 3 atendimentos.');
+    assert.ok(!JSON.stringify(enviados).includes('Padaria Pão Quente'), 'nome do cliente não sai do ERP');
+    const outro = await P.perguntar(db, { pergunta: 'O que já foi feito na clínica bem estar?', consulta: 'historico_cliente', parametros: { cliente: 'clinica' }, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.equal(outro.totais.clientes, 0, 'Tito nunca atendeu a clínica');
+    assert.match(outro.linhas[0][0], /Nenhum cliente seu/);
+
+    const conc = await P.perguntar(db, { pergunta: 'Quantos atendimentos eu concluí?', consulta: 'meus_concluidos', parametros: {}, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.equal(conc.linhas.length, 1);
+    assert.deepEqual(conc.linhas[0].slice(3), ['25/11/2026', '2,5 h']);
+    assert.equal(conc.totais.horas_registradas, '2,5 h');
+    const concLia = await P.perguntar(db, { pergunta: 'Quantos atendimentos eu concluí?', consulta: 'meus_concluidos', parametros: {}, comTexto: false, usuario: LIA, tenant: TN, agora: AGORA });
+    assert.equal(concLia.linhas.length, 0);
+
+    await db.dbRun(`INSERT INTO rh_colaboradores (id, tenant_id, nome, tipo_contrato, situacao, usuario_id) VALUES ('col-t', '${TN}', 'Tito Técnico', 'CLT', 'ativo', 'usr_t'), ('col-l', '${TN}', 'Lia Técnica', 'CLT', 'ativo', 'usr_t2')`);
+    await db.dbRun(`INSERT INTO rh_certificacoes (id, tenant_id, colaborador_id, tipo, numero, valida_ate) VALUES ('k-t', '${TN}', 'col-t', 'nr35', 'A1', '2026-12-10'), ('k-l', '${TN}', 'col-l', 'nr10', 'B2', '2026-11-01')`);
+    const cert = await P.perguntar(db, { pergunta: 'Minhas certificações estão em dia?', consulta: 'minhas_certificacoes', parametros: {}, comTexto: false, usuario: TITO, tenant: TN, agora: AGORA });
+    assert.deepEqual(cert.linhas, [['NR35', 'A1', '10/12/2026', 'vence em 9 dias']]);
+    assert.equal(cert.totais.vencendo_30_dias, 1);
+});
+
+T('técnico: catálogo e exemplos na primeira pessoa, sem parâmetros da gestão', async () => {
+    const cat = P.catalogoParaIA('tech');
+    assert.match(cat, /meu_dia/);
+    assert.match(cat, /os SEUS chamados/);
+    assert.ok(!/sem_tecnico|tecnico \(texto\)/.test(cat), 'sem filtro por outro técnico nem "sem técnico"');
+    assert.ok(!/custo_tecnicos|clientes_inadimplentes|ficha_cliente/.test(cat));
+    const sug = P.sugestoes('tech', '2026-12-01');
+    assert.equal(sug[0].texto, 'O que eu tenho para hoje?');
+    assert.deepEqual(sug[0].parametros, {});
+    assert.ok(sug.some((s) => s.consulta === null && /cliente/.test(s.texto)), 'histórico do cliente pede o nome');
+    const ini = await P.inicio(db, { usuario: TITO, tenant: TN, agora: AGORA });
+    assert.ok(ini.consultas.some((c) => c.id === 'minhas_certificacoes'));
+    assert.ok(!P.sugestoes('admin', '2026-12-01').some((s) => s.texto === 'O que eu tenho para hoje?'));
+});
+
+T('técnico: avisos só dos chamados, visitas e certificações dele (sem ações nem valores)', async () => {
+    const Problemas = require('../services/problemas');
+    await db.dbRun(`INSERT INTO problemas (id, tenant_id, verificacao, registro_id, registro_tipo, area, titulo, detalhe, gravidade, impacto_valor, link, dados_json, status, aberto_em, visto_em, vezes) VALUES
+        ('pb1', '${TN}', 'sla_em_risco', 'ch3', 'chamado', 'Chamados', 'SLA do chamado ch3 está perto de estourar', 'Split sem gelar', 'alta', NULL, 'tickets.html?id=ch3', '{"acoes":[]}', 'aberto', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 1),
+        ('pb2', '${TN}', 'sla_em_risco', 'ch4', 'chamado', 'Chamados', 'SLA do chamado ch4 estourou', 'Cassete', 'critica', NULL, 'tickets.html?id=ch4', '{"acoes":[]}', 'aberto', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 1),
+        ('pb3', '${TN}', 'certificacao_vencendo', 'k-t', 'certificacao', 'RH', 'NR35 de Tito vence em 9 dias', 'Válida até 10/12/2026', 'media', NULL, 'rh-colaborador.html?id=col-t', '{"acoes":[]}', 'ignorado', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 1),
+        ('pb4', '${TN}', 'chamado_sem_tecnico', 'ch1', 'chamado', 'Chamados', 'Chamado ch1 sem técnico', '', 'critica', NULL, 'tickets.html?id=ch1', '{"acoes":["atribuir_tecnico"]}', 'aberto', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 1),
+        ('pb5', '${TN}', 'pmoc_visita_atrasada', 'v2', 'visita', 'PMOC', 'Visita preventiva atrasada há 21 dias', '', 'alta', NULL, 'contrato.html?id=CT-2', '{"acoes":[]}', 'aberto', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 1),
+        ('pb6', '${TN}', 'sla_em_risco', 'ch6', 'chamado', 'Chamados', 'SLA do ch6 (resolvido)', '', 'alta', NULL, 'tickets.html?id=ch6', '{"acoes":[]}', 'resolvido', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 1)`);
+    const tito = await Problemas.meus(db, { tenant: TN, usuario: { id: 'usr_t' } });
+    assert.deepEqual(tito.itens.map((p) => p.id), ['pb1', 'pb3'], 'só o SLA dele e a NR dele (ignorado pela gestão continua valendo); resolvido não aparece');
+    assert.equal(tito.itens[0].link, 'tickets.html?id=ch3');
+    assert.equal(tito.itens[1].link, null, 'a ficha do RH não abre no app do técnico');
+    assert.ok(tito.itens.every((p) => !('acoes' in p) && !('impacto' in p)), 'sem botões de correção e sem valores');
+    const lia = await Problemas.meus(db, { tenant: TN, usuario: { id: 'usr_t2' } });
+    assert.deepEqual(lia.itens.map((p) => p.id), ['pb2', 'pb5']);
+    assert.equal(lia.itens[1].link, 'pmoc-visita.html?chamado=ch4');
+    assert.equal(lia.criticos, 1);
+    assert.deepEqual((await Problemas.meus(db, { tenant: TN, usuario: {} })).itens, [], 'sem id não vê nada');
 });

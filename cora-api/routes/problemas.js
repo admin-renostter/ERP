@@ -1,6 +1,7 @@
 /**
  * Pergunte ao ERP — problemas achados pelo ERP e as correções em dois cliques (Admin e Super Admin).
  *   GET  /api/problemas                              cartões abertos, por gravidade e valor em jogo
+ *   GET  /api/problemas/meus                         (Técnico) avisos só dos chamados/visitas/certificações dele, sem ações
  *   GET  /api/problemas/relatorio?mes=AAAA-MM          resumo do mês: abertos, resolvidos, tempo médio, correções, recuperado
  *   POST /api/problemas/verificar                    roda as verificações agora (sem IA)
  *   POST /api/problemas/:id/ignorar                  { dias } esconde o cartão por alguns dias
@@ -28,6 +29,9 @@ function responder(fn) {
         }
     };
 }
+
+// técnico: só os avisos dos chamados, visitas e certificações dele (sem ações) — antes da trava da gestão
+router.get('/meus', requireRole('tech'), responder((req) => Problemas.meus(db, { tenant: tenantDe(req), usuario: usuarioDe(req) })));
 
 router.use(GESTAO);
 router.get('/', responder((req) => Problemas.listar(db, { tenant: tenantDe(req) })));

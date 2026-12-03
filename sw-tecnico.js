@@ -4,9 +4,10 @@
  *  - GET /api/agenda/minha, /api/pmoc-visitas/...: rede primeiro, última resposta em cache como reserva.
  * POST/PATCH nunca passam pelo cache (a fila offline cuida deles em js/offline-tecnico.js).
  */
-const VERSAO = 'tecnico-v2';
-const BASICOS = ['tech/agenda.html', 'tech/tickets.html', 'tech/pmoc-visita.html', 'css/global.css', 'js/tema.js', 'js/api-auth.js', 'js/csp-events.js',
-    'js/offline-tecnico.js', 'js/pages/tech-agenda.js', 'js/pages/pmoc-visita.js', 'manifest-tecnico.webmanifest', 'assets/icone-tecnico.svg'];
+const VERSAO = 'tecnico-v3';
+// tech/pergunte.html abre sem internet só para avisar que precisa de conexão (as respostas não ficam em cache)
+const BASICOS = ['tech/agenda.html', 'tech/tickets.html', 'tech/pmoc-visita.html', 'tech/pergunte.html', 'css/global.css', 'js/tema.js', 'js/api-auth.js', 'js/csp-events.js',
+    'js/offline-tecnico.js', 'js/pages/tech-agenda.js', 'js/pages/pmoc-visita.js', 'js/pages/tech-pergunte.js', 'manifest-tecnico.webmanifest', 'assets/icone-tecnico.svg'];
 
 self.addEventListener('install', (ev) => {
     const base = self.registration.scope;

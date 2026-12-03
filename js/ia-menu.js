@@ -6,11 +6,13 @@
     if (!nav || nav.querySelector('a[href="pergunte.html"]')) return;
     var s = null;
     try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
-    if (!s || ['admin', 'superadmin', 'financeiro'].indexOf(s.role) < 0) return;
+    // gestão e financeiro no admin/; o técnico no app dele (tech/pergunte.html, só os dados dele)
+    var tecnico = /\/tech\//.test(location.pathname);
+    if (!s || (tecnico ? ['tech', 'tecnico'] : ['admin', 'superadmin', 'financeiro']).indexOf(s.role) < 0) return;
     var a = document.createElement('a');
-    a.className = 'nav-item';
+    a.className = 'nav-item' + (/pergunte\.html$/.test(location.pathname) ? ' active' : '');
     a.href = 'pergunte.html';
-    a.title = 'Pergunte sobre contratos, cobranças, contas e chamados';
+    a.title = tecnico ? 'Pergunte sobre o seu dia, os seus chamados e os clientes que você atende' : 'Pergunte sobre contratos, cobranças, contas e chamados';
     a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
       + '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg>'
       + '<span>Pergunte ao ERP</span>';

@@ -210,7 +210,8 @@ const auth = {
             return null;
         }
         // superadmin has access everywhere that admin has access
-        const effectiveRole = session.role === 'superadmin' ? 'admin' : session.role;
+        // o servidor grava o técnico como 'tech'; as telas antigas pedem 'tecnico' (são o mesmo perfil)
+        const effectiveRole = session.role === 'superadmin' ? 'admin' : session.role === 'tech' ? 'tecnico' : session.role;
         if (allowedRoles && !allowedRoles.includes(session.role) && !allowedRoles.includes(effectiveRole)) {
             window.location.href = rootPath() + 'index.html';
             return null;
@@ -220,7 +221,7 @@ const auth = {
 
     isAdmin() { const s = this.current(); return ['admin', 'superadmin'].includes(s?.role); },
     isSuperAdmin() { const s = this.current(); return s?.role === 'superadmin'; },
-    isTecnico() { const s = this.current(); return s?.role === 'tecnico'; },
+    isTecnico() { const s = this.current(); return s?.role === 'tecnico' || s?.role === 'tech'; },
     isCliente() { const s = this.current(); return s?.role === 'cliente'; },
     isStaff() { const s = this.current(); return ['admin', 'tecnico', 'superadmin'].includes(s?.role); },
 };
