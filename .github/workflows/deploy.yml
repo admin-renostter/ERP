@@ -1,9 +1,7 @@
 name: Deploy to VPS
 
 on:
-  push:
-    branches:
-      - main
+  # push: { branches: [main] }   # religar depois de validar 2-3 deploys manuais
   workflow_dispatch:
 
 # Um deploy por vez: um push novo espera o anterior terminar.
