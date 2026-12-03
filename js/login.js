@@ -76,7 +76,8 @@ function concluirLogin(session) {
     }
     // Onda 1: perfis com 2FA obrigatório ainda sem ativar vão para a tela de Segurança
     if (session.twofaPendente && session.role !== 'cliente') {
-      window.location.href = 'admin/seguranca.html?ativar=1';
+      // técnico usa a tela dentro do app dele (menu do técnico); a equipe do escritório, a do admin
+      window.location.href = (session.role === 'tech' || session.role === 'tecnico' ? 'tech' : 'admin') + '/seguranca.html?ativar=1';
       return;
     }
     redirectToDashboard(session.role);

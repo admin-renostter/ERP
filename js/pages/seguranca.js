@@ -103,6 +103,11 @@
     var s = auth.current();
     if (!s || !s.accessToken) { location.href = '../index.html'; return; }
     if ($('sidebarUserName')) $('sidebarUserName').textContent = s.name || 'Usuário';
+    var PAPEL = { superadmin: 'Super Admin', admin: 'Administrador', financeiro: 'Financeiro', rh: 'RH', tech: 'Técnico', tecnico: 'Técnico' };
+    if ($('sidebarUserRole') && PAPEL[s.role]) $('sidebarUserRole').textContent = PAPEL[s.role];
+    if ($('sidebarAvatar') && s.name) $('sidebarAvatar').textContent = String(s.name).charAt(0).toUpperCase();
   }
+  // menu no celular (tech/seguranca.html tem o botão)
+  if ($('hamburger')) $('hamburger').addEventListener('click', function () { var sb = $('sidebar'); if (sb) sb.classList.toggle('open'); });
   carregar().then(function (s) { if (s && !s.ativo && /ativar=1/.test(location.search)) iniciar(); });
 })();
