@@ -317,6 +317,28 @@ const VERIFICACOES = {
             });
         },
     },
+    // Comercial integrado (Fase 1): usa o último saldo do banco gravado pelo resumo das 07:30 (não consulta o banco aqui).
+    caixa_projetado_baixo: {
+        area: 'Financeiro', titulo: 'Caixa projetado abaixo do mínimo',
+        async detectar(db, t, { agora }) {
+            const Caixa = require('./financeiro/caixa');
+            const saldo = await Caixa.saldoAtual(db, { tenant: t, agora });
+            if (!saldo) return [];
+            const p = await Caixa.projecao(db, { tenant: t, agora, saldo: saldo.saldo });
+            if (!p.alerta) return [];
+            const h = p[p.alerta];
+            const prazo = p.alerta === 'd7' ? '7' : '30';
+            return [{
+                registro_tipo: 'caixa', registro_id: 'caixa',
+                titulo: `Caixa projetado para ${prazo} dias: ${brl(h.saldo)} (mínimo ${brl(p.minimo)})`,
+                detalhe: `Saldo nos bancos ${brl(saldo.saldo)}${saldo.fresco ? '' : ' (último conhecido)'} · entra ${brl(h.entradas.valor)} · sai ${brl(h.saidas.valor)} até ${dataBr(h.ate)}`,
+                gravidade: p.alerta === 'd7' ? 'critica' : 'alta', impacto_valor: Math.max(0, p.minimo - h.saldo),
+                link: 'financeiro.html',
+                dados: { prazo_dias: Number(prazo), saldo_atual: saldo.saldo, saldo_projetado: h.saldo, minimo: p.minimo, entradas: h.entradas.valor, saidas: h.saidas.valor, ate: h.ate },
+                acoes: [],
+            }];
+        },
+    },
 };
 
 /* ---------- varredura ---------- */

@@ -675,6 +675,17 @@ const STATEMENTS = [
     `ALTER TABLE fin_fluxo_caixa ADD COLUMN IF NOT EXISTS conta_id INTEGER`,
     `ALTER TABLE fin_fluxo_caixa ADD COLUMN IF NOT EXISTS origem TEXT`,
     `CREATE UNIQUE INDEX IF NOT EXISTS ux_fin_caixa_conta ON fin_fluxo_caixa(conta_id) WHERE conta_id IS NOT NULL`,
+    // Comercial integrado (Fase 1): saldo consultado no banco (services/financeiro/caixa.js) e etiqueta de inadimplente no CRM
+    `CREATE TABLE IF NOT EXISTS fin_saldo_banco (
+        id SERIAL PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tnt_default', provedor TEXT NOT NULL,
+        saldo NUMERIC(14, 2), consultado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), erro TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_fin_saldo_banco ON fin_saldo_banco(tenant_id, provedor, consultado_em)`,
+    `CREATE TABLE IF NOT EXISTS crm_inadimplencia (
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default', cliente_id TEXT NOT NULL, email TEXT, contato_id TEXT,
+        marcado INTEGER NOT NULL DEFAULT 0, erro TEXT, atualizado_em TIMESTAMPTZ, marcado_em TIMESTAMPTZ, desmarcado_em TIMESTAMPTZ,
+        PRIMARY KEY (tenant_id, cliente_id)
+    )`,
     // Onda 1: dados que eram só do navegador (services/colecoes.js)
     `CREATE TABLE IF NOT EXISTS erp_colecoes (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
