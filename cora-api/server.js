@@ -275,7 +275,7 @@ const cspDirectives = {
     fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
     workerSrc: ["'self'", "blob:"],  // leitor de PDF (pdf.js) da importação de estoque
     objectSrc: ["'none'"],
-    mediaSrc: ["'self'"],
+    mediaSrc: ["'self'", "blob:"],  // prévia da gravação de reunião (admin/reunioes.html)
     frameSrc: ["'none'"],
     frameAncestors: ["'none'"],
     baseUri: ["'self'"],
@@ -399,7 +399,9 @@ app.use(express.json({
 const PRAZO_IA_MS = 55_000;
 app.use((req, res, next) => {
     const ehIa = req.path.startsWith('/api/ia/') || req.path.startsWith('/api/problemas');
-    const prazo = ehIa ? PRAZO_IA_MS : 30_000;
+    // Envio da gravação de uma reunião (até 120 MB, pelo celular pode levar minutos)
+    const ehAudio = req.method === 'POST' && req.path === '/api/reunioes';
+    const prazo = ehAudio ? 600_000 : ehIa ? PRAZO_IA_MS : 30_000;
     res.setTimeout(prazo, () => {
         if (!res.headersSent) {
             console.warn(`[Timeout] ${req.method} ${req.path} após ${prazo / 1000}s`);
@@ -485,6 +487,7 @@ app.use('/api/contratos-config', require('./routes/contratos-config'));
 // IA do ERP (FreeLLMAPI interno, docker-compose.ia.yml): status e teste
 app.use('/api/ia', require('./routes/ia'));
 app.use('/api/problemas', require('./routes/problemas')); // Pergunte ao ERP: problemas achados + correção em dois cliques (admin)
+app.use('/api/reunioes', require('./routes/reunioes')); // Comercial integrado: gravação, ata pela IA e tarefas no CRM
 
 // ── MCP (Sprint 6 — endpoint HTTP para OpenClaw + LLM tools) ──
 app.use('/mcp', mcpRouter);

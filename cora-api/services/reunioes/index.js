@@ -1,0 +1,310 @@
+/**
+ * Comercial integrado — Fase 2: reuniões comerciais com ata automática.
+ *
+ * Fluxo (tela admin/reunioes.html):
+ *   1. Gravar (computador ou celular) ou enviar um arquivo de áudio, SÓ com o consentimento confirmado;
+ *      sem consentimento, a reunião entra só com anotações escritas.
+ *   2. Rotina (a cada 2 min): transcreve no próprio servidor (transcricao.js) e APAGA O ÁUDIO em seguida;
+ *      a IA escreve a ata (ata.js). Status: recebida → transcrita → aguardando_revisao (ou erro, com nova tentativa).
+ *   3. A pessoa revisa e corrige a ata na tela e aprova.
+ *   4. Aprovada: cada ação da Renostter vira uma tarefa no negócio do CRM (POST /api/v1/tasks, com chave de
+ *      idempotência: repetir não duplica). Sem negócio ou sem token do CRM, a ata fica só no ERP.
+ * Retenção (diária): áudio que sobrou é apagado em REUNIOES_AUDIO_MAX_DIAS (7); transcrição em REUNIOES_TRANSCRICAO_DIAS (365).
+ */
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const Ata = require('./ata');
+const Transcricao = require('./transcricao');
+
+const STATUS = ['recebida', 'transcrita', 'aguardando_revisao', 'aprovada', 'enviada_crm', 'erro'];
+const MAX_TENTATIVAS = 4;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function erro(codigo, msg, status = 400) { return Object.assign(new Error(msg), { code: codigo, status }); }
+const novoId = () => `reu_${crypto.randomBytes(8).toString('hex')}`;
+const pasta = () => process.env.REUNIOES_DIR || path.join(__dirname, '..', '..', 'uploads', 'reunioes');
+const appUrl = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const crmBase = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+const txt = (v, max) => (v == null ? null : String(v).trim().slice(0, max) || null);
+function hojeSP(agora = new Date()) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora);
+}
+
+/* ---------- envio (os testes trocam) ---------- */
+let enviarCrm = (url, opts) => fetch(url, opts);
+let carteiro = (m) => require('../Mailer').enviarEmail(m);
+function _usar({ fetchCrm, mailer } = {}) {
+    enviarCrm = fetchCrm || ((url, opts) => fetch(url, opts));
+    carteiro = mailer || ((m) => require('../Mailer').enviarEmail(m));
+}
+
+/** Aceita o link do negócio no CRM (…/app/kanban/…?lead=<uuid>, …/leads/<uuid>) ou o próprio id. */
+function leadDoTexto(v) {
+    const m = String(v || '').match(UUID);
+    return m ? m[0].toLowerCase() : null;
+}
+
+const EXT = { 'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a', 'audio/mpeg': '.mp3', 'audio/mp3': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/aac': '.aac', 'video/webm': '.webm', 'video/mp4': '.m4a' };
+
+/** Nova reunião. `arquivo` = { buffer, mimetype, size } (multer) ou nada (só anotações). */
+async function criar(db, { tenant = 'tnt_default', usuario = {}, campos = {}, arquivo = null, agora = new Date() } = {}) {
+    const consentiu = ['sim', 'true', '1', true].includes(campos.consentimento);
+    const anotacoes = txt(campos.anotacoes, 60000);
+    if (arquivo && !consentiu) throw erro('REUNIAO_SEM_CONSENTIMENTO', 'Só é possível enviar a gravação com o consentimento do cliente confirmado. Sem consentimento, registre a reunião com anotações.');
+    if (!arquivo && !anotacoes) throw erro('REUNIAO_VAZIA', 'Envie a gravação ou escreva as anotações da reunião.');
+    const mime = String((arquivo && arquivo.mimetype) || '').split(';')[0].toLowerCase();
+    if (arquivo && !EXT[mime]) throw erro('REUNIAO_FORMATO', 'Formato de áudio não aceito. Use webm, ogg, m4a, mp3 ou wav.');
+    if (arquivo && (!arquivo.buffer || arquivo.buffer.length < 1000)) throw erro('REUNIAO_AUDIO_VAZIO', 'A gravação veio vazia. Grave de novo ou envie o arquivo.');
+    const crmTexto = txt(campos.crm_lead, 500);
+    const lead = leadDoTexto(crmTexto);
+    if (crmTexto && !lead) throw erro('REUNIAO_NEGOCIO', 'Não reconheci o negócio do CRM. Cole o link do negócio (abra o card no CRM e copie o endereço) ou deixe em branco.');
+
+    const id = novoId();
+    let caminho = null;
+    if (arquivo) {
+        await fs.promises.mkdir(pasta(), { recursive: true, mode: 0o700 });
+        caminho = path.join(pasta(), `${id}${EXT[mime]}`);
+        await fs.promises.writeFile(caminho, arquivo.buffer, { mode: 0o600 });
+    }
+    const consentimentoTexto = consentiu
+        ? `Consentimento confirmado por ${usuario.nome || 'usuário'} em ${agora.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}${campos.consentimento_como ? ` (${txt(campos.consentimento_como, 200)})` : ''}`
+        : null;
+    await db.dbRun(`INSERT INTO reunioes (id, tenant_id, titulo, cliente, crm_lead_id, modalidade, data_reuniao, responsavel_id, responsavel_nome, participantes,
+            consentimento, consentimento_texto, anotacoes, audio_caminho, audio_mime, audio_bytes, duracao_seg, status, tentativas, criado_em, atualizado_em)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`, [
+        id, tenant, txt(campos.titulo, 200) || 'Reunião comercial', txt(campos.cliente, 200), lead,
+        campos.modalidade === 'presencial' ? 'presencial' : 'online', /^\d{4}-\d{2}-\d{2}$/.test(String(campos.data || '')) ? campos.data : hojeSP(agora),
+        usuario.id || null, usuario.nome || null, txt(campos.participantes, 1000),
+        consentiu ? 1 : 0, consentimentoTexto, anotacoes, caminho, arquivo ? mime : null, arquivo ? arquivo.buffer.length : null,
+        Number.isFinite(Number(campos.duracao_seg)) ? Math.round(Number(campos.duracao_seg)) : null,
+        arquivo ? 'recebida' : 'transcrita', agora, agora]);
+    await auditar(db, tenant, id, 'criada', usuario, arquivo ? 'com gravação' : 'só anotações');
+    return obter(db, { tenant, id });
+}
+
+async function auditar(db, tenant, id, acao, usuario, detalhe) {
+    try {
+        await db.dbRun(`INSERT INTO logs_auditoria (entidade, entidade_id, acao, user_id, user_name, detalhes_json, created_at)
+            VALUES ('reuniao', ?, ?, ?, ?, ?, ?)`, [id, acao, (usuario && usuario.id) || null, (usuario && usuario.nome) || 'sistema', JSON.stringify({ tenant, detalhe: detalhe || null }), new Date()]);
+    } catch (_) { /* auditoria nunca derruba o fluxo */ }
+}
+
+function paraTela(r, completo) {
+    let ata = null, revisada = null;
+    try { ata = r.ata_json ? JSON.parse(r.ata_json) : null; } catch (_) { ata = null; }
+    try { revisada = r.ata_revisada_json ? JSON.parse(r.ata_revisada_json) : null; } catch (_) { revisada = null; }
+    const base = {
+        id: r.id, titulo: r.titulo, cliente: r.cliente, crm_lead_id: r.crm_lead_id, modalidade: r.modalidade, data: r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : null,
+        responsavel: r.responsavel_nome, status: r.status, erro: r.erro, consentimento: !!Number(r.consentimento), com_gravacao: !!r.audio_mime,
+        duracao_seg: r.duracao_seg == null ? null : Number(r.duracao_seg), criado_em: r.criado_em, aprovada_em: r.aprovada_em, crm_enviado_em: r.crm_enviado_em,
+        crm_link: r.crm_lead_id ? `${crmBase()}/app/kanban?lead=${r.crm_lead_id}` : null,
+    };
+    if (!completo) return base;
+    return { ...base, participantes: r.participantes, consentimento_texto: r.consentimento_texto, anotacoes: r.anotacoes, transcricao: r.transcricao,
+        ata: revisada || ata, ata_da_ia: ata, editada: !!revisada, ia_modelo: r.ia_modelo, aprovada_por: r.aprovada_por };
+}
+
+async function listar(db, { tenant = 'tnt_default', limite = 100 } = {}) {
+    const rows = await db.dbAll(`SELECT * FROM reunioes WHERE tenant_id = ? ORDER BY criado_em DESC LIMIT ?`, [tenant, Math.min(200, Number(limite) || 100)]);
+    return rows.map((r) => paraTela(r, false));
+}
+
+async function obter(db, { tenant = 'tnt_default', id }) {
+    const r = await db.dbGet(`SELECT * FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
+    return paraTela(r, true);
+}
+
+/** Correção da ata na tela (antes de aprovar). */
+async function salvarAta(db, { tenant = 'tnt_default', id, ata, usuario = {}, agora = new Date() }) {
+    const r = await db.dbGet(`SELECT status FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
+    if (r.status !== 'aguardando_revisao') throw erro('REUNIAO_STATUS', 'Só dá para corrigir a ata enquanto ela aguarda revisão.', 409);
+    const limpa = Ata.normalizar(ata);
+    await db.dbRun(`UPDATE reunioes SET ata_revisada_json = ?, atualizado_em = ? WHERE tenant_id = ? AND id = ?`, [JSON.stringify(limpa), agora, tenant, id]);
+    await auditar(db, tenant, id, 'ata_corrigida', usuario);
+    return obter(db, { tenant, id });
+}
+
+/** Aprova a ata (com as correções) e põe as tarefas do CRM na fila da rotina. */
+async function aprovar(db, { tenant = 'tnt_default', id, ata, usuario = {}, agora = new Date() }) {
+    const r = await db.dbGet(`SELECT * FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
+    if (r.status !== 'aguardando_revisao') throw erro('REUNIAO_STATUS', 'Esta ata não está aguardando revisão.', 409);
+    let final = ata ? Ata.normalizar(ata) : null;
+    if (!final) { try { final = JSON.parse(r.ata_revisada_json || r.ata_json); } catch (_) { final = null; } }
+    if (!final || !final.resumo) throw erro('REUNIAO_ATA_VAZIA', 'A ata está sem resumo. Escreva o resumo antes de aprovar.');
+    await db.dbRun(`UPDATE reunioes SET ata_revisada_json = ?, status = 'aprovada', aprovada_por = ?, aprovada_em = ?, tentativas = 0, erro = NULL, proxima_em = NULL, atualizado_em = ?
+        WHERE tenant_id = ? AND id = ?`, [JSON.stringify(final), usuario.nome || usuario.id || null, agora, agora, tenant, id]);
+    await auditar(db, tenant, id, 'ata_aprovada', usuario, `${final.acoes.filter((a) => a.lado === 'renostter').length} ação(ões) da Renostter`);
+    await enviarTarefas(db, { tenant, id, agora });
+    return obter(db, { tenant, id });
+}
+
+/** Volta uma reunião com erro para a fila. */
+async function reprocessar(db, { tenant = 'tnt_default', id, usuario = {}, agora = new Date() }) {
+    const r = await db.dbGet(`SELECT status, audio_caminho, transcricao, anotacoes, ata_revisada_json FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
+    if (r.status !== 'erro') throw erro('REUNIAO_STATUS', 'Só reunião com erro pode ser processada de novo.', 409);
+    const volta = r.ata_revisada_json ? 'aprovada' : (r.transcricao || r.anotacoes) ? 'transcrita' : r.audio_caminho ? 'recebida' : null;
+    if (!volta) throw erro('REUNIAO_SEM_DADOS', 'Não sobrou áudio nem texto para processar. Registre a reunião de novo.', 409);
+    await db.dbRun(`UPDATE reunioes SET status = ?, tentativas = 0, erro = NULL, proxima_em = NULL, atualizado_em = ? WHERE tenant_id = ? AND id = ?`, [volta, agora, tenant, id]);
+    await auditar(db, tenant, id, 'reprocessar', usuario);
+    return obter(db, { tenant, id });
+}
+
+/** Apaga a reunião inteira (áudio, transcrição e ata). As tarefas já criadas no CRM continuam lá. */
+async function apagar(db, { tenant = 'tnt_default', id, usuario = {} }) {
+    const r = await db.dbGet(`SELECT audio_caminho FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
+    if (r.audio_caminho) await fs.promises.unlink(r.audio_caminho).catch(() => {});
+    await db.dbRun(`DELETE FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    await auditar(db, tenant, id, 'apagada', usuario);
+    return { apagada: true };
+}
+
+/* ---------- processamento (rotina) ---------- */
+
+async function falhou(db, r, msg, agora) {
+    const tentativas = Number(r.tentativas || 0) + 1;
+    const desiste = tentativas >= MAX_TENTATIVAS;
+    await db.dbRun(`UPDATE reunioes SET tentativas = ?, erro = ?, status = ?, proxima_em = ?, atualizado_em = ? WHERE id = ?`, [
+        tentativas, String(msg).slice(0, 500), desiste ? 'erro' : r.status, new Date(agora.getTime() + Math.min(2 ** tentativas, 60) * 60000), agora, r.id]);
+    return desiste;
+}
+
+async function avisarAtaPronta(db, r) {
+    try {
+        const u = r.responsavel_id ? await db.dbGet(`SELECT email FROM usuarios WHERE id = ?`, [r.responsavel_id]) : null;
+        const para = (u && u.email) || require('../alertas').destinatarios().join(',');
+        if (!para) return;
+        const link = `${appUrl()}/admin/reunioes.html?id=${encodeURIComponent(r.id)}`;
+        await carteiro({ to: para, subject: `[ERP Renostter] Ata pronta para revisar: ${r.titulo}`.slice(0, 180),
+            html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937"><p>A ata da reunião <b>${String(r.titulo).replace(/[<>&]/g, '')}</b>${r.cliente ? ` com ${String(r.cliente).replace(/[<>&]/g, '')}` : ''} está pronta.</p><p>Revise, corrija o que precisar e aprove. Nada vai para o CRM antes da aprovação.</p><p><a href="${link}">Abrir a ata</a></p></div>`,
+            text: `A ata da reunião "${r.titulo}" está pronta para revisar: ${link}` });
+    } catch (_) { /* aviso não derruba o fluxo */ }
+}
+
+/** Um passo de uma reunião. Devolve o novo status. */
+async function processarUma(db, r, agora) {
+    if (r.status === 'recebida') {
+        try {
+            const texto = await Transcricao.transcrever(r.audio_caminho, { mime: r.audio_mime || 'audio/webm' });
+            await db.dbRun(`UPDATE reunioes SET transcricao = ?, transcrito_em = ?, status = 'transcrita', tentativas = 0, erro = NULL, proxima_em = NULL, audio_caminho = NULL, atualizado_em = ? WHERE id = ?`,
+                [texto, agora, agora, r.id]);
+            await fs.promises.unlink(r.audio_caminho).catch(() => {}); // o áudio sai do servidor assim que vira texto
+            await auditar(db, r.tenant_id, r.id, 'transcrita', null, 'áudio apagado');
+            r = { ...r, transcricao: texto, status: 'transcrita', tentativas: 0 };
+        } catch (e) {
+            await falhou(db, r, `Transcrição: ${e.message}`, agora);
+            return 'falhou';
+        }
+    }
+    if (r.status === 'transcrita') {
+        try {
+            const texto = r.transcricao || r.anotacoes;
+            const g = await Ata.gerar(texto, { data: r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : null,
+                titulo: r.titulo, cliente: r.cliente, modalidade: r.modalidade, responsavel: r.responsavel_nome, participantes: r.participantes, anotacoes: !r.transcricao });
+            await db.dbRun(`UPDATE reunioes SET ata_json = ?, ia_modelo = ?, status = 'aguardando_revisao', tentativas = 0, erro = NULL, proxima_em = NULL, atualizado_em = ? WHERE id = ?`,
+                [JSON.stringify(g.ata), g.modelo, agora, r.id]);
+            await auditar(db, r.tenant_id, r.id, 'ata_gerada', null, g.modelo);
+            await avisarAtaPronta(db, r);
+            return 'aguardando_revisao';
+        } catch (e) {
+            if (e.code === 'ATA_IA_DESLIGADA') { // sem chave: espera configurar, sem gastar tentativas
+                await db.dbRun(`UPDATE reunioes SET erro = ?, proxima_em = ?, atualizado_em = ? WHERE id = ?`, [e.message, new Date(agora.getTime() + 30 * 60000), agora, r.id]);
+                return 'sem_ia';
+            }
+            await falhou(db, r, `Ata: ${e.message}`, agora);
+            return 'falhou';
+        }
+    }
+    if (r.status === 'aprovada') return (await enviarTarefas(db, { tenant: r.tenant_id, id: r.id, agora })).status;
+    return r.status;
+}
+
+/** Rotina (a cada 2 min): até 2 reuniões por rodada (a transcrição ocupa a CPU). */
+async function rotina(db, { agora = new Date(), limite = 2 } = {}) {
+    const fila = await db.dbAll(`SELECT * FROM reunioes WHERE status IN ('recebida', 'transcrita', 'aprovada') AND (proxima_em IS NULL OR proxima_em <= ?)
+        ORDER BY criado_em LIMIT ?`, [agora, limite]);
+    const out = { processadas: 0, resultados: [] };
+    for (const r of fila) { out.resultados.push(await processarUma(db, r, agora)); out.processadas++; }
+    return out;
+}
+
+/* ---------- CRM: uma tarefa por ação da Renostter ---------- */
+
+function chaveIdempotencia(reuniaoId, i) {
+    const h = crypto.createHash('sha256').update(`${reuniaoId}:${i}`).digest('hex');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+async function enviarTarefas(db, { tenant = 'tnt_default', id, agora = new Date() }) {
+    const r = await db.dbGet(`SELECT * FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r || r.status !== 'aprovada') return { status: r ? r.status : null };
+    let ata; try { ata = JSON.parse(r.ata_revisada_json); } catch (_) { ata = null; }
+    const nossas = ata ? ata.acoes.map((a, i) => ({ a, i })).filter((x) => x.a.lado === 'renostter') : [];
+    if (!r.crm_lead_id || !process.env.CRM_API_TOKEN || !nossas.length) {
+        const nota = !r.crm_lead_id ? 'sem negócio do CRM' : !process.env.CRM_API_TOKEN ? 'CRM não configurado' : 'sem ações da Renostter';
+        await db.dbRun(`UPDATE reunioes SET status = 'enviada_crm', crm_enviado_em = ?, erro = ?, atualizado_em = ? WHERE id = ?`, [agora, `Nada enviado ao CRM (${nota}).`, agora, id]);
+        return { status: 'enviada_crm', enviadas: 0, nota };
+    }
+    const link = `${appUrl()}/admin/reunioes.html?id=${encodeURIComponent(id)}`;
+    let falhas = 0, enviadas = 0, ultimoErro = null;
+    for (const { a, i } of nossas) {
+        if (a.crm_tarefa_id) continue;
+        try {
+            const resp = await enviarCrm(`${crmBase()}/api/v1/tasks`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json', 'Idempotency-Key': chaveIdempotencia(id, i) },
+                body: JSON.stringify({
+                    title: a.descricao.slice(0, 255),
+                    description: [`Reunião "${r.titulo}"${r.cliente ? ` com ${r.cliente}` : ''}.`, a.responsavel ? `Responsável: ${a.responsavel}.` : null, `Ata completa: ${link}`].filter(Boolean).join('\n'),
+                    due_date: a.prazo ? `${a.prazo}T12:00:00-03:00` : null,
+                    lead_id: r.crm_lead_id,
+                }),
+            });
+            const corpo = await resp.text().catch(() => '');
+            if (!resp.ok) throw Object.assign(new Error(`CRM respondeu ${resp.status}: ${corpo.slice(0, 200)}`), { status: resp.status });
+            let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }
+            const d = j && j.data !== undefined ? j.data : j;
+            a.crm_tarefa_id = String((d && (d.id || (d.task && d.task.id))) || 'criada');
+            enviadas++;
+        } catch (e) {
+            falhas++; ultimoErro = e;
+            if (e.status && e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status)) break; // erro nosso: não insiste
+        }
+    }
+    await db.dbRun(`UPDATE reunioes SET ata_revisada_json = ?, atualizado_em = ? WHERE id = ?`, [JSON.stringify(ata), agora, id]);
+    if (!falhas) {
+        await db.dbRun(`UPDATE reunioes SET status = 'enviada_crm', crm_enviado_em = ?, erro = NULL, tentativas = 0, proxima_em = NULL WHERE id = ?`, [agora, id]);
+        await auditar(db, tenant, id, 'tarefas_crm', null, `${enviadas} tarefa(s) criada(s)`);
+        return { status: 'enviada_crm', enviadas };
+    }
+    const definitivo = ultimoErro && ultimoErro.status >= 400 && ultimoErro.status < 500 && ![408, 409, 429].includes(ultimoErro.status);
+    if (definitivo) {
+        await db.dbRun(`UPDATE reunioes SET status = 'erro', erro = ?, atualizado_em = ? WHERE id = ?`, [`Tarefas no CRM: ${ultimoErro.message}`.slice(0, 500), agora, id]);
+        return { status: 'erro', enviadas };
+    }
+    const desistiu = await falhou(db, r, `Tarefas no CRM: ${ultimoErro ? ultimoErro.message : 'falha'}`, agora);
+    return { status: desistiu ? 'erro' : 'aprovada', enviadas };
+}
+
+/* ---------- retenção (diária) ---------- */
+
+async function retencao(db, { agora = new Date() } = {}) {
+    const diasAudio = Math.max(1, Number(process.env.REUNIOES_AUDIO_MAX_DIAS) || 7);
+    const diasTexto = Math.max(30, Number(process.env.REUNIOES_TRANSCRICAO_DIAS) || 365);
+    const velhos = await db.dbAll(`SELECT id, audio_caminho FROM reunioes WHERE audio_caminho IS NOT NULL AND criado_em < ?`, [new Date(agora.getTime() - diasAudio * 86400000)]);
+    for (const v of velhos) {
+        await fs.promises.unlink(v.audio_caminho).catch(() => {});
+        await db.dbRun(`UPDATE reunioes SET audio_caminho = NULL, status = CASE WHEN status = 'recebida' THEN 'erro' ELSE status END,
+            erro = CASE WHEN status = 'recebida' THEN 'Áudio apagado pelo prazo de guarda sem ter sido transcrito.' ELSE erro END WHERE id = ?`, [v.id]);
+    }
+    const r = await db.dbRun(`UPDATE reunioes SET transcricao = NULL, anotacoes = NULL WHERE (transcricao IS NOT NULL OR anotacoes IS NOT NULL) AND criado_em < ?`,
+        [new Date(agora.getTime() - diasTexto * 86400000)]);
+    return { audios_apagados: velhos.length, transcricoes_apagadas: (r && (r.changes ?? r.rowCount)) || 0 };
+}
+
+module.exports = { criar, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };

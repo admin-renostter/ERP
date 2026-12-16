@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Reuniões comerciais - Renostter CRM</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
+    <link rel="stylesheet" href="../css/dashboard.css" />
+    <style>
+        .rn-wrap { max-width: 1120px; display: grid; gap: 20px; }
+        .rn-box { padding: 20px; }
+        .rn-titulo { font-size: .95rem; font-weight: 700; margin: 0 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .rn-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 16px; }
+        .rn-wrap [hidden] { display: none !important; }
+        .rn-campo { display: grid; gap: 4px; font-size: .84rem; align-content: start; }
+        .rn-campo span { color: var(--text-secondary); }
+        .rn-campo .form-input { width: 100%; }
+        .rn-ajuda { font-size: .76rem; color: var(--text-secondary); }
+        .rn-modo { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 8px; }
+        .rn-modo button[aria-pressed="true"] { border-color: var(--blue); color: var(--text-primary); background: var(--bg-hover); }
+        .rn-consent { border: 1px solid var(--border); border-left: 4px solid var(--blue); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; font-size: .86rem; margin-top: 12px; }
+        .rn-consent q { font-style: italic; }
+        .rn-consent label { display: flex; gap: 8px; align-items: flex-start; font-weight: 700; }
+        .rn-gravador { display: grid; gap: 10px; margin-top: 12px; }
+        .rn-tempo { font-size: 1.6rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+        .rn-tempo.gravando::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); margin-right: 10px; vertical-align: middle; animation: rnPisca 1.2s infinite; }
+        @keyframes rnPisca { 50% { opacity: .2; } }
+        @media (prefers-reduced-motion: reduce) { .rn-tempo.gravando::before { animation: none; } }
+        .rn-botoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .rn-barra { height: 8px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
+        .rn-barra i { display: block; height: 100%; width: 0; background: var(--blue); transition: width .2s; }
+        .rn-msg { font-size: .86rem; }
+        .rn-msg.erro { color: var(--danger); }
+        .rn-msg.ok { color: var(--success); }
+        .rn-tabela { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+        .rn-tabela table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+        .rn-tabela th, .rn-tabela td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .rn-tabela th { font-size: .74rem; color: var(--text-secondary); font-weight: 400; }
+        .rn-tabela tr:last-child td { border-bottom: 0; }
+        .rn-pill { font-size: .72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-hover); color: var(--text-secondary); }
+        .rn-pill.aguardando_revisao { background: var(--warning-dim); color: var(--warning); }
+        .rn-pill.erro { background: var(--danger-dim); color: var(--danger); }
+        .rn-pill.enviada_crm, .rn-pill.aprovada { background: var(--success-dim, var(--bg-hover)); color: var(--success); }
+        .rn-ata { display: grid; gap: 14px; }
+        .rn-ata textarea { width: 100%; min-height: 72px; resize: vertical; font: inherit; }
+        .rn-acoes { display: grid; gap: 8px; }
+        .rn-acao { display: grid; grid-template-columns: minmax(200px, 3fr) 130px minmax(120px, 1.2fr) 150px 36px; gap: 8px; align-items: center; }
+        .rn-acao [data-tirar] { justify-self: start; }
+        @media (max-width: 720px) { .rn-acao { grid-template-columns: 1fr 1fr; } .rn-acao .rn-acao-desc { grid-column: 1 / -1; } }
+        .rn-cab { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: .84rem; color: var(--text-secondary); }
+        .rn-cab b { color: var(--text-primary); }
+        details.rn-transc { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: .86rem; }
+        details.rn-transc pre { white-space: pre-wrap; font: inherit; max-height: 320px; overflow: auto; margin: 10px 0 0; }
+        .rn-vazio { font-size: .9rem; color: var(--text-secondary); padding: 8px 0; }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label">Principal</div>
+                <a class="nav-item" href="dashboard.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="7" height="7" />
+                        <rect x="14" y="3" width="7" height="7" />
+                        <rect x="14" y="14" width="7" height="7" />
+                        <rect x="3" y="14" width="7" height="7" />
+                    </svg>
+                    <span>Dashboard</span>
+                </a>
+                <a class="nav-item" href="pergunte.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
+                <a class="nav-item" href="financeiro.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="1" x2="12" y2="23"></line>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                    </svg>
+                    <span>Financeiro</span>
+                </a>
+                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg><span>Cobranças</span></a>
+                <a class="nav-item" href="projects.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path
+                            d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                    </svg>
+                    <span>Dashboard PM</span>
+                </a>
+                <a class="nav-item" href="knowledge.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    </svg>
+                    <span>Base de Conhecimento</span>
+                </a>
+                <a class="nav-item" href="clients.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                    <span>Clientes</span>
+                </a>
+                <a class="nav-item" href="https://crm.renostter.com/app/kanban" target="_blank" rel="noopener" title="Leads e funil comercial (abre o CRM em outra aba)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg><span>CRM comercial</span></a>
+                <a class="nav-item" href="contracts.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="16" y1="13" x2="8" y2="13" />
+                        <line x1="16" y1="17" x2="8" y2="17" />
+                        <polyline points="10 9 9 9 8 9" />
+                    </svg>
+                    <span>Contratos</span>
+                </a>
+                <a class="nav-item" href="tickets.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 11l3 3L22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                    </svg>
+                    <span>Chamados</span>
+                    <span class="nav-badge notif-badge" style="display:none">0</span>
+                </a>
+                <a class="nav-item" href="inventory.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                    </svg>
+                    <span>Estoque</span>
+                </a>
+                <a class="nav-item" href="suppliers.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                        <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    <span>Fornecedores</span>
+                </a>
+                <div class="nav-section-label">Operacional</div>
+                <a class="nav-item" href="garantia.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>Garantia</span>
+                </a>
+                <a class="nav-item" href="pmoc.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                    <span>PMOC</span>
+                </a>
+                <div class="nav-section-label">Análise</div>
+                <a class="nav-item" href="bi.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    <span>BI</span>
+                </a>
+                <a class="nav-item" href="reports.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    <span>Relatórios</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">Admin</strong>
+                        <span id="sidebarUserRole">Administrador</span>
+                    </div>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                    </svg>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <div class="topbar">
+                <div class="topbar-left">
+                    <button class="hamburger btn btn-ghost btn-icon" id="hamburger" type="button" aria-label="Abrir o menu">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
+                    </button>
+                    <span class="page-title">Reuniões comerciais</span>
+                </div>
+                <div class="topbar-right">
+                    <span style="font-size:0.8rem;color:var(--text-secondary)">Grave a reunião, revise a ata e mande as tarefas para o CRM</span>
+                </div>
+            </div>
+
+            <div class="page-body">
+                <div class="rn-wrap">
+                    <section class="card rn-box" id="rnNova">
+                        <h2 class="rn-titulo"><span>Nova reunião</span></h2>
+                        <div class="rn-grade">
+                            <label class="rn-campo"><span>Negócio no CRM</span><input class="form-input" id="rnLead" type="text" placeholder="Cole o link do negócio no CRM" autocomplete="off" /><small class="rn-ajuda">Abra o card no CRM e copie o endereço. Sem negócio, a ata fica só no ERP.</small></label>
+                            <label class="rn-campo"><span>Cliente</span><input class="form-input" id="rnCliente" type="text" maxlength="200" placeholder="Ex.: Condomínio Jardim das Flores" /></label>
+                            <label class="rn-campo"><span>Assunto</span><input class="form-input" id="rnTitulo" type="text" maxlength="200" placeholder="Ex.: Levantamento para contrato de PMOC" /></label>
+                            <label class="rn-campo"><span>Data</span><input class="form-input" id="rnData" type="date" /></label>
+                            <label class="rn-campo"><span>Participantes</span><input class="form-input" id="rnParticipantes" type="text" maxlength="1000" placeholder="Ex.: Lucas (Renostter), Sra. Marta (síndica)" /></label>
+                            <label class="rn-campo"><span>Onde</span>
+                                <select class="form-input" id="rnModalidade">
+                                    <option value="presencial">Presencial (grava pelo microfone)</option>
+                                    <option value="online">Online (grava a aba da chamada e o microfone)</option>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div class="rn-modo" role="group" aria-label="Como registrar a reunião">
+                            <button type="button" class="btn btn-ghost btn-sm" data-modo="gravar" aria-pressed="true">Gravar agora</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-modo="arquivo" aria-pressed="false">Enviar um áudio gravado</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-modo="notas" aria-pressed="false">Sem gravação: anotações</button>
+                        </div>
+
+                        <div class="rn-consent" id="rnConsentBox">
+                            <div>Antes de gravar, leia em voz alta:</div>
+                            <q>Para não perder nenhum detalhe, vou gravar esta conversa só para fazer a ata. A gravação fica no nosso servidor, é apagada logo depois de virar texto, e nada é compartilhado. Tudo bem para você?</q>
+                            <label><input type="checkbox" id="rnConsent" /> O cliente concordou com a gravação</label>
+                            <small class="rn-ajuda">Sem o "sim" do cliente, não grave: use "Sem gravação: anotações".</small>
+                        </div>
+
+                        <div class="rn-gravador" id="rnPainelGravar">
+                            <div class="rn-tempo" id="rnTempo" aria-live="polite">00:00</div>
+                            <div class="rn-botoes">
+                                <button type="button" class="btn btn-primary" id="rnIniciar">Iniciar gravação</button>
+                                <button type="button" class="btn btn-ghost" id="rnPausar" hidden>Pausar</button>
+                                <button type="button" class="btn btn-ghost" id="rnParar" hidden>Parar</button>
+                            </div>
+                            <audio id="rnPrevia" controls hidden></audio>
+                            <small class="rn-ajuda" id="rnDicaOnline" hidden>Na janela que abrir, escolha a <b>aba</b> da chamada (Meet, Zoom no navegador, Jitsi) e marque "Compartilhar áudio da aba". Seu microfone é gravado junto.</small>
+                            <small class="rn-ajuda">No celular, deixe a tela ligada e o ERP aberto até parar a gravação.</small>
+                        </div>
+
+                        <div class="rn-gravador" id="rnPainelArquivo" hidden>
+                            <label class="rn-campo"><span>Arquivo de áudio (webm, ogg, m4a, mp3 ou wav)</span><input class="form-input" id="rnArquivo" type="file" accept="audio/*,.m4a,.webm,.ogg,.mp3,.wav" /></label>
+                            <small class="rn-ajuda">Serve para o gravador do próprio celular ou para a gravação local do Zoom.</small>
+                        </div>
+
+                        <div class="rn-gravador" id="rnPainelNotas" hidden>
+                            <label class="rn-campo"><span>Anotações da reunião</span><textarea class="form-input" id="rnNotas" rows="8" maxlength="60000" placeholder="O que foi falado, o que ficou combinado, quem faz o quê e até quando."></textarea></label>
+                        </div>
+
+                        <div class="rn-gravador">
+                            <div class="rn-barra" id="rnBarra" hidden><i></i></div>
+                            <div class="rn-botoes">
+                                <button type="button" class="btn btn-primary" id="rnEnviar" disabled>Enviar para a ata</button>
+                                <span class="rn-msg" id="rnMsg" role="status"></span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="card rn-box" id="rnDetalhe" hidden aria-live="polite"></section>
+
+                    <section class="card rn-box">
+                        <h2 class="rn-titulo"><span>Reuniões</span><button type="button" class="btn btn-ghost btn-sm" id="rnAtualizar">Atualizar</button></h2>
+                        <div id="rnLista"><p class="rn-vazio">Carregando…</p></div>
+                        <p class="rn-ajuda" style="margin-top:10px">O áudio é transcrito no próprio servidor e apagado em seguida. A ata é escrita pela IA e só vai para o CRM depois que você revisar e aprovar.</p>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/db-colecoes.js"></script>
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/pages/admin__reunioes.js"></script>
+    <script src="../js/ia-menu.js"></script>
+</body>
+
+</html>

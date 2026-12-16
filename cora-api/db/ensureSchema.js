@@ -681,6 +681,19 @@ const STATEMENTS = [
         saldo NUMERIC(14, 2), consultado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), erro TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS idx_fin_saldo_banco ON fin_saldo_banco(tenant_id, provedor, consultado_em)`,
+    // Comercial integrado (Fase 2): reuniões comerciais, transcrição no servidor e ata pela IA (services/reunioes)
+    `CREATE TABLE IF NOT EXISTS reunioes (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tnt_default', titulo TEXT NOT NULL, cliente TEXT, crm_lead_id TEXT,
+        modalidade TEXT, data_reuniao DATE, responsavel_id TEXT, responsavel_nome TEXT, participantes TEXT,
+        consentimento INTEGER NOT NULL DEFAULT 0, consentimento_texto TEXT, anotacoes TEXT,
+        audio_caminho TEXT, audio_mime TEXT, audio_bytes INTEGER, duracao_seg INTEGER,
+        transcricao TEXT, transcrito_em TIMESTAMPTZ, ata_json TEXT, ata_revisada_json TEXT, ia_modelo TEXT,
+        status TEXT NOT NULL DEFAULT 'recebida', erro TEXT, tentativas INTEGER DEFAULT 0, proxima_em TIMESTAMPTZ,
+        aprovada_por TEXT, aprovada_em TIMESTAMPTZ, crm_enviado_em TIMESTAMPTZ,
+        criado_em TIMESTAMPTZ DEFAULT NOW(), atualizado_em TIMESTAMPTZ
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_reunioes_fila ON reunioes(status, proxima_em)`,
+    `CREATE INDEX IF NOT EXISTS idx_reunioes_tenant ON reunioes(tenant_id, criado_em)`,
     `CREATE TABLE IF NOT EXISTS crm_inadimplencia (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default', cliente_id TEXT NOT NULL, email TEXT, contato_id TEXT,
         marcado INTEGER NOT NULL DEFAULT 0, erro TEXT, atualizado_em TIMESTAMPTZ, marcado_em TIMESTAMPTZ, desmarcado_em TIMESTAMPTZ,

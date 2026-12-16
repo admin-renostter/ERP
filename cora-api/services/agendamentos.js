@@ -52,6 +52,9 @@ function registrar(cron) {
     // Comercial integrado (Fase 1): resumo financeiro diário com saldo do banco e caixa projetado (07:30);
     // etiqueta "inadimplente" no contato do CRM, marcando e desmarcando de hora em hora
     Rotinas.agendar(cron, '30 7 * * *', 'financeiro.resumo_diario', (db) => require('./financeiro/caixa').resumoDiario(db), { ...TZ, diaria: true });
+    // Comercial integrado (Fase 2): transcrição e ata das reuniões (a cada 2 min) e prazo de guarda do áudio e da transcrição (04:40)
+    Rotinas.agendar(cron, '*/2 * * * *', 'reunioes.processar', (db) => require('./reunioes').rotina(db), { silenciosa: quieta, travaMin: 60 });
+    Rotinas.agendar(cron, '40 4 * * *', 'reunioes.retencao', (db) => require('./reunioes').retencao(db), { ...TZ, diaria: true });
     Rotinas.agendar(cron, '37 * * * *', 'crm.inadimplentes', (db) => require('./crm/inadimplentesCrm').sincronizar(db), { silenciosa: quieta, travaMin: 30 });
 
     // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)

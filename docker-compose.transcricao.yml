@@ -1,0 +1,39 @@
+# Transcrição das reuniões comerciais (Comercial integrado, Fase 2): Whisper no próprio servidor, compatível
+# com a API da OpenAI (speaches / faster-whisper). Projeto separado do ERP:
+#   docker compose -f docker-compose.transcricao.yml -p erp-transcricao up -d
+# Só rede interna: o ERP chama http://erp-transcricao:8000/v1/audio/transcriptions (TRANSCRICAO_URL).
+# Nenhuma porta aberta na VPS: o áudio dos clientes não sai do servidor. Ver docs/REUNIOES-COMERCIAIS.md.
+services:
+  transcricao:
+    image: ghcr.io/speaches-ai/speaches:0.7.0-cpu   # versão fixa: atualizar de propósito, testando antes
+    container_name: erp-transcricao
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      WHISPER__MODEL: Systran/faster-whisper-small     # multilíngue (português); "medium" erra menos e é ~3x mais lento
+      WHISPER__COMPUTE_TYPE: int8                       # CPU
+      WHISPER__TTL: "600"                               # descarrega o modelo da memória após 10 min sem uso
+      ENABLE_UI: "false"
+    volumes:
+      - transcricao-modelos:/home/ubuntu/.cache/huggingface/hub
+    networks:
+      - erp-net
+    deploy:
+      resources:
+        limits:
+          cpus: "3"          # deixa CPU para ERP, CRM e Sellbird
+          memory: 4g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  erp-net:
+    name: erp-net
+    external: true
+
+volumes:
+  transcricao-modelos:
+    name: erp-transcricao-modelos

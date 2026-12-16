@@ -55,7 +55,8 @@ function extraSecurityHeaders() {
     return (req, res, next) => {
         // Permissions-Policy: desabilita APIs que não usamos (defense in depth)
         res.setHeader('Permissions-Policy',
-            'geolocation=(), camera=(), microphone=(), payment=(), usb=(), ' +
+            // microfone e captura de tela só na própria origem: gravação de reunião comercial (admin/reunioes.html)
+            'geolocation=(), camera=(), microphone=(self), display-capture=(self), payment=(), usb=(), ' +
             'magnetometer=(), gyroscope=(), accelerometer=(), ambient-light-sensor=()'
         );
         // Bloqueia cross-domain policies legados (Flash, Acrobat, Silverlight)

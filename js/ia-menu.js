@@ -77,3 +77,25 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
+
+/* Comercial integrado (Fase 2) - "Reuniões comerciais" (gravação, ata pela IA e tarefas no CRM), só gestão. */
+(function () {
+  'use strict';
+  function colocar() {
+    var nav = document.querySelector('.sidebar-nav');
+    if (!nav || nav.querySelector('a[href="reunioes.html"]') || /\/tech\//.test(location.pathname)) return;
+    var s = null;
+    try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
+    if (!s || ['admin', 'superadmin'].indexOf(s.role) < 0) return;
+    var a = document.createElement('a');
+    a.className = 'nav-item' + (/reunioes\.html$/.test(location.pathname) ? ' active' : '');
+    a.href = 'reunioes.html';
+    a.title = 'Gravar reunião comercial, revisar a ata e mandar as tarefas para o CRM';
+    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+      + '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>'
+      + '<span>Reuniões comerciais</span>';
+    var crm = nav.querySelector('a[href*="crm.renostter.com"]') || nav.querySelector('a[href="pergunte.html"]');
+    if (crm && crm.nextSibling) nav.insertBefore(a, crm.nextSibling); else nav.appendChild(a);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
+})();
