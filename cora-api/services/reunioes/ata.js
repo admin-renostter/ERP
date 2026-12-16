@@ -35,7 +35,9 @@ Regras:
 - Se algo não foi dito, deixe o campo vazio ([] ou null). Não preencha por suposição.
 - Preço e desconto: só registre se foram ditos; nunca calcule nem sugira valores.
 - "lado" de cada ação: "renostter" (o que a Renostter vai fazer) ou "cliente" (o que o cliente vai fazer).
-- "prazo": data AAAA-MM-DD só quando o prazo foi dito; converta expressões como "sexta-feira" ou "semana que vem" usando a data da reunião. Sem prazo dito, null.
+- "prazo": data AAAA-MM-DD só quando o prazo foi dito; converta "terça", "sexta-feira" ou "semana que vem" pela PRIMEIRA data com esse dia no calendário informado, depois do dia da reunião. Sem prazo dito, null.
+- Registre como ação tudo o que alguém se comprometeu a fazer (visita, envio, verificação, documento), com quem vai fazer.
+- Inclua todos os participantes citados pelo nome, inclusive técnicos.
 - Frases curtas e objetivas. O resumo tem no máximo 6 frases.
 - Transcrição automática tem erros: corrija palavras óbvias pelo contexto, sem mudar o sentido.
 
@@ -109,9 +111,25 @@ function extrairJson(texto) {
     try { return JSON.parse(s.slice(i, f + 1)); } catch (_) { throw erro('ATA_FORMATO', 'A IA não devolveu a ata no formato esperado.', 502); }
 }
 
+const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+/** Calendário das 3 semanas seguintes à reunião: a IA (sobretudo a local) erra a conta de "terça que vem". */
+function calendario(dataIso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dataIso || ''))) return null;
+    const base = Date.parse(`${dataIso}T12:00:00Z`);
+    if (isNaN(base)) return null;
+    const dias = [];
+    for (let i = 0; i <= 21; i++) {
+        const d = new Date(base + i * 864e5);
+        dias.push(`${DIAS[d.getUTCDay()]} ${d.toISOString().slice(0, 10)}${i === 0 ? ' (dia da reunião)' : ''}`);
+    }
+    return `Calendário para converter prazos ditos ("terça", "sexta", "semana que vem") em data: ${dias.join('; ')}.`;
+}
+
 function cabecalho(contexto) {
     return [
-        `Data da reunião: ${contexto.data || 'não informada'}`,
+        `Data da reunião: ${contexto.data ? `${contexto.data} (${DIAS[new Date(Date.parse(`${contexto.data}T12:00:00Z`)).getUTCDay()] || ''})` : 'não informada'}`,
+        calendario(contexto.data),
         contexto.titulo ? `Assunto: ${contexto.titulo}` : null,
         contexto.cliente ? `Cliente: ${contexto.cliente}` : null,
         contexto.modalidade ? `Modalidade: ${contexto.modalidade}` : null,
@@ -182,4 +200,4 @@ async function gerar(texto, contexto = {}) {
     return local ? gerarLocal(conteudo) : gerarAnthropic(conteudo);
 }
 
-module.exports = { gerar, normalizar, configurada, provedor, INSTRUCOES, ESQUEMA, _usarFetch };
+module.exports = { gerar, normalizar, configurada, provedor, calendario, INSTRUCOES, ESQUEMA, _usarFetch };

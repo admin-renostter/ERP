@@ -259,3 +259,12 @@ T('IA local (ATA_IA_PROVEDOR=local): chama o Ollama da VPS com o formato fixo e 
         });
     }
 });
+
+T('calendário dos prazos: dia da semana certo a partir da data da reunião', () => {
+    const c = Ata.calendario('2026-12-16');
+    assert.match(c, /quarta-feira 2026-12-16 \(dia da reunião\)/);
+    assert.match(c, /terça-feira 2026-12-22/);
+    assert.match(c, /sexta-feira 2026-12-25/);
+    assert.equal(Ata.calendario(null), null);
+    assert.equal(Ata.calendario('16/12/2026'), null);
+});
