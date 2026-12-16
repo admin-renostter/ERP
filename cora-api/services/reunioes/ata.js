@@ -1,19 +1,29 @@
 /**
  * Comercial integrado — Fase 2: a IA escreve a ata a partir da transcrição (ou das anotações).
  *
- * Claude pela API da Anthropic, chave PRÓPRIA do ERP (ANTHROPIC_API_KEY, termos comerciais): a ata tem nomes
- * e dados de clientes, então não passa pela IA gratuita do ERP (decisão de 23/11/2026).
- *   ATA_IA_MODELO      padrão claude-sonnet-5-5
- *   ANTHROPIC_VERSION  padrão 2023-06-01
- *   ATA_IA_TIMEOUT_S   padrão 120
+ * A ata tem nomes e dados de clientes, então NUNCA passa pela IA gratuita de terceiros do ERP (decisão de
+ * 23/11/2026). Dois provedores possíveis (ATA_IA_PROVEDOR):
+ *   local      modelo aberto rodando na própria VPS (Ollama, container erp-ia-local): sem custo e o texto
+ *              não sai do servidor; mais lento e menos preciso — a revisão humana é obrigatória de qualquer jeito.
+ *                ATA_IA_LOCAL_URL         padrão http://erp-ia-local:11434
+ *                ATA_IA_LOCAL_MODELO      padrão qwen2.5:7b-instruct
+ *                ATA_IA_LOCAL_CONTEXTO    padrão 32768 (tokens)
+ *                ATA_IA_LOCAL_TIMEOUT_MIN padrão 60
+ *   anthropic  (padrão) Claude pela API da Anthropic, chave PRÓPRIA do ERP (ANTHROPIC_API_KEY, termos comerciais).
+ *                ATA_IA_MODELO      padrão claude-sonnet-5-5
+ *                ANTHROPIC_VERSION  padrão 2023-06-01
+ *                ATA_IA_TIMEOUT_S   padrão 120
+ * Trocar de um para o outro = mudar ATA_IA_PROVEDOR no .env (e gravar a chave, no caso da Anthropic).
  * A IA só organiza o que foi dito: nada de preço, prazo ou compromisso que não esteja no texto. O resultado
  * passa por validação (formato fixo, tamanhos, datas) e sempre é revisado por uma pessoa antes de sair do ERP.
  */
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
 
-const configurada = () => !!process.env.ANTHROPIC_API_KEY;
+const provedor = () => (String(process.env.ATA_IA_PROVEDOR || 'anthropic').trim().toLowerCase() === 'local' ? 'local' : 'anthropic');
+const configurada = () => provedor() === 'local' || !!process.env.ANTHROPIC_API_KEY;
 const LIMITE_TEXTO = 400000; // ~100 mil tokens: uma reunião de várias horas
+const LIMITE_TEXTO_LOCAL = 90000; // ~25 mil tokens: cabe no contexto do modelo local (cerca de 2 h de conversa)
 
 function erro(codigo, msg, status = 503) { return Object.assign(new Error(msg), { code: codigo, status }); }
 
@@ -40,6 +50,22 @@ Responda APENAS com o JSON, sem texto antes ou depois, neste formato:
   "pedido_proposta": {"pedido": true, "itens": ["string"], "observacoes": "string|null"},
   "levantamento": {"equipamentos": [{"tipo": "string", "quantidade": 0, "observacao": "string|null"}], "local": "string|null", "prazos": "string|null"}
 }`;
+
+// Formato exigido do modelo local (Ollama "format"): ele só consegue responder neste molde.
+const ESQUEMA = {
+    type: 'object',
+    properties: {
+        resumo: { type: 'string' },
+        participantes: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, empresa: { type: ['string', 'null'] }, papel: { type: ['string', 'null'] } }, required: ['nome'] } },
+        decisoes: { type: 'array', items: { type: 'string' } },
+        acoes: { type: 'array', items: { type: 'object', properties: { descricao: { type: 'string' }, lado: { type: 'string', enum: ['renostter', 'cliente'] }, responsavel: { type: ['string', 'null'] }, prazo: { type: ['string', 'null'] } }, required: ['descricao', 'lado'] } },
+        proximos_passos: { type: 'array', items: { type: 'string' } },
+        objecoes: { type: 'array', items: { type: 'string' } },
+        pedido_proposta: { type: 'object', properties: { pedido: { type: 'boolean' }, itens: { type: 'array', items: { type: 'string' } }, observacoes: { type: ['string', 'null'] } }, required: ['pedido'] },
+        levantamento: { type: 'object', properties: { equipamentos: { type: 'array', items: { type: 'object', properties: { tipo: { type: 'string' }, quantidade: { type: ['integer', 'null'] }, observacao: { type: ['string', 'null'] } }, required: ['tipo'] } }, local: { type: ['string', 'null'] }, prazos: { type: ['string', 'null'] } } },
+    },
+    required: ['resumo', 'participantes', 'decisoes', 'acoes', 'proximos_passos', 'objecoes', 'pedido_proposta', 'levantamento'],
+};
 
 const txt = (v, max) => (v == null ? null : String(v).replace(/\s+/g, ' ').trim().slice(0, max) || null);
 const lista = (v, max, n) => (Array.isArray(v) ? v.map((x) => txt(x, max)).filter(Boolean).slice(0, n) : []);
@@ -83,12 +109,8 @@ function extrairJson(texto) {
     try { return JSON.parse(s.slice(i, f + 1)); } catch (_) { throw erro('ATA_FORMATO', 'A IA não devolveu a ata no formato esperado.', 502); }
 }
 
-/** Gera a ata. `contexto`: { data, titulo, cliente, modalidade, responsavel, participantes } (texto livre). */
-async function gerar(texto, contexto = {}) {
-    if (!configurada()) throw erro('ATA_IA_DESLIGADA', 'Falta a chave da IA das atas (ANTHROPIC_API_KEY no servidor).');
-    const corpoTexto = String(texto || '').slice(0, LIMITE_TEXTO);
-    if (!corpoTexto.trim()) throw erro('ATA_SEM_TEXTO', 'Não há texto para gerar a ata.', 400);
-    const cab = [
+function cabecalho(contexto) {
+    return [
         `Data da reunião: ${contexto.data || 'não informada'}`,
         contexto.titulo ? `Assunto: ${contexto.titulo}` : null,
         contexto.cliente ? `Cliente: ${contexto.cliente}` : null,
@@ -97,28 +119,67 @@ async function gerar(texto, contexto = {}) {
         contexto.participantes ? `Participantes informados: ${contexto.participantes}` : null,
         contexto.anotacoes ? 'Atenção: o texto abaixo são ANOTAÇÕES feitas à mão (reunião sem gravação).' : null,
     ].filter(Boolean).join('\n');
+}
+
+async function chamar(url, opts, segundos, nomeIa) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), (Number(process.env.ATA_IA_TIMEOUT_S) || 120) * 1000);
-    let r;
+    const t = setTimeout(() => ctl.abort(), segundos * 1000);
     try {
-        r = await enviar('https://api.anthropic.com/v1/messages', {
-            method: 'POST', signal: ctl.signal,
-            headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01', 'content-type': 'application/json' },
-            body: JSON.stringify({
-                model: process.env.ATA_IA_MODELO || 'claude-sonnet-5-5',
-                max_tokens: 4000, system: INSTRUCOES,
-                messages: [{ role: 'user', content: `${cab}\n\n--- TEXTO DA REUNIÃO ---\n${corpoTexto}\n--- FIM ---` }],
-            }),
-        });
+        return await enviar(url, { ...opts, signal: ctl.signal });
     } catch (e) {
-        throw erro('ATA_IA_INDISPONIVEL', e.name === 'AbortError' ? 'A IA demorou demais para escrever a ata.' : `IA das atas fora do ar (${e.message}).`);
+        throw erro('ATA_IA_INDISPONIVEL', e.name === 'AbortError' ? 'A IA demorou demais para escrever a ata.' : `${nomeIa} fora do ar (${e.message}).`);
     } finally { clearTimeout(t); }
+}
+
+async function gerarAnthropic(conteudo) {
+    const r = await chamar('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: process.env.ATA_IA_MODELO || 'claude-sonnet-5-5', max_tokens: 4000, system: INSTRUCOES, messages: [{ role: 'user', content: conteudo }] }),
+    }, Number(process.env.ATA_IA_TIMEOUT_S) || 120, 'IA das atas');
     const bruto = await r.text().catch(() => '');
     let j = null; try { j = JSON.parse(bruto); } catch (_) { j = null; }
     if (!r.ok) throw erro(r.status === 401 ? 'ATA_IA_CHAVE' : 'ATA_IA_ERRO', `A IA das atas respondeu ${r.status}${j && j.error && j.error.message ? `: ${String(j.error.message).slice(0, 200)}` : ''}.`, 502);
-    const conteudo = j && Array.isArray(j.content) ? j.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : '';
-    const ata = normalizar(extrairJson(conteudo));
-    return { ata, modelo: (j && j.model) || process.env.ATA_IA_MODELO || 'claude-sonnet-5-5', uso: j && j.usage ? { entrada: j.usage.input_tokens, saida: j.usage.output_tokens } : null };
+    const texto = j && Array.isArray(j.content) ? j.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : '';
+    return { ata: normalizar(extrairJson(texto)), modelo: (j && j.model) || process.env.ATA_IA_MODELO || 'claude-sonnet-5-5', uso: j && j.usage ? { entrada: j.usage.input_tokens, saida: j.usage.output_tokens } : null };
 }
 
-module.exports = { gerar, normalizar, configurada, INSTRUCOES, _usarFetch };
+async function gerarLocal(conteudo) {
+    const base = String(process.env.ATA_IA_LOCAL_URL || 'http://erp-ia-local:11434').replace(/\/+$/, '');
+    const modelo = process.env.ATA_IA_LOCAL_MODELO || 'qwen2.5:7b-instruct';
+    const r = await chamar(`${base}/api/chat`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+            // stream: o Node desiste de esperar o cabeçalho da resposta após 5 min (undici); com stream a resposta
+            // começa na hora e chega aos pedaços enquanto o modelo escreve (no CPU, ~2 palavras por segundo).
+            model: modelo, stream: true, format: ESQUEMA, keep_alive: '10m',
+            options: { temperature: 0.2, num_ctx: Number(process.env.ATA_IA_LOCAL_CONTEXTO) || 32768, num_predict: 3000 },
+            messages: [{ role: 'system', content: INSTRUCOES }, { role: 'user', content: conteudo }],
+        }),
+    }, (Number(process.env.ATA_IA_LOCAL_TIMEOUT_MIN) || 60) * 60, 'IA local das atas');
+    const bruto = await r.text().catch(() => '');
+    // resposta em linhas JSON (NDJSON): cada linha traz um pedaço do texto; a última, done=true e os números
+    const linhas = bruto.split('\n').map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
+    const falha = linhas.find((l) => l.error);
+    if (!r.ok || falha) throw erro('ATA_IA_ERRO', `A IA local das atas respondeu ${r.status}${falha ? `: ${String(falha.error).slice(0, 200)}` : ''}.`, 502);
+    const texto = linhas.map((l) => (l.message && l.message.content) || '').join('');
+    const j = linhas.find((l) => l.done) || linhas[linhas.length - 1] || null;
+    return {
+        ata: normalizar(extrairJson(texto)), modelo: `local:${(j && j.model) || modelo}`,
+        uso: j ? { entrada: j.prompt_eval_count || null, saida: j.eval_count || null, segundos: j.total_duration ? Math.round(j.total_duration / 1e9) : null } : null,
+    };
+}
+
+/** Gera a ata. `contexto`: { data, titulo, cliente, modalidade, responsavel, participantes } (texto livre). */
+async function gerar(texto, contexto = {}) {
+    if (!configurada()) throw erro('ATA_IA_DESLIGADA', 'Falta a chave da IA das atas (ANTHROPIC_API_KEY no servidor) ou ATA_IA_PROVEDOR=local.');
+    const local = provedor() === 'local';
+    const bruto = String(texto || '');
+    if (!bruto.trim()) throw erro('ATA_SEM_TEXTO', 'Não há texto para gerar a ata.', 400);
+    const limite = local ? LIMITE_TEXTO_LOCAL : LIMITE_TEXTO;
+    const corte = bruto.length > limite ? '\n[Texto cortado: a reunião passou do tamanho que a IA consegue ler de uma vez. Revise o final.]' : '';
+    const conteudo = `${cabecalho(contexto)}\n\n--- TEXTO DA REUNIÃO ---\n${bruto.slice(0, limite)}${corte}\n--- FIM ---`;
+    return local ? gerarLocal(conteudo) : gerarAnthropic(conteudo);
+}
+
+module.exports = { gerar, normalizar, configurada, provedor, INSTRUCOES, ESQUEMA, _usarFetch };

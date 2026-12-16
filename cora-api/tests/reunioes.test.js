@@ -214,3 +214,48 @@ T('normalização da ata: lado, prazo, tamanhos e itens vazios', () => {
     assert.deepEqual(a.decisoes, ['ok']);
     assert.equal(a.pedido_proposta.pedido, false, 'só true literal conta');
 });
+
+T('IA local (ATA_IA_PROVEDOR=local): chama o Ollama da VPS com o formato fixo e sem chave', async () => {
+    const chave = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    process.env.ATA_IA_PROVEDOR = 'local';
+    const pedidos = [];
+    Ata._usarFetch(async (url, opts) => {
+        pedidos.push({ url, corpo: JSON.parse(opts.body), headers: opts.headers });
+        const json = JSON.stringify(ATA_IA), meio = Math.floor(json.length / 2);
+        return resp(200, [
+            { model: 'qwen2.5:7b-instruct', message: { role: 'assistant', content: json.slice(0, meio) }, done: false },
+            { model: 'qwen2.5:7b-instruct', message: { role: 'assistant', content: json.slice(meio) }, done: false },
+            { model: 'qwen2.5:7b-instruct', message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 1200, eval_count: 500, total_duration: 95e9 },
+        ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+    });
+    try {
+        assert.equal(Ata.configurada(), true);
+        const g = await Ata.gerar('Marta: queremos o PMOC.', { data: '2026-12-16', cliente: 'Condomínio Jardim' });
+        assert.equal(pedidos.length, 1);
+        assert.equal(pedidos[0].url, 'http://erp-ia-local:11434/api/chat');
+        assert.equal(pedidos[0].corpo.model, 'qwen2.5:7b-instruct');
+        assert.equal(pedidos[0].corpo.stream, true, 'stream: sem isso o Node desiste após 5 min');
+        assert.deepEqual(pedidos[0].corpo.format.required.slice(0, 2), ['resumo', 'participantes']);
+        assert.equal(pedidos[0].corpo.messages[0].role, 'system');
+        assert.match(pedidos[0].corpo.messages[1].content, /Cliente: Condomínio Jardim/);
+        assert.ok(!('x-api-key' in pedidos[0].headers), 'nenhuma chave vai para a IA local');
+        assert.equal(g.modelo, 'local:qwen2.5:7b-instruct');
+        assert.deepEqual(g.uso, { entrada: 1200, saida: 500, segundos: 95 });
+        assert.equal(g.ata.acoes[2].prazo, null, 'a mesma validação vale para a IA local');
+        // texto longo é cortado no limite do modelo local, com aviso para revisar o final
+        await Ata.gerar('x'.repeat(100000), {});
+        assert.match(pedidos[1].corpo.messages[1].content, /Texto cortado/);
+        assert.ok(pedidos[1].corpo.messages[1].content.length < 92000);
+        // modelo não baixado ou fora do ar: erro claro
+        Ata._usarFetch(async () => resp(404, JSON.stringify({ error: 'model "qwen2.5:7b-instruct" not found' })));
+        await assert.rejects(Ata.gerar('texto', {}), (e) => e.code === 'ATA_IA_ERRO' && /not found/.test(e.message));
+    } finally {
+        delete process.env.ATA_IA_PROVEDOR;
+        process.env.ANTHROPIC_API_KEY = chave;
+        Ata._usarFetch(async (url, opts) => {
+            iaPedidos.push({ url, headers: opts.headers, corpo: JSON.parse(opts.body) });
+            return resp(200, { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: JSON.stringify(ATA_IA) }], usage: { input_tokens: 900, output_tokens: 400 } });
+        });
+    }
+});

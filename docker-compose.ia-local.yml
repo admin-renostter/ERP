@@ -1,0 +1,41 @@
+# IA local das atas (Comercial integrado): modelo aberto rodando na própria VPS, sem custo e sem o texto das
+# reuniões sair do servidor. Projeto separado do ERP:
+#   docker compose -f docker-compose.ia-local.yml -p erp-ia-local up -d
+#   docker exec erp-ia-local ollama pull qwen2.5:7b-instruct      # uma vez (~4,7 GB)
+# Só rede interna: o ERP chama http://erp-ia-local:11434/api/chat (ATA_IA_LOCAL_URL) quando ATA_IA_PROVEDOR=local.
+# Para trocar pela Anthropic: ATA_IA_PROVEDOR=anthropic + `erp-segredo ANTHROPIC_API_KEY`; este container pode
+# então ser parado. Ver docs/REUNIOES-COMERCIAIS.md.
+services:
+  ia-local:
+    image: ollama/ollama:0.40.21   # versão fixa: atualizar de propósito, testando antes
+    container_name: erp-ia-local
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      OLLAMA_KEEP_ALIVE: 10m          # descarrega o modelo da memória após 10 min sem uso
+      OLLAMA_NUM_PARALLEL: "1"        # uma ata por vez
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_CONTEXT_LENGTH: "32768"
+    volumes:
+      - ia-local-modelos:/root/.ollama
+    networks:
+      - erp-net
+    deploy:
+      resources:
+        limits:
+          cpus: "4"          # deixa CPU para ERP, CRM e Sellbird
+          memory: 8g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  erp-net:
+    name: erp-net
+    external: true
+
+volumes:
+  ia-local-modelos:
+    name: erp-ia-local-modelos

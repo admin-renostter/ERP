@@ -37,7 +37,14 @@ Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
    ```
    Na primeira transcrição o modelo (~500 MB) é baixado. Se uma versão nova do speaches responder 404 para o modelo, baixe-o antes:
    `docker exec erp-app wget -qO- --post-data='' http://erp-transcricao:8000/v1/models/Systran/faster-whisper-small`
-2. **Chave da IA das atas**: gere uma chave em console.anthropic.com (projeto só do ERP, com limite de gasto mensal) e grave no `.env` do ERP: `ANTHROPIC_API_KEY=...`. Opcional: `ATA_IA_MODELO` (padrão `claude-sonnet-5-5`).
+2. **IA das atas** — escolha uma (a ata tem dados de clientes: nunca a IA gratuita de terceiros, decisão de 23/11):
+   - **Local, sem custo (em uso desde 16/12/2026)**: modelo aberto na própria VPS; o texto não sai do servidor.
+     ```bash
+     docker compose -f docker-compose.ia-local.yml -p erp-ia-local up -d
+     docker exec erp-ia-local ollama pull qwen2.5:7b-instruct     # ~4,7 GB, uma vez
+     ```
+     e no `.env` do ERP: `ATA_IA_PROVEDOR=local`. Mais lenta (minutos por ata) e menos precisa: a revisão antes de aprovar é ainda mais importante.
+   - **Anthropic (paga)**: chave em console.anthropic.com (espaço só do ERP, com limite mensal), gravada com `erp-segredo ANTHROPIC_API_KEY`, e `ATA_IA_PROVEDOR=anthropic` (ou apague a linha). Depois disso o container `erp-ia-local` pode ser parado. Ao trocar, ajuste o texto de consentimento lido ao cliente (o texto passa a ir para a Anthropic).
 3. **CRM**: o token em `CRM_API_TOKEN` precisa poder **criar tarefas** (escopo de escrita de integração, papel agent ou acima).
 4. Deploy do ERP e do nginx (a rota `/api/reunioes` aceita até 121 MB e 10 min de envio).
 
@@ -48,7 +55,12 @@ Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
 | `TRANSCRICAO_URL` | `http://erp-transcricao:8000` | Servidor Whisper |
 | `TRANSCRICAO_MODELO` | `Systran/faster-whisper-small` | `medium` erra menos e é ~3x mais lento |
 | `TRANSCRICAO_TIMEOUT_MIN` | 45 | Tempo máximo de uma transcrição |
-| `ANTHROPIC_API_KEY` | — | IA das atas (sem ela, as reuniões esperam) |
-| `ATA_IA_MODELO` | `claude-sonnet-5-5` | Modelo da ata |
+| `ATA_IA_PROVEDOR` | `anthropic` | `local` (Ollama na VPS) ou `anthropic` |
+| `ATA_IA_LOCAL_URL` | `http://erp-ia-local:11434` | IA local |
+| `ATA_IA_LOCAL_MODELO` | `qwen2.5:7b-instruct` | Modelo local |
+| `ATA_IA_LOCAL_CONTEXTO` | 32768 | Tokens que o modelo local lê de uma vez (~2 h de conversa) |
+| `ATA_IA_LOCAL_TIMEOUT_MIN` | 60 | Tempo máximo de uma ata local |
+| `ANTHROPIC_API_KEY` | — | IA das atas pela Anthropic (sem ela e sem `local`, as reuniões esperam) |
+| `ATA_IA_MODELO` | `claude-sonnet-5-5` | Modelo da ata na Anthropic |
 | `REUNIOES_AUDIO_MAX_MB` | 120 | Tamanho máximo do áudio |
 | `REUNIOES_DIR` | `uploads/reunioes` | Pasta dos áudios |
