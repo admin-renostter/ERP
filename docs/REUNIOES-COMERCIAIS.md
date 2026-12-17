@@ -123,3 +123,9 @@ Na ativação do contrato (assinatura digital ou em papel) o ERP cria 7 passos e
 5. **Resultado** (ERP): contratos assinados, receita recorrente nova, ticket médio, inadimplência dos clientes novos.
 
 Taxas e médias só aparecem com 5 casos ou mais; abaixo disso o painel mostra a contagem e "sem dado suficiente".
+
+## Fase 3 — e-mail de resumo e proposta em rascunho
+
+- **Proposta em rascunho:** ao aprovar uma ata com "O cliente pediu proposta", o ERP cria a proposta no negócio do CRM (`POST /api/v1/proposals`) com os itens do levantamento (ou as linhas do pedido) e **preço em branco**. As condições padrão vêm do CRM. O modelo (PMOC, instalação, corretiva) e os preços ficam com a equipe, no CRM (escolher modelo pela API exige token de gerente). Se o negócio já tem um rascunho aberto, nada é criado. A tarefa "Enviar proposta" avisa que o rascunho já está lá.
+- **E-mail de resumo:** na aprovação, o ERP monta o rascunho (sem IA, a partir da ata aprovada): cumprimento ao cliente, resumo, o que ficou combinado, próximos passos da Renostter e do cliente com prazo, prazo da proposta, próximo contato e assinatura. O destinatário vem do e-mail do contato no CRM. Fica na tela da reunião; a equipe edita e clica em "Enviar e-mail ao cliente" (`POST /api/reunioes/:id/email`). Sai pelo SMTP do ERP; se o SMTP não estiver configurado, nada é marcado como enviado. O envio é registrado no campo "Última reunião (ERP)" do negócio (data, destinatários e assunto). Um envio por reunião.
+- Colunas novas em `reunioes`: `email_json`, `email_enviado_em`, `email_enviado_para`, `email_enviado_por`.

@@ -48,6 +48,7 @@ router.post('/', receberAudio, responder((req) => Reunioes.criar(db, { tenant: t
 router.get('/:id', responder((req) => Reunioes.obter(db, { tenant: tenantDe(req), id: req.params.id })));
 router.put('/:id/ata', responder((req) => Reunioes.salvarAta(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));
 router.post('/:id/aprovar', responder((req) => Reunioes.aprovar(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));
+router.post('/:id/email', responder((req) => require('../services/reunioes/formalizacao').enviar(db, { tenant: tenantDe(req), id: req.params.id, para: (req.body || {}).para, assunto: (req.body || {}).assunto, corpo: (req.body || {}).corpo, campoReuniao: process.env.CRM_CAMPO_REUNIAO || 'ultima_reuniao', usuario: usuarioDe(req) })));
 router.post('/:id/reprocessar', responder((req) => Reunioes.reprocessar(db, { tenant: tenantDe(req), id: req.params.id, usuario: usuarioDe(req) })));
 router.delete('/:id', responder((req) => Reunioes.apagar(db, { tenant: tenantDe(req), id: req.params.id, usuario: usuarioDe(req) })));
 

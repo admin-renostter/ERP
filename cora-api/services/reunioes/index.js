@@ -106,8 +106,12 @@ function paraTela(r, completo) {
         crm_link: r.crm_lead_id ? `${crmBase()}/app/kanban?lead=${r.crm_lead_id}` : null,
     };
     if (!completo) return base;
+    let email = null; try { email = r.email_json ? JSON.parse(r.email_json) : null; } catch (_) { email = null; }
+    const pp = (revisada || ata || {}).pedido_proposta || {};
     return { ...base, participantes: r.participantes, consentimento_texto: r.consentimento_texto, anotacoes: r.anotacoes, transcricao: r.transcricao,
-        ata: revisada || ata, ata_da_ia: ata, editada: !!revisada, ia_modelo: r.ia_modelo, aprovada_por: r.aprovada_por };
+        ata: revisada || ata, ata_da_ia: ata, editada: !!revisada, ia_modelo: r.ia_modelo, aprovada_por: r.aprovada_por,
+        email: email ? { ...email, enviado_em: r.email_enviado_em || null, enviado_para: r.email_enviado_para || null, enviado_por: r.email_enviado_por || null } : null,
+        proposta_crm: pp.crm_proposta_id ? { id: pp.crm_proposta_id, nota: pp.proposta_nota || null, link: r.crm_lead_id ? `${crmBase()}/app/kanban?lead=${r.crm_lead_id}` : null } : (pp.proposta_erro ? { erro: pp.proposta_erro } : null) };
 }
 
 async function listar(db, { tenant = 'tnt_default', limite = 100 } = {}) {
@@ -144,6 +148,11 @@ async function aprovar(db, { tenant = 'tnt_default', id, ata, usuario = {}, agor
         WHERE tenant_id = ? AND id = ?`, [JSON.stringify(final), usuario.nome || usuario.id || null, agora, agora, tenant, id]);
     await auditar(db, tenant, id, 'ata_aprovada', usuario, `${final.acoes.filter((a) => a.lado === 'renostter').length} ação(ões) da Renostter`);
     await enviarTarefas(db, { tenant, id, agora });
+    // fase 3: rascunho do e-mail de resumo ao cliente (só fica na tela; você revisa e envia)
+    try {
+        const dataR = r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : hojeSP(agora);
+        await require('./formalizacao').prepararRascunho(db, { tenant, id, prazoProposta: final.pedido_proposta && final.pedido_proposta.pedido ? diasUteis(dataR, 3) : null });
+    } catch (e) { console.warn('[reunioes] rascunho do e-mail:', e.message); }
     return obter(db, { tenant, id });
 }
 
@@ -276,7 +285,7 @@ function resumoParaCrm(r, ata, link) {
 async function chamarCrm(url, opts) {
     const resp = await enviarCrm(url, { ...opts, headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(opts.headers || {}) } });
     const corpo = await resp.text().catch(() => '');
-    if (!resp.ok) throw Object.assign(new Error(`CRM respondeu ${resp.status}: ${corpo.slice(0, 200)}`), { status: resp.status });
+    if (!resp.ok) throw Object.assign(new Error(`CRM respondeu ${resp.status}: ${corpo.slice(0, 200)}`), { status: resp.status, corpo });
     let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }
     return j && j.data !== undefined ? j.data : j;
 }
@@ -297,10 +306,19 @@ async function enviarTarefas(db, { tenant = 'tnt_default', id, agora = new Date(
     const tarefas = ata.acoes.map((a, i) => ({ alvo: a, chave: chaveIdempotencia(id, i), titulo: a.descricao, prazo: a.prazo, responsavel: a.responsavel }))
         .filter((t) => t.alvo.lado === 'renostter');
     const pp = ata.pedido_proposta || {};
+    // fase 3: proposta em rascunho no negócio, com os itens levantados e o preço em branco
+    if (pp.pedido && !pp.crm_proposta_id) {
+        const prop = await require('./formalizacao').criarProposta(r, ata);
+        if (prop && (prop.id || prop.existente)) pp.crm_proposta_id = prop.id || prop.existente;
+        if (prop && prop.erro) pp.proposta_erro = prop.erro;
+        if (prop && prop.existente) pp.proposta_nota = 'O negócio já tinha um rascunho de proposta aberto; nada foi criado.';
+    }
+    const textoProposta = pp.crm_proposta_id && !pp.proposta_nota
+        ? 'O rascunho da proposta já está no negócio (Propostas), com os itens da reunião e sem preço: escolha o modelo da Renostter e preencha os preços.'
+        : 'Monte a proposta no próprio negócio (Propostas), com o modelo da Renostter; o preço é da tabela de itens.';
     if (pp.pedido && !ata.acoes.some((a) => a.lado === 'renostter' && falaDeProposta(a.descricao))) {
         tarefas.push({ alvo: pp, chave: chaveIdempotencia(id, 'proposta'), titulo: 'Enviar proposta', prazo: diasUteis(dataReuniao, 3), responsavel: r.responsavel_nome,
-            extra: [(pp.itens || []).length ? `Itens pedidos: ${pp.itens.join('; ')}.` : null,
-                'Monte a proposta no próprio negócio (Propostas), com o modelo da Renostter; o preço é da tabela de itens.'].filter(Boolean).join('\n') });
+            extra: [(pp.itens || []).length ? `Itens pedidos: ${pp.itens.join('; ')}.` : null, textoProposta].filter(Boolean).join('\n') });
     }
     let enviadas = 0, ultimoErro = null;
     for (const t of tarefas) {
@@ -414,4 +432,4 @@ async function retencao(db, { agora = new Date() } = {}) {
     return { audios_apagados: velhos.length, transcricoes_apagadas: (r && (r.changes ?? r.rowCount)) || 0 };
 }
 
-module.exports = { criar, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };
+module.exports = { chamarCrm, criar, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };

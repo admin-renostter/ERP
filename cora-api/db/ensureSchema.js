@@ -695,6 +695,11 @@ const STATEMENTS = [
     `CREATE INDEX IF NOT EXISTS idx_reunioes_fila ON reunioes(status, proxima_em)`,
     `CREATE INDEX IF NOT EXISTS idx_reunioes_tenant ON reunioes(tenant_id, criado_em)`,
     `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS crm_contato_id TEXT`,
+    // fase 3: e-mail de resumo ao cliente (rascunho e envio)
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_json TEXT`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_enviado_em TIMESTAMPTZ`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_enviado_para TEXT`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_enviado_por TEXT`,
     // Comercial integrado, fase C: cada cliente ligado a todos os seus negócios do CRM (ficha do cliente)
     `CREATE TABLE IF NOT EXISTS cliente_negocios (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default', cliente_id TEXT NOT NULL, crm_lead_id TEXT NOT NULL, crm_contato_id TEXT,

@@ -123,9 +123,13 @@ T('gravação: transcreve, apaga o áudio, gera a ata, avisa; aprovação cria s
     process.env.CRM_API_TOKEN = 'dsk_teste';
     const ap = await R.aprovar(db, { id: r.id, usuario: USU, agora: AGORA });
     assert.equal(ap.status, 'enviada_crm');
-    assert.equal(crmChamadas.length, 3, '2 tarefas + o resumo no negócio');
+    assert.equal(crmChamadas.length, 4, 'proposta em rascunho + 2 tarefas + o resumo no negócio');
     assert.equal(crmChamadas.filter((c) => /\/tasks$/.test(c.url)).length, 2, 'a ação já fala da proposta: sem tarefa extra');
-    const patch = crmChamadas[2];
+    const prop = crmChamadas[0];
+    assert.equal(prop.url, 'https://crm.teste/api/v1/proposals');
+    assert.equal(prop.corpo.lead_id, LEAD);
+    assert.ok(prop.corpo.itens.length >= 1 && prop.corpo.itens.every((i) => i.preco_unitario_cents === null), 'itens sem preço: a IA não põe valor');
+    const patch = crmChamadas[3];
     assert.equal(patch.url, `https://crm.teste/api/v1/leads/${LEAD}`);
     assert.equal(patch.opts.method, 'PATCH');
     assert.deepEqual(Object.keys(patch.corpo.custom_fields), ['ultima_reuniao'], 'só o campo da reunião: o CRM mescla e os outros ficam');
@@ -133,7 +137,7 @@ T('gravação: transcreve, apaga o áudio, gera a ata, avisa; aprovação cria s
     assert.match(patch.corpo.custom_fields.ultima_reuniao, /Síndica quer contrato de PMOC/);
     assert.match(patch.corpo.custom_fields.ultima_reuniao, /Cliente pediu proposta\./);
     assert.match(patch.corpo.custom_fields.ultima_reuniao, /Ata completa: https:\/\/erp\.teste\/admin\/reunioes\.html\?id=/);
-    const c0 = crmChamadas[0];
+    const c0 = crmChamadas[1];
     assert.equal(c0.url, 'https://crm.teste/api/v1/tasks');
     assert.equal(c0.opts.headers.Authorization, 'Bearer dsk_teste');
     assert.match(c0.opts.headers['Idempotency-Key'], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -165,7 +169,7 @@ T('CRM fora do ar: tenta de novo sem duplicar; erro de dados para na hora', asyn
     const r = await R.criar(db, { usuario: USU, agora: AGORA, campos: { titulo: 'Retry', anotacoes: 'Combinado enviar proposta até 18/12.', crm_lead: LEAD } });
     await R.rotina(db, { agora: AGORA });
     let n = 0;
-    crmResposta = () => (++n === 1 ? { status: 201, corpo: { data: { id: 'tsk_ok' } } } : { status: 503, corpo: 'fora' });
+    crmResposta = (url) => (/proposals$/.test(url) ? { status: 201, corpo: { data: { id: 'prop_1' } } } : ++n === 1 ? { status: 201, corpo: { data: { id: 'tsk_ok' } } } : { status: 503, corpo: 'fora' });
     crmChamadas.length = 0;
     const ap = await R.aprovar(db, { id: r.id, usuario: USU, agora: AGORA });
     assert.equal(ap.status, 'aprovada', 'fica na fila para tentar de novo');

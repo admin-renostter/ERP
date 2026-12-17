@@ -321,6 +321,23 @@
         + '</div>';
       if (!editavel) setTimeout(function () { document.querySelectorAll('#rnAAcoes input, #rnAAcoes select, #rnAAcoes button').forEach(function (x) { x.disabled = true; }); });
     }
+    // fase 3: proposta em rascunho no CRM e e-mail de resumo ao cliente
+    if (r.proposta_crm) {
+      corpo += r.proposta_crm.erro ? '<p class="rn-msg erro">A proposta em rascunho não foi criada no CRM: ' + esc(r.proposta_crm.erro) + '</p>'
+        : '<p class="rn-ajuda" style="margin-top:12px">' + esc(r.proposta_crm.nota || 'Proposta em rascunho criada no negócio do CRM, com os itens da reunião e sem preço. Escolha o modelo e preencha os preços no CRM.')
+          + (r.proposta_crm.link ? ' <a href="' + esc(r.proposta_crm.link) + '" target="_blank" rel="noopener">Abrir o negócio</a>' : '') + '</p>';
+    }
+    if (r.email) {
+      var env = !!r.email.enviado_em;
+      corpo += '<div class="rn-ata" style="margin-top:16px"><h3 class="rn-ajuda" style="margin:0;font-weight:700;text-transform:uppercase;letter-spacing:.04em">E-mail de resumo ao cliente</h3>'
+        + (env ? '<p class="rn-msg ok">Enviado em ' + esc(new Date(r.email.enviado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })) + ' para ' + esc(r.email.enviado_para) + (r.email.enviado_por ? ' por ' + esc(r.email.enviado_por) : '') + '.</p>'
+          : '<p class="rn-ajuda" style="margin:0">Rascunho montado com a ata aprovada. Revise, ajuste o texto e envie. Nada sai sem você clicar em Enviar.</p>')
+        + '<label class="rn-campo"><span>Para (separe vários por vírgula)</span><input class="form-input" id="rnEPara" type="text" inputmode="email" autocomplete="off" value="' + esc(r.email.para || '') + '"' + (env ? ' disabled' : '') + ' /></label>'
+        + '<label class="rn-campo"><span>Assunto</span><input class="form-input" id="rnEAssunto" maxlength="180" value="' + esc(r.email.assunto || '') + '"' + (env ? ' disabled' : '') + ' /></label>'
+        + '<label class="rn-campo"><span>Texto</span><textarea class="form-input" id="rnECorpo" rows="14"' + (env ? ' disabled' : '') + '>' + esc(r.email.corpo || '') + '</textarea></label>'
+        + (env ? '' : '<div class="rn-botoes"><button type="button" class="btn btn-primary" id="rnEEnviar">Enviar e-mail ao cliente</button><span class="rn-msg" id="rnEMsg" role="status"></span></div>')
+        + '</div>';
+    }
     if (r.transcricao || r.anotacoes) corpo += '<details class="rn-transc"><summary>' + (r.transcricao ? 'Transcrição' : 'Anotações') + '</summary><pre>' + esc(r.transcricao || r.anotacoes) + '</pre></details>';
     corpo += '<div class="rn-botoes" style="margin-top:14px">'
       + (editavel ? '<button type="button" class="btn btn-primary" id="rnAprovar">Aprovar e enviar ao CRM</button><button type="button" class="btn btn-ghost" id="rnSalvar">Salvar correções</button>' : '')
@@ -362,6 +379,15 @@
       t.disabled = true; dmsg('Aprovando…');
       api('/api/reunioes/' + encodeURIComponent(atual.id) + '/aprovar', 'POST', { ata: ata }).then(function (r) { desenhar(r); carregar(); dmsg(r.status === 'enviada_crm' ? 'Ata aprovada.' : 'Ata aprovada; as tarefas vão para o CRM em instantes.', 'ok'); })
         .catch(function (e) { t.disabled = false; dmsg(e.message, 'erro'); });
+    } else if (t.id === 'rnEEnviar') {
+      var para = el('rnEPara').value.trim(), assunto = el('rnEAssunto').value.trim(), texto = el('rnECorpo').value.trim();
+      var em = el('rnEMsg');
+      if (!para) { em.textContent = 'Informe o e-mail do cliente.'; em.className = 'rn-msg erro'; el('rnEPara').focus(); return; }
+      if (!window.confirm('Enviar o resumo para ' + para + '?')) return;
+      t.disabled = true; em.textContent = 'Enviando…'; em.className = 'rn-msg';
+      api('/api/reunioes/' + encodeURIComponent(atual.id) + '/email', 'POST', { para: para, assunto: assunto, corpo: texto })
+        .then(function (res) { return abrir(atual.id, true).then(function () { dmsg('E-mail enviado para ' + res.para + '; ' + res.registro + '.', 'ok'); }); })
+        .catch(function (e) { t.disabled = false; em.textContent = e.message; em.className = 'rn-msg erro'; });
     } else if (t.id === 'rnReprocessar') {
       t.disabled = true;
       api('/api/reunioes/' + encodeURIComponent(atual.id) + '/reprocessar', 'POST').then(function (r) { desenhar(r); carregar(); }).catch(function (e) { t.disabled = false; dmsg(e.message, 'erro'); });
