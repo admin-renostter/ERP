@@ -8,7 +8,11 @@
  *      a IA escreve a ata (ata.js). Status: recebida → transcrita → aguardando_revisao (ou erro, com nova tentativa).
  *   3. A pessoa revisa e corrige a ata na tela e aprova.
  *   4. Aprovada: cada ação da Renostter vira uma tarefa no negócio do CRM (POST /api/v1/tasks, com chave de
- *      idempotência: repetir não duplica). Sem negócio ou sem token do CRM, a ata fica só no ERP.
+ *      idempotência: repetir não duplica); se o cliente pediu proposta e nenhuma ação fala dela, entra a tarefa
+ *      "Enviar proposta". O negócio recebe o resumo no campo "Última reunião (ERP)" (PATCH custom_fields, que o CRM
+ *      mescla campo a campo). Sem negócio ou sem token do CRM, a ata fica só no ERP.
+ * Fase B (CRM comercial): o negócio é escolhido por busca do contato (buscarNegocios) — ou chega pelo atalho
+ * "Gravar reunião (ERP)" do card, com e-mail, telefone e nome — em vez de colar o link.
  * Retenção (diária): áudio que sobrou é apagado em REUNIOES_AUDIO_MAX_DIAS (7); transcrição em REUNIOES_TRANSCRICAO_DIAS (365).
  */
 const crypto = require('crypto');
@@ -58,7 +62,8 @@ async function criar(db, { tenant = 'tnt_default', usuario = {}, campos = {}, ar
     if (arquivo && (!arquivo.buffer || arquivo.buffer.length < 1000)) throw erro('REUNIAO_AUDIO_VAZIO', 'A gravação veio vazia. Grave de novo ou envie o arquivo.');
     const crmTexto = txt(campos.crm_lead, 500);
     const lead = leadDoTexto(crmTexto);
-    if (crmTexto && !lead) throw erro('REUNIAO_NEGOCIO', 'Não reconheci o negócio do CRM. Cole o link do negócio (abra o card no CRM e copie o endereço) ou deixe em branco.');
+    const contato = lead ? leadDoTexto(campos.crm_contato_id) : null;
+    if (crmTexto && !lead) throw erro('REUNIAO_NEGOCIO', 'Não reconheci o negócio do CRM. Escolha o negócio na busca (nome, e-mail ou telefone do contato) ou deixe em branco.');
 
     const id = novoId();
     let caminho = null;
@@ -70,10 +75,10 @@ async function criar(db, { tenant = 'tnt_default', usuario = {}, campos = {}, ar
     const consentimentoTexto = consentiu
         ? `Consentimento confirmado por ${usuario.nome || 'usuário'} em ${agora.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}${campos.consentimento_como ? ` (${txt(campos.consentimento_como, 200)})` : ''}`
         : null;
-    await db.dbRun(`INSERT INTO reunioes (id, tenant_id, titulo, cliente, crm_lead_id, modalidade, data_reuniao, responsavel_id, responsavel_nome, participantes,
+    await db.dbRun(`INSERT INTO reunioes (id, tenant_id, titulo, cliente, crm_lead_id, crm_contato_id, modalidade, data_reuniao, responsavel_id, responsavel_nome, participantes,
             consentimento, consentimento_texto, anotacoes, audio_caminho, audio_mime, audio_bytes, duracao_seg, status, tentativas, criado_em, atualizado_em)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`, [
-        id, tenant, txt(campos.titulo, 200) || 'Reunião comercial', txt(campos.cliente, 200), lead,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`, [
+        id, tenant, txt(campos.titulo, 200) || 'Reunião comercial', txt(campos.cliente, 200), lead, contato,
         campos.modalidade === 'presencial' ? 'presencial' : 'online', /^\d{4}-\d{2}-\d{2}$/.test(String(campos.data || '')) ? campos.data : hojeSP(agora),
         usuario.id || null, usuario.nome || null, txt(campos.participantes, 1000),
         consentiu ? 1 : 0, consentimentoTexto, anotacoes, caminho, arquivo ? mime : null, arquivo ? arquivo.buffer.length : null,
@@ -95,7 +100,7 @@ function paraTela(r, completo) {
     try { ata = r.ata_json ? JSON.parse(r.ata_json) : null; } catch (_) { ata = null; }
     try { revisada = r.ata_revisada_json ? JSON.parse(r.ata_revisada_json) : null; } catch (_) { revisada = null; }
     const base = {
-        id: r.id, titulo: r.titulo, cliente: r.cliente, crm_lead_id: r.crm_lead_id, modalidade: r.modalidade, data: r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : null,
+        id: r.id, titulo: r.titulo, cliente: r.cliente, crm_lead_id: r.crm_lead_id, crm_contato_id: r.crm_contato_id || null, modalidade: r.modalidade, data: r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : null,
         responsavel: r.responsavel_nome, status: r.status, erro: r.erro, consentimento: !!Number(r.consentimento), com_gravacao: !!r.audio_mime,
         duracao_seg: r.duracao_seg == null ? null : Number(r.duracao_seg), criado_em: r.criado_em, aprovada_em: r.aprovada_em, crm_enviado_em: r.crm_enviado_em,
         crm_link: r.crm_lead_id ? `${crmBase()}/app/kanban?lead=${r.crm_lead_id}` : null,
@@ -240,55 +245,156 @@ function chaveIdempotencia(reuniaoId, i) {
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+const campoReuniao = () => String(process.env.CRM_CAMPO_REUNIAO || 'ultima_reuniao').trim();
+const falaDeProposta = (t) => /proposta|or[çc]amento/i.test(String(t || ''));
+
+/** Data + n dias, pulando sábado e domingo (prazo padrão da tarefa "Enviar proposta"). */
+function diasUteis(dataIso, n) {
+    const d = new Date(`${dataIso}T12:00:00Z`);
+    let falta = n;
+    while (falta > 0) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) falta--; }
+    return d.toISOString().slice(0, 10);
+}
+
+/** Texto do campo "Última reunião (ERP)" do negócio. */
+function resumoParaCrm(r, ata, link) {
+    const data = r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10).split('-').reverse().join('/') : '';
+    const proximo = (ata.proximos_passos || [])[0] || (ata.acoes || []).filter((a) => a.lado === 'renostter').map((a) => a.descricao)[0] || null;
+    const linhas = [
+        `${data}${r.modalidade ? ` · ${r.modalidade}` : ''}${r.responsavel_nome ? ` · ${r.responsavel_nome}` : ''}`,
+        ata.resumo,
+        (ata.decisoes || []).length ? `Decisões: ${ata.decisoes.slice(0, 5).join('; ')}` : null,
+        proximo ? `Próximo passo: ${proximo}` : null,
+        ata.pedido_proposta && ata.pedido_proposta.pedido ? 'Cliente pediu proposta.' : null,
+        `Ata completa: ${link}`,
+    ].filter(Boolean);
+    let t = linhas.join('\n');
+    if (t.length > 2000) t = `${linhas.slice(0, 2).join('\n').slice(0, 1800)}…\nAta completa: ${link}`;
+    return t;
+}
+
+async function chamarCrm(url, opts) {
+    const resp = await enviarCrm(url, { ...opts, headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(opts.headers || {}) } });
+    const corpo = await resp.text().catch(() => '');
+    if (!resp.ok) throw Object.assign(new Error(`CRM respondeu ${resp.status}: ${corpo.slice(0, 200)}`), { status: resp.status });
+    let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }
+    return j && j.data !== undefined ? j.data : j;
+}
+const definitivoCrm = (e) => !!(e && e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status));
+
 async function enviarTarefas(db, { tenant = 'tnt_default', id, agora = new Date() }) {
     const r = await db.dbGet(`SELECT * FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
     if (!r || r.status !== 'aprovada') return { status: r ? r.status : null };
     let ata; try { ata = JSON.parse(r.ata_revisada_json); } catch (_) { ata = null; }
-    const nossas = ata ? ata.acoes.map((a, i) => ({ a, i })).filter((x) => x.a.lado === 'renostter') : [];
-    if (!r.crm_lead_id || !process.env.CRM_API_TOKEN || !nossas.length) {
-        const nota = !r.crm_lead_id ? 'sem negócio do CRM' : !process.env.CRM_API_TOKEN ? 'CRM não configurado' : 'sem ações da Renostter';
+    if (!r.crm_lead_id || !process.env.CRM_API_TOKEN || !ata) {
+        const nota = !r.crm_lead_id ? 'sem negócio do CRM' : !process.env.CRM_API_TOKEN ? 'CRM não configurado' : 'ata ilegível';
         await db.dbRun(`UPDATE reunioes SET status = 'enviada_crm', crm_enviado_em = ?, erro = ?, atualizado_em = ? WHERE id = ?`, [agora, `Nada enviado ao CRM (${nota}).`, agora, id]);
         return { status: 'enviada_crm', enviadas: 0, nota };
     }
     const link = `${appUrl()}/admin/reunioes.html?id=${encodeURIComponent(id)}`;
-    let falhas = 0, enviadas = 0, ultimoErro = null;
-    for (const { a, i } of nossas) {
-        if (a.crm_tarefa_id) continue;
+    const dataReuniao = r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : hojeSP(agora);
+    // uma tarefa por ação da Renostter, mais "Enviar proposta" se o cliente pediu e nenhuma ação fala dela
+    const tarefas = ata.acoes.map((a, i) => ({ alvo: a, chave: chaveIdempotencia(id, i), titulo: a.descricao, prazo: a.prazo, responsavel: a.responsavel }))
+        .filter((t) => t.alvo.lado === 'renostter');
+    const pp = ata.pedido_proposta || {};
+    if (pp.pedido && !ata.acoes.some((a) => a.lado === 'renostter' && falaDeProposta(a.descricao))) {
+        tarefas.push({ alvo: pp, chave: chaveIdempotencia(id, 'proposta'), titulo: 'Enviar proposta', prazo: diasUteis(dataReuniao, 3), responsavel: r.responsavel_nome,
+            extra: (pp.itens || []).length ? `Itens pedidos: ${pp.itens.join('; ')}.` : null });
+    }
+    let enviadas = 0, ultimoErro = null;
+    for (const t of tarefas) {
+        if (t.alvo.crm_tarefa_id) continue;
         try {
-            const resp = await enviarCrm(`${crmBase()}/api/v1/tasks`, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json', 'Idempotency-Key': chaveIdempotencia(id, i) },
+            const d = await chamarCrm(`${crmBase()}/api/v1/tasks`, {
+                method: 'POST', headers: { 'Idempotency-Key': t.chave },
                 body: JSON.stringify({
-                    title: a.descricao.slice(0, 255),
-                    description: [`Reunião "${r.titulo}"${r.cliente ? ` com ${r.cliente}` : ''}.`, a.responsavel ? `Responsável: ${a.responsavel}.` : null, `Ata completa: ${link}`].filter(Boolean).join('\n'),
-                    due_date: a.prazo ? `${a.prazo}T12:00:00-03:00` : null,
+                    title: String(t.titulo).slice(0, 255),
+                    description: [`Reunião "${r.titulo}"${r.cliente ? ` com ${r.cliente}` : ''}.`, t.responsavel ? `Responsável: ${t.responsavel}.` : null, t.extra || null, `Ata completa: ${link}`].filter(Boolean).join('\n'),
+                    due_date: t.prazo ? `${t.prazo}T12:00:00-03:00` : null,
                     lead_id: r.crm_lead_id,
                 }),
             });
-            const corpo = await resp.text().catch(() => '');
-            if (!resp.ok) throw Object.assign(new Error(`CRM respondeu ${resp.status}: ${corpo.slice(0, 200)}`), { status: resp.status });
-            let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }
-            const d = j && j.data !== undefined ? j.data : j;
-            a.crm_tarefa_id = String((d && (d.id || (d.task && d.task.id))) || 'criada');
+            t.alvo.crm_tarefa_id = String((d && (d.id || (d.task && d.task.id))) || 'criada');
             enviadas++;
         } catch (e) {
-            falhas++; ultimoErro = e;
-            if (e.status && e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status)) break; // erro nosso: não insiste
+            ultimoErro = e;
+            if (definitivoCrm(e)) break; // erro nosso: não insiste
         }
     }
     await db.dbRun(`UPDATE reunioes SET ata_revisada_json = ?, atualizado_em = ? WHERE id = ?`, [JSON.stringify(ata), agora, id]);
-    if (!falhas) {
-        await db.dbRun(`UPDATE reunioes SET status = 'enviada_crm', crm_enviado_em = ?, erro = NULL, tentativas = 0, proxima_em = NULL WHERE id = ?`, [agora, id]);
-        await auditar(db, tenant, id, 'tarefas_crm', null, `${enviadas} tarefa(s) criada(s)`);
-        return { status: 'enviada_crm', enviadas };
+    if (ultimoErro) {
+        if (definitivoCrm(ultimoErro)) {
+            await db.dbRun(`UPDATE reunioes SET status = 'erro', erro = ?, atualizado_em = ? WHERE id = ?`, [`Tarefas no CRM: ${ultimoErro.message}`.slice(0, 500), agora, id]);
+            return { status: 'erro', enviadas };
+        }
+        const desistiu = await falhou(db, r, `Tarefas no CRM: ${ultimoErro.message}`, agora);
+        return { status: desistiu ? 'erro' : 'aprovada', enviadas };
     }
-    const definitivo = ultimoErro && ultimoErro.status >= 400 && ultimoErro.status < 500 && ![408, 409, 429].includes(ultimoErro.status);
-    if (definitivo) {
-        await db.dbRun(`UPDATE reunioes SET status = 'erro', erro = ?, atualizado_em = ? WHERE id = ?`, [`Tarefas no CRM: ${ultimoErro.message}`.slice(0, 500), agora, id]);
-        return { status: 'erro', enviadas };
+    // resumo no negócio: o CRM mescla custom_fields campo a campo, os outros campos ficam como estão
+    let avisoResumo = null;
+    try {
+        await chamarCrm(`${crmBase()}/api/v1/leads/${encodeURIComponent(r.crm_lead_id)}`, {
+            method: 'PATCH', body: JSON.stringify({ custom_fields: { [campoReuniao()]: resumoParaCrm(r, ata, link) } }),
+        });
+    } catch (e) {
+        if (!definitivoCrm(e)) { // CRM fora do ar: tenta de novo (as tarefas já têm id e não se repetem)
+            const desistiu = await falhou(db, r, `Resumo no CRM: ${e.message}`, agora);
+            return { status: desistiu ? 'erro' : 'aprovada', enviadas };
+        }
+        avisoResumo = `Tarefas criadas, mas o resumo não foi gravado no negócio (${e.message}).`.slice(0, 500);
     }
-    const desistiu = await falhou(db, r, `Tarefas no CRM: ${ultimoErro ? ultimoErro.message : 'falha'}`, agora);
-    return { status: desistiu ? 'erro' : 'aprovada', enviadas };
+    await db.dbRun(`UPDATE reunioes SET status = 'enviada_crm', crm_enviado_em = ?, erro = ?, tentativas = 0, proxima_em = NULL WHERE id = ?`, [agora, avisoResumo, id]);
+    await auditar(db, tenant, id, 'tarefas_crm', null, `${enviadas} tarefa(s) criada(s)${avisoResumo ? '; resumo não gravado' : '; resumo no negócio'}`);
+    return { status: 'enviada_crm', enviadas, resumo: !avisoResumo };
+}
+
+/* ---------- CRM: achar o negócio pelo contato (Fase B) ---------- */
+
+const soDigitos = (v) => String(v || '').replace(/\D/g, '');
+
+/**
+ * Busca no CRM os contatos que casam com o texto (nome, e-mail ou telefone) e os negócios de cada um.
+ * Usa só o que o token de servidor pode ler nesta versão do CRM: GET /api/v1/contacts?search= e
+ * GET /api/v1/contacts/{id}/crm-summary (o negócio isolado, GET /leads/{id}, exige sessão de navegador).
+ */
+async function buscarNegocios({ q, email, telefone, nome } = {}) {
+    if (!process.env.CRM_API_TOKEN) return { configurado: false, contatos: [] };
+    const termos = [];
+    const add = (v) => { v = String(v || '').trim(); if (v && !termos.includes(v)) termos.push(v); };
+    if (email && /@/.test(email)) add(email.toLowerCase());
+    const tel = soDigitos(telefone);
+    if (tel.length >= 8) add(tel.length > 11 ? tel.slice(-11) : tel);
+    if (nome && String(nome).trim().length >= 3) add(String(nome).slice(0, 80));
+    if (q) {
+        const qq = String(q).trim();
+        if (UUID.test(qq)) return { configurado: true, contatos: [], negocio_direto: leadDoTexto(qq) };
+        if (soDigitos(qq).length >= 8 && !/[a-z]/i.test(qq)) add(soDigitos(qq).slice(-11)); else if (qq.length >= 2) add(qq.slice(0, 80));
+    }
+    if (!termos.length) throw erro('CRM_BUSCA_VAZIA', 'Digite o nome, o e-mail ou o telefone do contato (pelo menos 3 letras).');
+    const vistos = new Map();
+    for (const t of termos.slice(0, 3)) {
+        const lista = await chamarCrm(`${crmBase()}/api/v1/contacts?search=${encodeURIComponent(t)}&limit=6`, { method: 'GET' });
+        for (const c of Array.isArray(lista) ? lista : []) if (c && c.id && !vistos.has(c.id) && !c.is_merged_into && !c.is_anonymized) vistos.set(c.id, c);
+        if (vistos.size >= 6) break;
+    }
+    const contatos = [];
+    for (const c of [...vistos.values()].slice(0, 6)) {
+        let leads = [];
+        try {
+            const resumo = await chamarCrm(`${crmBase()}/api/v1/contacts/${encodeURIComponent(c.id)}/crm-summary`, { method: 'GET' });
+            leads = (resumo && Array.isArray(resumo.leads)) ? resumo.leads : [];
+        } catch (_) { leads = []; }
+        const negocios = leads.map((l) => ({
+            id: l.id, titulo: txt(l.title, 200) || 'Negócio sem título', status: l.status || null, aberto: !l.status || l.status === 'open',
+            etapa: txt(l.etapa_nome, 120), funil: txt(l.funil_nome, 120), atualizado_em: l.updated_at || l.created_at || null,
+        })).filter((n) => n.id).sort((a, b) => (b.aberto - a.aberto) || String(b.atualizado_em || '').localeCompare(String(a.atualizado_em || '')));
+        contatos.push({
+            id: c.id, nome: txt(c.display_name || c.name || c.address_book_name, 200) || 'Contato sem nome', email: txt(c.email, 200),
+            telefone: txt(typeof c.phone_number === 'string' ? c.phone_number : (c.phone_number && (c.phone_number.e164 || c.phone_number.number)) || null, 40),
+            negocios,
+        });
+    }
+    return { configurado: true, contatos };
 }
 
 /* ---------- retenção (diária) ---------- */
@@ -307,4 +413,4 @@ async function retencao(db, { agora = new Date() } = {}) {
     return { audios_apagados: velhos.length, transcricoes_apagadas: (r && (r.changes ?? r.rowCount)) || 0 };
 }
 
-module.exports = { criar, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };
+module.exports = { criar, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };

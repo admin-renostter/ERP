@@ -78,24 +78,44 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
 
-/* Comercial integrado (Fase 2) - "Reuniões comerciais" (gravação, ata pela IA e tarefas no CRM), só gestão. */
+/* Comercial integrado - seção "CRM comercial" no menu (só gestão): "Funil" (abre o CRM) e "Reuniões comerciais"
+   (gravação, ata pela IA e tarefas no CRM). Fase B: as duas ficam juntas numa seção própria, antes de "Operacional". */
 (function () {
   'use strict';
+  var SVG_MIC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+    + '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>';
   function colocar() {
     var nav = document.querySelector('.sidebar-nav');
-    if (!nav || nav.querySelector('a[href="reunioes.html"]') || /\/tech\//.test(location.pathname)) return;
+    if (!nav || /\/tech\//.test(location.pathname) || nav.querySelector('[data-secao-comercial]')) return;
     var s = null;
     try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
     if (!s || ['admin', 'superadmin'].indexOf(s.role) < 0) return;
-    var a = document.createElement('a');
-    a.className = 'nav-item' + (/reunioes\.html$/.test(location.pathname) ? ' active' : '');
-    a.href = 'reunioes.html';
-    a.title = 'Gravar reunião comercial, revisar a ata e mandar as tarefas para o CRM';
-    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
-      + '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>'
-      + '<span>Reuniões comerciais</span>';
-    var crm = nav.querySelector('a[href*="crm.renostter.com"]') || nav.querySelector('a[href="pergunte.html"]');
-    if (crm && crm.nextSibling) nav.insertBefore(a, crm.nextSibling); else nav.appendChild(a);
+    var crm = nav.querySelector('a[href*="crm.renostter.com"]');
+    var reu = nav.querySelector('a[href="reunioes.html"]');
+    if (!reu) {
+      reu = document.createElement('a');
+      reu.className = 'nav-item' + (/reunioes\.html$/.test(location.pathname) ? ' active' : '');
+      reu.href = 'reunioes.html';
+      reu.title = 'Gravar reunião comercial, revisar a ata e mandar as tarefas para o CRM';
+      reu.innerHTML = SVG_MIC + '<span>Reuniões comerciais</span>';
+    }
+    if (crm) {
+      var rot = crm.querySelector('span');
+      if (rot) rot.textContent = 'Funil';
+      crm.title = 'Leads e negócios no CRM (abre em outra aba)';
+    }
+    var label = document.createElement('div');
+    label.className = 'nav-section-label';
+    label.setAttribute('data-secao-comercial', '1');
+    label.textContent = 'CRM comercial';
+    // a seção entra antes da primeira seção que vem depois do link do CRM (ou de Principal); sem seção depois, no fim
+    var ref = crm || nav.querySelector('a[href="dashboard.html"]');
+    var depois = ref ? ref.nextElementSibling : null;
+    while (depois && !depois.classList.contains('nav-section-label')) depois = depois.nextElementSibling;
+    var itens = [label];
+    if (crm) itens.push(crm);
+    itens.push(reu);
+    itens.forEach(function (n) { if (depois) nav.insertBefore(n, depois); else nav.appendChild(n); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();

@@ -93,7 +93,7 @@ function normalizar(a) {
         })).filter((x) => x.descricao),
         proximos_passos: lista(a.proximos_passos, 500, 30),
         objecoes: lista(a.objecoes, 500, 30),
-        pedido_proposta: { pedido: pp.pedido === true, itens: lista(pp.itens, 300, 40), observacoes: txt(pp.observacoes, 1000) },
+        pedido_proposta: { pedido: pp.pedido === true, itens: lista(pp.itens, 300, 40), observacoes: txt(pp.observacoes, 1000), ...(pp.crm_tarefa_id ? { crm_tarefa_id: String(pp.crm_tarefa_id).slice(0, 64) } : {}) },
         levantamento: {
             equipamentos: (Array.isArray(lv.equipamentos) ? lv.equipamentos : []).slice(0, 60).map((e) => ({
                 tipo: txt(e && e.tipo, 160), quantidade: Number.isFinite(Number(e && e.quantidade)) && Number(e.quantidade) > 0 ? Math.round(Number(e.quantidade)) : null,

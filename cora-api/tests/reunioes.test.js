@@ -60,7 +60,7 @@ before(async () => {
     });
     R._usar({
         mailer: async (m) => { emails.push(m); },
-        fetchCrm: async (url, opts) => { crmChamadas.push({ url, opts, corpo: JSON.parse(opts.body) }); const r = crmResposta(); return resp(r.status, r.corpo); },
+        fetchCrm: async (url, opts) => { crmChamadas.push({ url, opts, corpo: opts.body ? JSON.parse(opts.body) : null }); const r = crmResposta(url, opts); return resp(r.status, r.corpo); },
     });
     await db.dbRun(`INSERT INTO usuarios (id, nome, name, email, role, ativo) VALUES ('usr_adm', 'Lucas Melo', 'Lucas Melo', 'lucas@renostter.test', 'admin', 1)`);
 });
@@ -123,7 +123,16 @@ T('gravação: transcreve, apaga o áudio, gera a ata, avisa; aprovação cria s
     process.env.CRM_API_TOKEN = 'dsk_teste';
     const ap = await R.aprovar(db, { id: r.id, usuario: USU, agora: AGORA });
     assert.equal(ap.status, 'enviada_crm');
-    assert.equal(crmChamadas.length, 2);
+    assert.equal(crmChamadas.length, 3, '2 tarefas + o resumo no negócio');
+    assert.equal(crmChamadas.filter((c) => /\/tasks$/.test(c.url)).length, 2, 'a ação já fala da proposta: sem tarefa extra');
+    const patch = crmChamadas[2];
+    assert.equal(patch.url, `https://crm.teste/api/v1/leads/${LEAD}`);
+    assert.equal(patch.opts.method, 'PATCH');
+    assert.deepEqual(Object.keys(patch.corpo.custom_fields), ['ultima_reuniao'], 'só o campo da reunião: o CRM mescla e os outros ficam');
+    assert.match(patch.corpo.custom_fields.ultima_reuniao, /^16\/12\/2026/);
+    assert.match(patch.corpo.custom_fields.ultima_reuniao, /Síndica quer contrato de PMOC/);
+    assert.match(patch.corpo.custom_fields.ultima_reuniao, /Cliente pediu proposta\./);
+    assert.match(patch.corpo.custom_fields.ultima_reuniao, /Ata completa: https:\/\/erp\.teste\/admin\/reunioes\.html\?id=/);
     const c0 = crmChamadas[0];
     assert.equal(c0.url, 'https://crm.teste/api/v1/tasks');
     assert.equal(c0.opts.headers.Authorization, 'Bearer dsk_teste');
@@ -132,7 +141,7 @@ T('gravação: transcreve, apaga o áudio, gera a ata, avisa; aprovação cria s
     assert.equal(c0.corpo.title, 'Enviar proposta de PMOC');
     assert.equal(c0.corpo.due_date, '2026-12-18T12:00:00-03:00');
     assert.match(c0.corpo.description, /Ata completa: https:\/\/erp\.teste\/admin\/reunioes\.html\?id=/);
-    assert.ok(!crmChamadas.some((c) => /planta/.test(c.corpo.title)), 'ação do cliente não vira tarefa');
+    assert.ok(!crmChamadas.some((c) => c.corpo && /planta/.test(c.corpo.title || '')), 'ação do cliente não vira tarefa');
     const fim = await R.obter(db, { id: r.id });
     assert.ok(fim.ata.acoes.filter((a) => a.lado === 'renostter').every((a) => a.crm_tarefa_id));
     await assert.rejects(R.aprovar(db, { id: r.id, usuario: USU }), { code: 'REUNIAO_STATUS' });
@@ -164,7 +173,7 @@ T('CRM fora do ar: tenta de novo sem duplicar; erro de dados para na hora', asyn
     const depois = new Date(AGORA.getTime() + 10 * 60000);
     const out = await R.rotina(db, { agora: depois });
     assert.ok(out.resultados.includes('enviada_crm'));
-    assert.equal(crmChamadas.filter((c) => c.corpo.title === 'Enviar proposta de PMOC').length, 1, 'a tarefa que já foi criada não é criada de novo');
+    assert.equal(crmChamadas.filter((c) => c.corpo && c.corpo.title === 'Enviar proposta de PMOC').length, 1, 'a tarefa que já foi criada não é criada de novo');
 
     const r2 = await R.criar(db, { usuario: USU, agora: AGORA, campos: { titulo: 'Recusa', anotacoes: 'Proposta até sexta.', crm_lead: LEAD } });
     await R.rotina(db, { agora: AGORA });
@@ -267,4 +276,78 @@ T('calendário dos prazos: dia da semana certo a partir da data da reunião', ()
     assert.match(c, /sexta-feira 2026-12-25/);
     assert.equal(Ata.calendario(null), null);
     assert.equal(Ata.calendario('16/12/2026'), null);
+});
+
+T('Fase B: pedido de proposta sem ação que fale dela vira a tarefa "Enviar proposta" em 3 dias úteis', async () => {
+    const ataSemAcao = { ...ATA_IA, acoes: [{ descricao: 'Agendar visita técnica', lado: 'renostter', responsavel: 'Rafael', prazo: '2026-12-22' }] };
+    Ata._usarFetch(async (url, opts) => resp(200, { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: JSON.stringify(ataSemAcao) }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    process.env.CRM_API_TOKEN = 'dsk_teste';
+    crmResposta = () => ({ status: 201, corpo: { data: { id: 'tsk_p' } } });
+    try {
+        const r = await R.criar(db, { usuario: USU, agora: AGORA, campos: { titulo: 'Proposta', anotacoes: 'Quer proposta.', crm_lead: LEAD, crm_contato_id: '11111111-2222-4333-8444-555555555555', data: '2026-12-18' } });
+        assert.equal(r.crm_contato_id, '11111111-2222-4333-8444-555555555555');
+        await R.rotina(db, { agora: AGORA });
+        crmChamadas.length = 0;
+        const ap = await R.aprovar(db, { id: r.id, usuario: USU, agora: AGORA });
+        assert.equal(ap.status, 'enviada_crm');
+        const tarefas = crmChamadas.filter((c) => /\/tasks$/.test(c.url));
+        assert.deepEqual(tarefas.map((c) => c.corpo.title), ['Agendar visita técnica', 'Enviar proposta']);
+        assert.equal(tarefas[1].corpo.due_date, '2026-12-23T12:00:00-03:00', 'sexta 18/12 + 3 dias úteis = quarta 23/12');
+        assert.match(tarefas[1].corpo.description, /Itens pedidos: PMOC 12 splits/);
+        assert.notEqual(tarefas[0].opts.headers['Idempotency-Key'], tarefas[1].opts.headers['Idempotency-Key']);
+        const fim = await R.obter(db, { id: r.id });
+        assert.equal(fim.ata.pedido_proposta.crm_tarefa_id, 'tsk_p', 'a tarefa da proposta fica registrada e não se repete');
+        // resumo recusado pelo CRM (campo inexistente): as tarefas ficam, a reunião conclui com aviso
+        const r2 = await R.criar(db, { usuario: USU, agora: AGORA, campos: { titulo: 'Campo', anotacoes: 'x', crm_lead: LEAD } });
+        await R.rotina(db, { agora: AGORA });
+        crmResposta = (url, opts) => (opts.method === 'PATCH' ? { status: 422, corpo: { error: { message: 'campo desconhecido' } } } : { status: 201, corpo: { data: { id: 'tsk_y' } } });
+        const ap2 = await R.aprovar(db, { id: r2.id, usuario: USU, agora: AGORA });
+        assert.equal(ap2.status, 'enviada_crm');
+        assert.match(ap2.erro, /resumo não foi gravado/);
+    } finally {
+        crmResposta = () => ({ status: 201, corpo: { data: { id: 'tsk_' + crmChamadas.length } } });
+        delete process.env.CRM_API_TOKEN;
+        Ata._usarFetch(async (url, opts) => { iaPedidos.push({ url, headers: opts.headers, corpo: JSON.parse(opts.body) }); return resp(200, { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: JSON.stringify(ATA_IA) }], usage: { input_tokens: 900, output_tokens: 400 } }); });
+    }
+});
+
+T('Fase B: busca de negócios pelo contato (nome, e-mail, telefone) com os negócios abertos primeiro', async () => {
+    process.env.CRM_API_TOKEN = 'dsk_teste';
+    const CONTATO = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    crmResposta = (url) => {
+        if (/\/contacts\?search=/.test(url)) return { status: 200, corpo: { data: [{ id: CONTATO, name: 'Marta Souza', email: 'marta@condominio.test', phone_number: null, is_merged_into: null, is_anonymized: false }], meta: {} } };
+        if (/crm-summary$/.test(url)) return { status: 200, corpo: { data: { leads: [
+            { id: 'l-velho', title: 'PMOC 2025', status: 'lost', etapa_nome: 'Não fechou', funil_nome: 'Orçamentos', updated_at: '2026-01-01' },
+            { id: LEAD, title: 'PMOC 12 splits', status: 'open', etapa_nome: 'Negociando', funil_nome: 'Orçamentos', updated_at: '2026-12-10' },
+        ] } } };
+        return { status: 404, corpo: {} };
+    };
+    try {
+        crmChamadas.length = 0;
+        const r = await R.buscarNegocios({ email: 'Marta@Condominio.test', telefone: '+55 (11) 98888-7777', nome: 'Marta' });
+        assert.equal(r.configurado, true);
+        const buscas = crmChamadas.filter((c) => /search=/.test(c.url)).map((c) => decodeURIComponent(c.url.split('search=')[1].split('&')[0]));
+        assert.deepEqual(buscas, ['marta@condominio.test', '11988887777', 'Marta']);
+        assert.equal(r.contatos.length, 1, 'o mesmo contato achado por 3 caminhos aparece uma vez');
+        assert.equal(r.contatos[0].nome, 'Marta Souza');
+        assert.deepEqual(r.contatos[0].negocios.map((n) => n.id), [LEAD, 'l-velho'], 'aberto primeiro');
+        assert.equal(r.contatos[0].negocios[0].etapa, 'Negociando');
+        // link ou id colado: vai direto
+        const direto = await R.buscarNegocios({ q: `https://crm.renostter.com/app/kanban?lead=${LEAD}` });
+        assert.equal(direto.negocio_direto, LEAD);
+        await assert.rejects(R.buscarNegocios({ q: 'a' }), { code: 'CRM_BUSCA_VAZIA' });
+        delete process.env.CRM_API_TOKEN;
+        assert.deepEqual(await R.buscarNegocios({ q: 'Marta' }), { configurado: false, contatos: [] });
+    } finally {
+        crmResposta = () => ({ status: 201, corpo: { data: { id: 'tsk_' + crmChamadas.length } } });
+        delete process.env.CRM_API_TOKEN;
+    }
+});
+
+T('Fase B: prazo em dias úteis e texto do resumo limitado', () => {
+    assert.equal(R.diasUteis('2026-12-18', 3), '2026-12-23');
+    assert.equal(R.diasUteis('2026-12-16', 1), '2026-12-17');
+    const t = R.resumoParaCrm({ data_reuniao: '2026-12-16', modalidade: 'presencial', responsavel_nome: 'Lucas' }, { resumo: 'x'.repeat(5000), decisoes: [], acoes: [], proximos_passos: [] }, 'https://erp.teste/a');
+    assert.ok(t.length <= 2100);
+    assert.match(t, /Ata completa: https:\/\/erp\.teste\/a$/);
 });

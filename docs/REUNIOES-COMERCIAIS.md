@@ -27,6 +27,14 @@ Situações: Na fila para transcrever → Escrevendo a ata → Aguardando sua re
 
 Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
 
+## Ligação com o CRM comercial (Fase B, 17/12/2026)
+
+- **Menu:** seção "CRM comercial" com "Funil" (abre o CRM) e "Reuniões comerciais".
+- **Escolher o negócio:** busca pelo nome, e-mail ou telefone do contato (`GET /api/reunioes/crm/negocios`). O ERP consulta o CRM com o token de servidor (`/api/v1/contacts?search=` e `/api/v1/contacts/{id}/crm-summary`) e mostra os negócios de cada contato, abertos primeiro. Um único negócio aberto já vem escolhido. Colar o link do negócio também funciona.
+- **Abrir pelo CRM:** o card do negócio (funil Orçamentos) tem o atalho "Gravar reunião (ERP)", que abre esta tela com `?email=&telefone=&nome=` do contato e faz a busca sozinho.
+- **Depois da aprovação:** uma tarefa por ação da Renostter; se o cliente pediu proposta e nenhuma ação fala dela, a tarefa "Enviar proposta" (3 dias úteis depois da reunião). O negócio recebe o resumo no campo "Última reunião (ERP)" (`ultima_reuniao`); o CRM mescla `custom_fields` campo a campo, os outros campos ficam como estão. Campo recusado pelo CRM não desfaz as tarefas: a reunião conclui com aviso.
+- **Limites desta versão do CRM:** sem notas pela API e sem leitura de um negócio isolado pelo token (`GET /leads/{id}` pede sessão de navegador).
+
 ## Colocar no ar
 
 1. **Transcrição** (uma vez), na VPS:
@@ -62,5 +70,6 @@ Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
 | `ATA_IA_LOCAL_TIMEOUT_MIN` | 60 | Tempo máximo de uma ata local |
 | `ANTHROPIC_API_KEY` | — | IA das atas pela Anthropic (sem ela e sem `local`, as reuniões esperam) |
 | `ATA_IA_MODELO` | `claude-sonnet-5-5` | Modelo da ata na Anthropic |
+| `CRM_CAMPO_REUNIAO` | `ultima_reuniao` | Campo do negócio que recebe o resumo da reunião |
 | `REUNIOES_AUDIO_MAX_MB` | 120 | Tamanho máximo do áudio |
 | `REUNIOES_DIR` | `uploads/reunioes` | Pasta dos áudios |

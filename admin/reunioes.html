@@ -21,6 +21,19 @@
         .rn-campo span { color: var(--text-secondary); }
         .rn-campo .form-input { width: 100%; }
         .rn-ajuda { font-size: .76rem; color: var(--text-secondary); }
+        .rn-negocio { grid-column: span 2; }
+        @media (max-width: 720px) { .rn-negocio { grid-column: 1 / -1; } }
+        .rn-busca { display: flex; gap: 8px; }
+        .rn-busca .form-input { flex: 1; min-width: 0; }
+        .rn-resultados { display: grid; gap: 8px; max-height: 280px; overflow-y: auto; padding: 8px; border: 1px solid var(--border-color, var(--border)); border-radius: var(--radius-sm, 6px); }
+        .rn-contato-nome { font-weight: 600; font-size: .84rem; }
+        .rn-contato-info { font-size: .76rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+        .rn-negocio-op { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; margin-top: 4px; border-radius: var(--radius-sm, 6px); border: 1px solid transparent; background: var(--bg-hover); color: var(--text-primary); cursor: pointer; font: inherit; font-size: .82rem; }
+        .rn-negocio-op:hover, .rn-negocio-op:focus-visible { border-color: var(--accent, var(--primary)); outline: none; }
+        .rn-negocio-op.fechado { opacity: .7; }
+        .rn-negocio-op small { color: var(--text-secondary); white-space: nowrap; }
+        .rn-escolhido { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm, 6px); background: var(--bg-hover); font-size: .82rem; }
+        .rn-escolhido b { font-weight: 600; }
         .rn-modo { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 8px; }
         .rn-modo button[aria-pressed="true"] { border-color: var(--blue); color: var(--text-primary); background: var(--bg-hover); }
         .rn-consent { border: 1px solid var(--border); border-left: 4px solid var(--blue); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; font-size: .86rem; margin-top: 12px; }
@@ -199,7 +212,17 @@
                     <section class="card rn-box" id="rnNova">
                         <h2 class="rn-titulo"><span>Nova reunião</span></h2>
                         <div class="rn-grade">
-                            <label class="rn-campo"><span>Negócio no CRM</span><input class="form-input" id="rnLead" type="text" placeholder="Cole o link do negócio no CRM" autocomplete="off" /><small class="rn-ajuda">Abra o card no CRM e copie o endereço. Sem negócio, a ata fica só no ERP.</small></label>
+                            <div class="rn-campo rn-negocio">
+                                <label for="rnBusca"><span>Negócio no CRM</span></label>
+                                <div class="rn-busca">
+                                    <input class="form-input" id="rnBusca" type="search" placeholder="Nome, e-mail ou telefone do contato" autocomplete="off" />
+                                    <button type="button" class="btn btn-ghost btn-sm" id="rnBuscar">Buscar</button>
+                                </div>
+                                <div class="rn-escolhido" id="rnEscolhido" hidden></div>
+                                <div class="rn-resultados" id="rnResultados" role="listbox" aria-label="Negócios encontrados no CRM" hidden></div>
+                                <input type="hidden" id="rnLead" /><input type="hidden" id="rnContato" />
+                                <small class="rn-ajuda" id="rnBuscaAjuda">Ou abra pelo botão "Gravar reunião (ERP)" no card do negócio. Sem negócio, a ata fica só no ERP.</small>
+                            </div>
                             <label class="rn-campo"><span>Cliente</span><input class="form-input" id="rnCliente" type="text" maxlength="200" placeholder="Ex.: Condomínio Jardim das Flores" /></label>
                             <label class="rn-campo"><span>Assunto</span><input class="form-input" id="rnTitulo" type="text" maxlength="200" placeholder="Ex.: Levantamento para contrato de PMOC" /></label>
                             <label class="rn-campo"><span>Data</span><input class="form-input" id="rnData" type="date" /></label>

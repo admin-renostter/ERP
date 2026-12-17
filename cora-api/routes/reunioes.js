@@ -1,8 +1,9 @@
 /**
  * Comercial integrado — Fase 2: reuniões comerciais (Admin e Super Admin).
  *   GET    /api/reunioes                 últimas reuniões (sem transcrição)
+ *   GET    /api/reunioes/crm/negocios    ?q= | email, telefone, nome — contatos do CRM e os negócios de cada um
  *   POST   /api/reunioes                 multipart: audio (opcional, só com consentimento) + campos
- *                                        { titulo, cliente, crm_lead, modalidade, data, participantes, consentimento, consentimento_como, anotacoes, duracao_seg }
+ *                                        { titulo, cliente, crm_lead, crm_contato_id, modalidade, data, participantes, consentimento, consentimento_como, anotacoes, duracao_seg }
  *   GET    /api/reunioes/:id             reunião completa (transcrição e ata)
  *   PUT    /api/reunioes/:id/ata         { ata } correção antes de aprovar
  *   POST   /api/reunioes/:id/aprovar     { ata? } aprova e cria as tarefas no CRM
@@ -42,6 +43,7 @@ function receberAudio(req, res, next) {
 
 router.use(requireRole('admin', 'superadmin'));
 router.get('/', responder((req) => Reunioes.listar(db, { tenant: tenantDe(req) })));
+router.get('/crm/negocios', responder((req) => Reunioes.buscarNegocios({ q: req.query.q, email: req.query.email, telefone: req.query.telefone, nome: req.query.nome })));
 router.post('/', receberAudio, responder((req) => Reunioes.criar(db, { tenant: tenantDe(req), usuario: usuarioDe(req), campos: req.body || {}, arquivo: req.file || null })));
 router.get('/:id', responder((req) => Reunioes.obter(db, { tenant: tenantDe(req), id: req.params.id })));
 router.put('/:id/ata', responder((req) => Reunioes.salvarAta(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));

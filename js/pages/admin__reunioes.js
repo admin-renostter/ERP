@@ -1,6 +1,7 @@
 /* Comercial integrado — Fase 2: reuniões comerciais (admin/reunioes.html).
  * Grava no navegador (computador ou celular): presencial = microfone; online = áudio da aba da chamada + microfone.
  * Também aceita um arquivo de áudio ou só anotações. A ata volta da IA para revisão; aprovada, vira tarefas no CRM.
+ * Fase B: o negócio é escolhido pela busca do contato no CRM, ou vem do atalho "Gravar reunião (ERP)" do card.
  * Sem atributos on*="" (CSP): eventos por addEventListener. */
 (function () {
   'use strict';
@@ -133,12 +134,80 @@
   el('rnParar').addEventListener('click', parar);
   window.addEventListener('beforeunload', function (ev) { if (gravando() || (gravacao && !enviado)) { ev.preventDefault(); ev.returnValue = ''; } });
 
+  /* ---------- negócio do CRM: busca pelo contato (Fase B) ---------- */
+  var achados = [];
+  function soDigitos(v) { return String(v || '').replace(/\D/g, ''); }
+  function escolher(contato, negocio) {
+    el('rnLead').value = negocio ? negocio.id : '';
+    el('rnContato').value = contato && negocio ? contato.id : '';
+    el('rnResultados').hidden = true;
+    var box = el('rnEscolhido');
+    if (!negocio) { box.hidden = true; box.innerHTML = ''; return; }
+    box.innerHTML = '<span>Negócio: <b>' + esc(negocio.titulo) + '</b>' + (negocio.etapa ? ' · ' + esc(negocio.etapa) : '') + (contato ? ' — ' + esc(contato.nome) : '') + '</span>'
+      + '<button type="button" class="btn btn-ghost btn-sm" id="rnTrocarNegocio">Trocar</button>';
+    box.hidden = false;
+    if (contato) {
+      if (!el('rnCliente').value.trim()) el('rnCliente').value = contato.nome;
+      if (!el('rnParticipantes').value.trim()) el('rnParticipantes').value = nome + ' (Renostter), ' + contato.nome;
+    }
+  }
+  function desenharAchados(r) {
+    var res = el('rnResultados');
+    achados = r.contatos || [];
+    if (r.configurado === false) { res.innerHTML = '<p class="rn-ajuda">O CRM não está ligado ao ERP (falta o token). A ata fica só no ERP.</p>'; res.hidden = false; return; }
+    if (!achados.length) { res.innerHTML = '<p class="rn-ajuda">Nenhum contato encontrado no CRM. Confira a grafia ou busque pelo e-mail ou telefone.</p>'; res.hidden = false; return; }
+    res.innerHTML = achados.map(function (c, ci) {
+      var neg = c.negocios.length ? c.negocios.map(function (n, ni) {
+        return '<button type="button" role="option" class="rn-negocio-op' + (n.aberto ? '' : ' fechado') + '" data-c="' + ci + '" data-n="' + ni + '"><span>' + esc(n.titulo) + '</span><small>'
+          + esc(n.aberto ? (n.etapa || 'Aberto') : (n.status === 'won' ? 'Ganho' : n.status === 'lost' ? 'Perdido' : (n.etapa || n.status || ''))) + '</small></button>';
+      }).join('') : '<p class="rn-ajuda">Sem negócio no CRM para este contato.</p>';
+      return '<div><div class="rn-contato-nome">' + esc(c.nome) + '</div><div class="rn-contato-info">' + esc([c.email, c.telefone].filter(Boolean).join(' · ')) + '</div>' + neg + '</div>';
+    }).join('');
+    res.hidden = false;
+    // um só negócio aberto entre todos os achados: já escolhe
+    var abertos = [];
+    achados.forEach(function (c) { c.negocios.forEach(function (n) { if (n.aberto) abertos.push({ c: c, n: n }); }); });
+    if (abertos.length === 1) escolher(abertos[0].c, abertos[0].n);
+  }
+  function buscar(params) {
+    var qs = Object.keys(params).filter(function (k) { return params[k]; }).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    if (!qs) return;
+    var res = el('rnResultados'); res.hidden = false; res.innerHTML = '<p class="rn-ajuda">Buscando no CRM…</p>';
+    api('/api/reunioes/crm/negocios?' + qs).then(function (r) {
+      if (r.negocio_direto) { el('rnLead').value = r.negocio_direto; el('rnContato').value = ''; res.hidden = true; escolher(null, { id: r.negocio_direto, titulo: 'informado pelo link' }); return; }
+      desenharAchados(r);
+    }).catch(function (e) { res.innerHTML = '<p class="rn-msg erro">' + esc(e.message) + '</p>'; });
+  }
+  el('rnBuscar').addEventListener('click', function () { var q = el('rnBusca').value.trim(); if (q) buscar({ q: q }); });
+  el('rnBusca').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); el('rnBuscar').click(); } });
+  el('rnResultados').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-c]'); if (!b) return;
+    var c = achados[Number(b.getAttribute('data-c'))]; if (!c) return;
+    escolher(c, c.negocios[Number(b.getAttribute('data-n'))]);
+  });
+  el('rnEscolhido').addEventListener('click', function (ev) {
+    if (ev.target.id !== 'rnTrocarNegocio') return;
+    escolher(null, null);
+    if (achados.length) el('rnResultados').hidden = false;
+    el('rnBusca').focus();
+  });
+  // atalho "Gravar reunião (ERP)" do card do CRM: chega com e-mail, telefone e nome do contato
+  (function () {
+    var p = new URLSearchParams(location.search);
+    var dados = { email: p.get('email') || '', telefone: p.get('telefone') || '', nome: p.get('nome') || '' };
+    Object.keys(dados).forEach(function (k) { if (/^\{\{.*\}\}$/.test(dados[k])) dados[k] = ''; }); // marcador vazio do CRM
+    if (!dados.email && soDigitos(dados.telefone).length < 8 && dados.nome.length < 3) return;
+    el('rnBusca').value = dados.nome || dados.email || dados.telefone;
+    buscar(dados);
+  })();
+
   /* ---------- envio ---------- */
   var enviado = false;
   function enviar() {
     if (!pronto()) return;
     var fd = new FormData();
     fd.append('crm_lead', el('rnLead').value.trim());
+    fd.append('crm_contato_id', el('rnContato').value.trim());
     fd.append('cliente', el('rnCliente').value.trim());
     fd.append('titulo', el('rnTitulo').value.trim());
     fd.append('data', el('rnData').value);
@@ -167,7 +236,7 @@
       if (xhr.status >= 200 && xhr.status < 300 && j.success !== false) {
         enviado = true; gravacao = null; el('rnPrevia').hidden = true; el('rnTempo').textContent = '00:00'; el('rnIniciar').textContent = 'Iniciar gravação';
         el('rnNotas').value = ''; el('rnArquivo').value = ''; el('rnConsent').checked = false;
-        msg('Recebido. A ata fica pronta em alguns minutos e você recebe um aviso por e-mail.', 'ok');
+        msg('Recebido. A ata fica pronta em alguns minutos (até meia hora numa reunião longa) e você recebe um aviso por e-mail.', 'ok');
         carregar(); if (j.data && j.data.id) abrir(j.data.id);
       } else { msg(j.error || ('Falha ao enviar (erro ' + xhr.status + '). A gravação continua aqui; tente de novo.'), 'erro'); }
       atualizarEnviar();
