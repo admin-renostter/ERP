@@ -156,3 +156,43 @@ T('cotacao aprovada vira rascunho de instalacao com os itens dela; so uma vez', 
     const de_novo = await Esteira.rascunhoDaCotacao(db, TN, 'cot_1', ANA);
     assert.deepEqual(de_novo, { id: r.id, criado: false });
 });
+
+T('Fase D: negócio ganho com proposta ACEITA no CRM: o rascunho nasce dos itens e do total dela', async () => {
+    const Propostas = require('../services/crm/propostasCrm');
+    process.env.CRM_API_TOKEN = 'dsk_teste';
+    process.env.CRM_API_URL = 'https://crm.teste';
+    const chamadas = [];
+    Propostas._usarFetch(async (url) => {
+        chamadas.push(url);
+        const r = (st, d) => ({ ok: st === 200, status: st, text: async () => JSON.stringify({ data: d }) });
+        if (/\/proposals\?lead_id=lead_pmoc&status=aceita/.test(url)) return r(200, [
+            { id: 'p_velha', status: 'aceita', created_at: '2026-12-01T10:00:00Z' }, { id: 'p_nova', status: 'aceita', created_at: '2026-12-10T10:00:00Z' }]);
+        if (/\/proposals\/p_nova$/.test(url)) return r(200, { id: 'p_nova', numero: 7, ano: 2026, versao: 2, status: 'aceita', titulo: 'PMOC Jardim', template_slug: 'empresa_contrato_de_manutencao_pmoc',
+            total_cents: 162000, decided_at: '2026-12-12T15:00:00Z', pagamento: 'Boleto dia 10', condicoes: 'Reajuste anual pelo IPCA', itens: [
+                { descricao: 'Manutenção preventiva mensal (12 splits)', quantidade: 1, preco_unitario_cents: 150000, desconto_cents: 0 },
+                { descricao: 'Análise da qualidade do ar', quantidade: 2, preco_unitario_cents: 8000, desconto_cents: 4000 }] });
+        if (/lead_falha/.test(url)) return r(503, null);
+        return r(200, []);
+    });
+    try {
+        const lead = { id: 'lead_pmoc', title: 'PMOC Jardim', value_cents: 99900, custom_fields: { servico: 'PMOC', bairro: 'Tatuapé' } };
+        const a = await Esteira.rascunhoDoCrm(db, TN, { clienteId: 'cli_ok', lead });
+        const p = await Esteira.painel(db, TN, a.id);
+        assert.equal(p.contrato.tipo_contrato, 'pmoc');
+        assert.equal(Number(p.contrato.valor_mensal), 1620, 'total da proposta, não o valor do card (999)');
+        assert.deepEqual(p.itens.map((i) => [i.nome, Number(i.quantidade), Number(i.preco_unitario)]),
+            [['Manutenção preventiva mensal (12 splits)', 1, 1500], ['Análise da qualidade do ar', 2, 60]], 'desconto do item entra no preço unitário');
+        assert.match(p.contrato.observacoes, /Proposta 7\/2026 v2 aceita em 12\/12\/2026/);
+        assert.match(p.contrato.observacoes, /Pagamento combinado: Boleto dia 10/);
+        assert.match(p.contrato.observacoes, /Bairro: Tatuapé/);
+        assert.ok(chamadas.every((u) => !/p_velha/.test(u)), 'só a aceita mais nova é aberta');
+        // CRM fora do ar: o rascunho sai do valor do negócio, com aviso
+        const b = await Esteira.rascunhoDoCrm(db, TN, { clienteId: 'cli_ok', lead: { id: 'lead_falha', title: 'Higienização', value_cents: 50000, custom_fields: { servico: 'Higienização' } } });
+        const pb = await Esteira.painel(db, TN, b.id);
+        assert.equal(Number(pb.contrato.valor_mensal), 500);
+        assert.match(pb.contrato.observacoes, /Proposta do CRM não lida/);
+    } finally {
+        delete process.env.CRM_API_TOKEN;
+        Propostas._usarFetch(null);
+    }
+});

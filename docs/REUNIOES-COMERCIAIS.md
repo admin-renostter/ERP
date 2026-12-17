@@ -44,6 +44,15 @@ Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
 - **`cliente_negocios`:** liga o cliente a todos os negócios do CRM; preenchida pelo negócio ganho e a cada abertura da ficha. Com o CRM fora do ar, a ficha sai só com o ERP e avisa.
 - Código: `services/clientes/ficha.js`, `routes/ficha.js`, `js/pages/admin__cliente.js`; testes em `tests/fichaCliente.test.js`.
 
+## Propostas comerciais no CRM (Fase D, 17/12/2026)
+
+- CRM atualizado de 1.125.0 para **1.153.0** (17/12, 03h, `hostgator-setup-kit/update.sh --to v1.153.0`; backup completo em `/root/backups/crm/antes-1.153-*`; imagem 1.125.0 mantida para voltar).
+- Módulo **Propostas comerciais** ligado na instalação (`/admin/sistema`) e na Renostter (Configurações › Propostas; validade padrão 15 dias).
+- Modelos da Renostter: **Contrato de manutenção (PMOC)**, **Instalação de ar-condicionado** e **Manutenção corretiva e visita técnica**. Os `{{campos}}` (quantidade e tipo de aparelhos, local, frequência, prazos, forma de pagamento) são perguntados pela IA ou preenchidos pela pessoa; preço só na tabela de itens.
+- **ERP lê a proposta aceita** (`services/crm/propostasCrm.js`, token `mcp:read`): no negócio ganho, o rascunho do contrato nasce dos itens e do total dela (PMOC = mensal; instalação/corretiva = pagamento único), com número, data do aceite, pagamento e condições nas observações. Sem proposta aceita ou CRM fora do ar: valor do negócio, como antes (com aviso).
+- **Ficha do cliente:** propostas na linha do tempo e no quadro "Proposta" do topo.
+- **Reuniões:** a tarefa "Enviar proposta" orienta a montar a proposta no próprio negócio.
+
 ## Colocar no ar
 
 1. **Transcrição** (uma vez), na VPS:

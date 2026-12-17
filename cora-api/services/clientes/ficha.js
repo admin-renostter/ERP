@@ -8,6 +8,7 @@
  * cobranças, contas a receber, chamados, visitas, avaliações (NPS) e a etiqueta de inadimplente.
  * CRM (lido na hora, com o token de servidor; nada do histórico é copiado para o ERP):
  *   GET /api/v1/contacts/{id}/crm-summary  negócios do contato (com etapa e funil)
+ *   GET /api/v1/proposals?lead_id=         propostas comerciais de cada negócio (fase D)
  *   GET /api/v1/contacts/{id}/timeline     histórico do contato (só os tipos que dizem algo a uma pessoa)
  *   GET /api/v1/tasks?lead_id=             tarefas de cada negócio
  * Sem token ou com o CRM fora do ar, a ficha sai só com o ERP e avisa.
@@ -130,7 +131,21 @@ async function lerCrm(contatoId, agora) {
             }
         });
     }
-    return { negocios, eventos: eventos.filter((e) => e.data), tarefasAbertas, tarefasAtrasadas };
+    // Fase D: propostas comerciais do CRM (número, situação e total)
+    const Propostas = require('../crm/propostasCrm');
+    let propostas = [];
+    for (const n of negocios.slice(0, 5)) {
+        let lista = [];
+        try { lista = await Propostas.doNegocio(n.id); } catch (_) { lista = []; }
+        lista.forEach((p) => {
+            const total = Number(p.total_cents) > 0 ? (Number(p.total_cents) / 100).toLocaleString('pt-BR', { style: 'currency', currency: p.moeda || 'BRL' }) : null;
+            eventos.push({ data: iso(p.created_at), area: 'comercial', origem: 'CRM', titulo: `${Propostas.rotulo(p)} ${Propostas.SITUACAO[p.status] || p.status}`,
+                detalhe: [txt(p.titulo, 160), total].filter(Boolean).join(' · ') || null, link: n.link, destaque: p.status === 'aceita' });
+            propostas.push({ id: p.id, rotulo: Propostas.rotulo(p), status: p.status, situacao: Propostas.SITUACAO[p.status] || p.status, total: Number(p.total_cents) / 100 || 0, criada_em: iso(p.created_at), negocio: n.titulo, link: n.link });
+        });
+    }
+    propostas.sort((a, b) => String(b.criada_em || '').localeCompare(String(a.criada_em || '')));
+    return { negocios, eventos: eventos.filter((e) => e.data), tarefasAbertas, tarefasAtrasadas, propostas };
 }
 
 async function guardarNegocios(db, tenant, clienteId, contatoId, negocios, origem, agora) {
@@ -246,6 +261,7 @@ async function ficha(db, { tenant = 'tnt_default', id, agora = new Date() }) {
             crm: aberto ? { titulo: aberto.titulo, etapa: aberto.etapa, funil: aberto.funil, status: aberto.status, link: aberto.link } : null,
             negocios: crm ? crm.negocios : vinculos.map((v) => ({ id: v.crm_lead_id, titulo: v.titulo, status: v.status, link: crmLink(v.crm_lead_id) })),
             tarefas_abertas: crm ? crm.tarefasAbertas : null, tarefas_atrasadas: crm ? crm.tarefasAtrasadas : null,
+            proposta: crm && crm.propostas.length ? crm.propostas[0] : null,
             contrato: vigente ? { id: vigente.id, titulo: vigente.titulo, status: vigente.status, valor_mensal: vigente.valor_mensal != null ? Number(vigente.valor_mensal) : null, fim: vigente.data_fim || null } : null,
             proxima_visita: prox ? { data: String(iso(prox.data_prevista)).slice(0, 10), contrato_id: prox.contrato_id } : null,
             financeiro: { em_aberto: pendentes.reduce((s, f) => s + valorDe(f), 0), vencido: vencidas.reduce((s, f) => s + valorDe(f), 0), contas_vencidas: vencidas.length, maior_atraso_dias: maiorAtraso },

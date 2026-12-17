@@ -22,6 +22,12 @@ before(async () => {
     await require('../db/ensureSchema').ensureSchema(db.dbRun);
     process.env.CRM_API_URL = 'https://crm.teste';
     F = require('../services/clientes/ficha');
+    require('../services/crm/propostasCrm')._usarFetch(async (url) => {
+        const r = (d) => ({ ok: true, status: 200, text: async () => JSON.stringify({ data: d }) });
+        if (crmFora) return { ok: false, status: 503, text: async () => '' };
+        if (url.includes(`lead_id=${LEAD}`)) return r([{ id: 'p1', numero: 7, ano: 2026, versao: 1, status: 'aceita', titulo: 'PMOC Jardim', total_cents: 150000, moeda: 'BRL', created_at: '2026-12-11T09:00:00Z' }]);
+        return r([]);
+    });
     F._usarFetch(async (url, opts) => {
         pedidos.push({ url, opts });
         if (crmFora) return resp(503, {});
@@ -103,6 +109,9 @@ T('ficha completa: linha do tempo do lead ao chamado, mais recente primeiro, sem
     assert.equal(f.resumo.ultima_reuniao.id, 'reu_1');
     assert.equal(f.resumo.tarefas_abertas, 2);
     assert.equal(f.resumo.tarefas_atrasadas, 1);
+    assert.equal(f.resumo.proposta.rotulo, 'Proposta 7/2026');
+    assert.equal(f.resumo.proposta.status, 'aceita');
+    assert.ok(f.eventos.some((e) => e.titulo === 'Proposta 7/2026 aceita' && /R\$\s?1\.500,00/.test(e.detalhe)));
     assert.deepEqual(f.avisos, []);
     // os dois negócios ficam ligados ao cliente
     const v = await db.dbAll(`SELECT crm_lead_id, status FROM cliente_negocios WHERE cliente_id = 'cli_1' ORDER BY crm_lead_id`);

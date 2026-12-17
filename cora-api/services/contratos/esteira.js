@@ -392,6 +392,20 @@ async function rascunhoDoCrm(db, tenant, { clienteId, lead = {} }) {
     const texto = [cf.servico, cf.tipo, lead.title, cf.mensagem].filter(Boolean).join(' ');
     const achado = PALAVRAS_TIPO.find(([re]) => re.test(texto));
     const tipo = achado ? achado[1] : 'manutencao_preventiva';
+    // Fase D (comercial): com proposta ACEITA no CRM, o rascunho nasce dos itens e do total dela.
+    let proposta = null, avisoProposta = null;
+    try {
+        const Propostas = require('../crm/propostasCrm');
+        const p = await Propostas.aceitaDoNegocio(lead.id);
+        if (p) proposta = Propostas.paraContrato(p);
+    } catch (e) { avisoProposta = `Proposta do CRM não lida (${e.message}); itens tirados do valor do negócio.`; }
+    if (proposta && proposta.itens.length) {
+        const notas = [proposta.observacoes, cf.bairro && `Bairro: ${cf.bairro}`].filter(Boolean).join('\n');
+        return criarRascunho(db, tenant, { cliente_id: clienteId, tipo_contrato: proposta.tipo || tipo, itens: proposta.itens,
+            valor_mensal: proposta.valor_mensal, frequencia_cobranca: proposta.frequencia_cobranca, titulo: lead.title || undefined,
+            renovacao_automatica: proposta.frequencia_cobranca === 'unique' ? false : undefined, observacoes: notas || undefined },
+        { id: 'crm', nome: 'CRM comercial' }, { origem: 'crm', origemId: lead.id, nota: `Negócio ganho no CRM: ${lead.title || lead.id}. Itens da proposta aceita.` });
+    }
     const servicos = await servicosDoTenant(db, tenant);
     const valor = Number.isFinite(Number(lead.value_cents)) ? Number(lead.value_cents) / 100 : 0;
     const slugServico = achado && achado[2] && servicos[achado[2]] ? achado[2] : null;
@@ -400,7 +414,7 @@ async function rascunhoDoCrm(db, tenant, { clienteId, lead = {} }) {
         unidade: slugServico ? servicos[slugServico].unidade : 'unidade', quantidade: 1, preco_unitario: valor,
     }] : [];
     return criarRascunho(db, tenant, { cliente_id: clienteId, tipo_contrato: tipo, itens, valor_mensal: valor, titulo: lead.title || undefined,
-        observacoes: [cf.mensagem && `Pedido no CRM: ${String(cf.mensagem).slice(0, 500)}`, cf.bairro && `Bairro: ${cf.bairro}`].filter(Boolean).join('\n') || undefined },
+        observacoes: [cf.mensagem && `Pedido no CRM: ${String(cf.mensagem).slice(0, 500)}`, cf.bairro && `Bairro: ${cf.bairro}`, avisoProposta].filter(Boolean).join('\n') || undefined },
     { id: 'crm', nome: 'CRM comercial' }, { origem: 'crm', origemId: lead.id, nota: `Negócio ganho no CRM: ${lead.title || lead.id}.` });
 }
 

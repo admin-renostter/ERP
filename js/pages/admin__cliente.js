@@ -84,6 +84,8 @@
       tile('Etapa no CRM', r.crm ? esc(r.crm.etapa || (r.crm.status === 'won' ? 'Ganho' : r.crm.status === 'lost' ? 'Perdido' : 'Aberto')) : '—',
         r.crm ? esc(r.crm.titulo) + (r.tarefas_abertas ? ' · ' + r.tarefas_abertas + ' tarefa(s) aberta(s)' + (r.tarefas_atrasadas ? ', ' + r.tarefas_atrasadas + ' atrasada(s)' : '') : '') : 'sem negócio no CRM',
         r.tarefas_atrasadas ? 'atencao' : ''),
+      tile('Proposta', r.proposta ? esc(r.proposta.situacao.charAt(0).toUpperCase() + r.proposta.situacao.slice(1)) : '—',
+        r.proposta ? esc(r.proposta.rotulo) + (r.proposta.total ? ' · ' + brl(r.proposta.total) : '') : 'nenhuma no CRM', r.proposta && r.proposta.status === 'aceita' ? 'ok' : (r.proposta && ['recusada', 'vencida'].indexOf(r.proposta.status) >= 0 ? 'atencao' : '')),
       tile('Contrato', r.contrato ? esc(r.contrato.status) : '—', r.contrato ? esc(r.contrato.id) + (r.contrato.valor_mensal ? ' · ' + brl(r.contrato.valor_mensal) + '/mês' : '') + (r.contrato.fim ? ' · até ' + esc(dataBr(r.contrato.fim)) : '') : 'sem contrato', r.contrato && r.contrato.status === 'Ativo' ? 'ok' : ''),
       tile('Próxima visita', r.proxima_visita ? esc(dataBr(r.proxima_visita.data)) : '—', r.proxima_visita ? 'contrato ' + esc(r.proxima_visita.contrato_id) : 'nenhuma agendada'),
       tile('Financeiro', fin.vencido ? brl(fin.vencido) + ' vencido' : fin.em_aberto ? 'Em dia' : 'Sem contas abertas',

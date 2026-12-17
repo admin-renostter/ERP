@@ -299,7 +299,8 @@ async function enviarTarefas(db, { tenant = 'tnt_default', id, agora = new Date(
     const pp = ata.pedido_proposta || {};
     if (pp.pedido && !ata.acoes.some((a) => a.lado === 'renostter' && falaDeProposta(a.descricao))) {
         tarefas.push({ alvo: pp, chave: chaveIdempotencia(id, 'proposta'), titulo: 'Enviar proposta', prazo: diasUteis(dataReuniao, 3), responsavel: r.responsavel_nome,
-            extra: (pp.itens || []).length ? `Itens pedidos: ${pp.itens.join('; ')}.` : null });
+            extra: [(pp.itens || []).length ? `Itens pedidos: ${pp.itens.join('; ')}.` : null,
+                'Monte a proposta no próprio negócio (Propostas), com o modelo da Renostter; o preço é da tabela de itens.'].filter(Boolean).join('\n') });
     }
     let enviadas = 0, ultimoErro = null;
     for (const t of tarefas) {
