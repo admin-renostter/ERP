@@ -718,6 +718,30 @@ const STATEMENTS = [
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_onboarding_passos ON onboarding_passos(contrato_id, passo)`,
     `CREATE INDEX IF NOT EXISTS idx_onboarding_abertos ON onboarding_passos(tenant_id, status, prazo)`,
     `CREATE INDEX IF NOT EXISTS idx_onboarding_cliente ON onboarding_passos(cliente_id, criado_em)`,
+    // Painel comercial: espelho do funil do CRM (lido de hora em hora pelo MCP) e histórico de etapas
+    `CREATE TABLE IF NOT EXISTS crm_funil_etapas (
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default', stage_id TEXT NOT NULL, pipeline_id TEXT NOT NULL, funil TEXT, funil_padrao INTEGER DEFAULT 0,
+        etapa TEXT, posicao NUMERIC DEFAULT 0, ganho INTEGER DEFAULT 0, perdido INTEGER DEFAULT 0, atualizado_em TIMESTAMPTZ,
+        PRIMARY KEY (tenant_id, stage_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS crm_funil_espelho (
+        lead_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tnt_default', pipeline_id TEXT, stage_id TEXT, status TEXT, titulo TEXT, origem TEXT,
+        valor NUMERIC, valor_recorrente NUMERIC, criado_em TIMESTAMPTZ, etapa_desde TIMESTAMPTZ, fechado_em TIMESTAMPTZ, motivo_perda TEXT,
+        perdido_na_etapa TEXT, nao_comercial INTEGER DEFAULT 0, contato_id TEXT, visto_em TIMESTAMPTZ, removido_em TIMESTAMPTZ
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_crm_funil_espelho ON crm_funil_espelho(tenant_id, pipeline_id, status)`,
+    `CREATE TABLE IF NOT EXISTS crm_funil_historico (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tnt_default', lead_id TEXT NOT NULL, pipeline_id TEXT, stage_id TEXT NOT NULL,
+        entrou_em TIMESTAMPTZ NOT NULL, saiu_em TIMESTAMPTZ, saiu_para TEXT, criado_em TIMESTAMPTZ DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_crm_funil_historico_lead ON crm_funil_historico(lead_id, saiu_em)`,
+    `CREATE INDEX IF NOT EXISTS idx_crm_funil_historico_etapa ON crm_funil_historico(tenant_id, pipeline_id, stage_id)`,
+    // Painel comercial: números do Sellbird (acumulados), gravados uma vez por dia pelo servidor
+    `CREATE TABLE IF NOT EXISTS prospeccao_diaria (
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default', dia DATE NOT NULL, empresas INTEGER DEFAULT 0, prospects INTEGER DEFAULT 0,
+        emails_enviados INTEGER DEFAULT 0, respostas INTEGER DEFAULT 0, respostas_positivas INTEGER DEFAULT 0, descadastros INTEGER DEFAULT 0,
+        envio_status TEXT, atualizado_em TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (tenant_id, dia)
+    )`,
     // Onda 1: dados que eram só do navegador (services/colecoes.js)
     `CREATE TABLE IF NOT EXISTS erp_colecoes (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',

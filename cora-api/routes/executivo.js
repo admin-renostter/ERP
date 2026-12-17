@@ -3,6 +3,7 @@
  *   GET /painel?de=&ate=     KPIs, série mensal (receita, despesas, MRR, churn), vencimentos e destaques de margem
  *   GET /margens?de=&ate=    margem completa por contrato e por cliente
  *   GET /mensagens           situação do WhatsApp/e-mail (modelos, envios do mês, clientes autorizados)
+ *   GET /comercial?de=&ate=&funil=   painel comercial: prospecção, funil, reuniões, propostas e resultado
  */
 const express = require('express');
 const db = require('../database');
@@ -19,6 +20,7 @@ const rota = (fn) => async (req, res) => {
 
 router.get('/painel', GESTAO, rota((req, t) => Executivo.painel(db, t, { de: req.query.de, ate: req.query.ate })));
 router.get('/margens', GESTAO, rota((req, t) => Executivo.margens(db, t, { de: req.query.de, ate: req.query.ate })));
+router.get('/comercial', GESTAO, rota((req, t) => require('../services/comercial/painel').painel(db, t, { de: req.query.de, ate: req.query.ate, pipeline: req.query.funil })));
 router.get('/mensagens', GESTAO, rota((req, t) => require('../services/mensagens').situacao(db, t)));
 
 module.exports = router;

@@ -36,6 +36,25 @@
         .ex-lista li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border-color, #30363d); padding-bottom: 6px; }
         .ex-grafico { position: relative; height: 280px; }
 
+        /* aba Comercial */
+        .ex-abas { display: flex; gap: 4px; border-bottom: 1px solid var(--border-color, #30363d); }
+        .ex-aba { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-secondary, #8b949e); padding: 8px 14px; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
+        .ex-aba[aria-selected="true"] { color: var(--text-primary, #e6edf3); border-bottom-color: var(--primary, #2f81f7); }
+        .ex-aba:focus-visible { outline: 2px solid var(--primary, #2f81f7); outline-offset: 2px; }
+        .co-grade3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 18px; align-items: start; }
+        .co-bloco-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+        .co-bloco-topo h2 { margin: 0 !important; }
+        .co-fonte { font-size: .72rem; color: var(--text-secondary, #8b949e); }
+        .co-pill { display: inline-block; font-size: .72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+        .co-pill.ok { color: var(--green, #3fb950); } .co-pill.alerta { color: var(--warning, #d29922); }
+        .co-barra { height: 8px; border-radius: 4px; background: var(--border-color, #30363d); overflow: hidden; min-width: 80px; }
+        .co-barra span { display: block; height: 100%; background: var(--primary, #2f81f7); }
+        .co-sem { color: var(--text-secondary, #8b949e); font-size: .8rem; }
+        .co-mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 12px; }
+        .co-mini > div { border: 1px solid var(--border-color, #30363d); border-radius: 10px; padding: 10px 12px; }
+        .co-mini .r { font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); }
+        .co-mini .v { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .co-nota { font-size: .75rem; color: var(--text-secondary, #8b949e); margin: 10px 0 0; }
     </style>
     <script src="../js/api-auth.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
@@ -85,6 +104,11 @@
                         <button class="btn btn-ghost btn-sm" type="button" id="exAtualizar">Atualizar</button>
                         <span id="exPeriodo" style="font-size:.8rem;color:var(--text-secondary)"></span>
                     </div>
+                    <div class="ex-abas" role="tablist" aria-label="Painéis">
+                        <button class="ex-aba" role="tab" id="abaFin" aria-selected="true" aria-controls="exAbaFinanceiro" type="button">Financeiro</button>
+                        <button class="ex-aba" role="tab" id="abaCom" aria-selected="false" aria-controls="exAbaComercial" type="button">Comercial</button>
+                    </div>
+                    <div id="exAbaFinanceiro" role="tabpanel" aria-labelledby="abaFin" class="ex-wrap">
                     <div id="exAvisos"></div>
                     <div class="ex-kpis" id="exKpis"><div class="ex-kpi"><div class="r">Carregando…</div></div></div>
                     <div class="ex-grade">
@@ -97,6 +121,25 @@
                     </div>
                     <section class="card ex-card"><h2>Churn e receita recorrente</h2><div class="ex-rolagem"><table class="ex-tab" id="exChurn"></table></div></section>
                     <section class="card ex-card"><h2>Mensagens ao cliente (e-mail e WhatsApp)</h2><div id="exMensagens">Carregando…</div></section>
+                    </div>
+                    <div id="exAbaComercial" role="tabpanel" aria-labelledby="abaCom" class="ex-wrap" hidden>
+                        <div class="ex-filtros"><label for="coFunil">Funil <select id="coFunil" class="form-input" style="width:auto"></select></label><span id="coPeriodo" style="font-size:.8rem;color:var(--text-secondary)"></span></div>
+                        <div id="coAvisos"></div>
+                        <div class="ex-kpis" id="coKpis"></div>
+                        <div class="co-grade3">
+                            <section class="card ex-card"><div class="co-bloco-topo"><h2>1 · Prospecção</h2><span class="co-fonte">Sellbird</span></div><div id="coProsp"></div></section>
+                            <section class="card ex-card"><div class="co-bloco-topo"><h2>Negócios novos por origem</h2><span class="co-fonte">CRM</span></div><div id="coOrigem"></div></section>
+                        </div>
+                        <section class="card ex-card"><div class="co-bloco-topo"><h2>2 · Funil: conversão e tempo em cada etapa</h2><span class="co-fonte">CRM · lido de hora em hora</span></div><div class="ex-rolagem"><table class="ex-tab" id="coEtapas"></table></div><p class="co-nota" id="coEtapasNota"></p></section>
+                        <div class="co-grade3">
+                            <section class="card ex-card"><div class="co-bloco-topo"><h2>Motivos de perda</h2><span class="co-fonte">CRM</span></div><div id="coPerdas"></div></section>
+                            <section class="card ex-card"><div class="co-bloco-topo"><h2>3 · Reuniões</h2><span class="co-fonte">ERP</span></div><div id="coReun"></div></section>
+                        </div>
+                        <div class="co-grade3">
+                            <section class="card ex-card"><div class="co-bloco-topo"><h2>4 · Propostas</h2><span class="co-fonte">CRM · Propostas</span></div><div id="coProp"></div></section>
+                            <section class="card ex-card"><div class="co-bloco-topo"><h2>5 · Resultado</h2><span class="co-fonte">ERP</span></div><div id="coRes"></div></section>
+                        </div>
+                    </div>
                 </div>
 
             </div>
@@ -110,6 +153,7 @@
     <script src="../js/utils.js"></script>
     <script src="../js/ia-menu.js"></script>
     <script src="../js/pages/executivo.js"></script>
+    <script src="../js/pages/executivo-comercial.js"></script>
 </body>
 
 </html>

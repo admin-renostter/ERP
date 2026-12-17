@@ -111,3 +111,15 @@ Na ativação do contrato (assinatura digital ou em papel) o ERP cria 7 passos e
 - Rotina `contratos.implantacao` (minuto 23 de cada hora) confere os fatos. Na Ficha do cliente: quadro "Implantação" no topo e lista de passos com Concluir / Não se aplica (motivo obrigatório) / Reabrir (`POST /api/ficha/implantacao/:passoId`). Cada passo vira evento do contrato na linha do tempo.
 - Atrasados entram no resumo diário das 07:30 (seção "Implantação atrasada").
 - E-mail que não sai (SMTP desligado ou erro) deixa boas-vindas e portal como pendência, com o motivo.
+
+## Painel comercial (aba "Comercial" do Painel executivo)
+
+`GET /api/executivo/comercial?de=&ate=&funil=` (admin, superadmin, financeiro) — `services/comercial/painel.js`. Cinco blocos:
+
+1. **Prospecção** (Sellbird): empresas achadas, e-mails enviados, respostas, respostas positivas, descadastros e se os envios estão pausados. O servidor grava os números acumulados em `prospeccao_diaria` às 07:05 e 19:05 (`/usr/local/sbin/sellbird-metricas-erp.sh`, cron `/etc/cron.d/sellbird-metricas-erp`; só contagens).
+2. **Funil** (CRM): negócios novos por origem, conversão por etapa, tempo em cada etapa, parados agora, ganhos e motivos de perda. O CRM só guarda a etapa atual; por isso a rotina `crm.espelho_funil` (minuto 17 de cada hora) lê funis, etapas e negócios pelo MCP do CRM (`crm_list_pipelines`, `crm_list_stages`, `crm_list_leads`, token atual, só leitura) e anota cada entrada e saída de etapa em `crm_funil_historico`. Espelho em `crm_funil_espelho`.
+3. **Reuniões** (ERP): reuniões, atas aprovadas, ações da Renostter abertas e vencidas por responsável (situação lida das tarefas do CRM).
+4. **Propostas** (CRM): enviadas, valor, aceite, tempo da reunião à proposta.
+5. **Resultado** (ERP): contratos assinados, receita recorrente nova, ticket médio, inadimplência dos clientes novos.
+
+Taxas e médias só aparecem com 5 casos ou mais; abaixo disso o painel mostra a contagem e "sem dado suficiente".
