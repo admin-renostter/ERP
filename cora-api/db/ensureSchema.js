@@ -747,6 +747,10 @@ const STATEMENTS = [
         emails_enviados INTEGER DEFAULT 0, respostas INTEGER DEFAULT 0, respostas_positivas INTEGER DEFAULT 0, descadastros INTEGER DEFAULT 0,
         envio_status TEXT, atualizado_em TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (tenant_id, dia)
     )`,
+    // Saúde do sistema: sinais que o servidor (fora do container) envia por infra/servidor/erp-sinais.sh
+    `CREATE TABLE IF NOT EXISTS saude_sinais (
+        nome TEXT PRIMARY KEY, estado TEXT NOT NULL DEFAULT 'ok', detalhe TEXT, atualizado_em BIGINT NOT NULL
+    )`,
     // Onda 1: dados que eram só do navegador (services/colecoes.js)
     `CREATE TABLE IF NOT EXISTS erp_colecoes (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',

@@ -148,7 +148,7 @@ function linhaHoriz(nome, h, min) {
 <td style="padding:4px 8px;text-align:right;font-weight:600;color:${baixo ? '#b42318' : '#1f2937'}">${h.saldo == null ? '—' : brl(h.saldo)}${baixo ? ' ⚠' : ''}</td></tr>`;
 }
 
-function montarEmail({ saldo, proj, devedores, dias, consulta, implantacao = [] }) {
+function montarEmail({ saldo, proj, devedores, dias, consulta, implantacao = [], sistema = [] }) {
     const min = proj.minimo;
     const novos = devedores.filter((d) => d.novo_hoje);
     const totalInad = arred(devedores.reduce((s, d) => s + d.valor, 0));
@@ -178,6 +178,10 @@ ${devedores.length ? `<p style="margin:0 0 6px">${brl(totalInad)} de ${devedores
 ${implantacao.length ? `<h3 style="margin:16px 0 6px;font-size:15px">Implantação atrasada (${implantacao.length})</h3>
 <table style="border-collapse:collapse;font-size:13px"><tr style="color:#6b7280"><td style="padding:4px 8px">Cliente</td><td style="padding:4px 8px">Passo</td><td style="padding:4px 8px">Responsável</td><td style="padding:4px 8px;text-align:right">Atraso</td></tr>
 ${implantacao.slice(0, 10).map((p) => `<tr><td style="padding:4px 8px"><a href="${app}/crm/admin/cliente.html?id=${encodeURIComponent(p.cliente_id)}">${escHtml(p.cliente)}</a></td><td style="padding:4px 8px">${escHtml(p.titulo)}</td><td style="padding:4px 8px">${escHtml(p.responsavel)}</td><td style="padding:4px 8px;text-align:right">${p.dias_atraso} dia(s)</td></tr>`).join('')}</table>` : ''}
+${sistema.length ? `<h3 style="margin:16px 0 6px;font-size:15px">Sistema com problema (${sistema.length})</h3>
+<table style="border-collapse:collapse;font-size:13px">
+${sistema.slice(0, 10).map((i) => `<tr><td style="padding:4px 8px"><strong style="color:${i.estado === 'falha' ? '#b91c1c' : '#b45309'}">${i.estado === 'falha' ? 'Falha' : 'Atenção'}</strong></td><td style="padding:4px 8px">${escHtml(i.nome)}</td><td style="padding:4px 8px;color:#6b7280">${escHtml(i.detalhe)}</td></tr>`).join('')}</table>
+<p style="margin:6px 0 0"><a href="${app}/admin/saude.html">Abrir a Saúde do sistema</a></p>` : ''}
 <p style="margin-top:16px"><a href="${app}/admin/financeiro.html">Abrir o Financeiro</a> · <a href="${app}/admin/cobrancas.html">Abrir as Cobranças</a></p>
 </div>`;
     const text = [
@@ -190,8 +194,10 @@ ${implantacao.slice(0, 10).map((p) => `<tr><td style="padding:4px 8px"><a href="
         ...devedores.slice(0, 5).map((d) => `- ${d.nome}: ${brl(d.valor)}, ${d.titulos} título(s), ${d.maior_atraso_dias} dias${d.novo_hoje ? ' (novo)' : ''}`),
         implantacao.length ? `Implantação atrasada (${implantacao.length}):` : null,
         ...implantacao.slice(0, 10).map((p) => `- ${p.cliente}: ${p.titulo} — ${p.responsavel}, ${p.dias_atraso} dia(s)`),
+        sistema.length ? `Sistema com problema (${sistema.length}):` : null,
+        ...sistema.slice(0, 10).map((i) => `- ${i.estado === 'falha' ? 'FALHA' : 'atenção'}: ${i.nome} — ${i.detalhe}`),
     ].filter(Boolean).join('\n');
-    const assunto = `${proj.alerta ? '⚠ Caixa abaixo do mínimo · ' : ''}Resumo financeiro ${dataBr(proj.data)}${novos.length ? ` · ${novos.length} novo(s) inadimplente(s)` : ''}${implantacao.length ? ` · ${implantacao.length} passo(s) de implantação atrasado(s)` : ''}`;
+    const assunto = `${proj.alerta ? '⚠ Caixa abaixo do mínimo · ' : ''}Resumo financeiro ${dataBr(proj.data)}${novos.length ? ` · ${novos.length} novo(s) inadimplente(s)` : ''}${implantacao.length ? ` · ${implantacao.length} passo(s) de implantação atrasado(s)` : ''}${sistema.length ? ` · ${sistema.length} problema(s) no sistema` : ''}`;
     return { subject: `[ERP Renostter] ${assunto}`.slice(0, 180), html, text };
 }
 
@@ -203,10 +209,11 @@ async function resumoDiario(db, { tenant = 'tnt_default', agora = new Date() } =
     const dias = diasInadimplencia();
     const devedores = await inadimplentes(db, { tenant, agora, dias });
     const implantacao = await require('../contratos/onboarding').atrasados(db, { tenant, agora }).catch(() => []);
+    const sistema = await require('../saude').problemas(db).catch(() => []);
     const para = require('../alertas').destinatarios();
-    const resultado = { saldo: saldo ? saldo.saldo : null, d7: proj.d7.saldo, d30: proj.d30.saldo, alerta: proj.alerta, inadimplentes: devedores.length, implantacao_atrasada: implantacao.length, enviado: false };
+    const resultado = { saldo: saldo ? saldo.saldo : null, d7: proj.d7.saldo, d30: proj.d30.saldo, alerta: proj.alerta, inadimplentes: devedores.length, implantacao_atrasada: implantacao.length, sistema_com_problema: sistema.length, enviado: false };
     if (!para.length) return { ...resultado, motivo: 'sem_destinatario' };
-    await carteiro({ to: para.join(','), ...montarEmail({ saldo, proj, devedores, dias, consulta, implantacao }) });
+    await carteiro({ to: para.join(','), ...montarEmail({ saldo, proj, devedores, dias, consulta, implantacao, sistema }) });
     return { ...resultado, enviado: true };
 }
 

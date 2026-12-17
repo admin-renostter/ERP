@@ -464,6 +464,7 @@ app.use('/api/financeiro/lancamentos', require('./routes/financeiro-lancamentos'
 app.use('/api/financeiro/nfse', require('./routes/nfse')); // Onda 2: NFS-e pelo Asaas
 app.use('/api/agenda', require('./routes/agenda')); // Onda 3: agenda e capacidade dos técnicos
 app.use('/api/executivo', require('./routes/executivo')); // Onda 3: painel executivo
+app.use('/api/saude', require('./routes/saude')); // Saúde do sistema: integrações, rotinas e sinais do servidor
 app.use('/api/config-sistema', require('./routes/config-sistema')); // configurações na tela (superadmin; segredos criptografados)
 app.use('/api/mensagens', require('./routes/mensagens')); // Onda 3: WhatsApp/e-mail ao cliente
 app.use('/api/webhooks/whatsapp', require('./routes/whatsapp-webhook')); // Onda 3: Meta (assinatura própria)

@@ -1,0 +1,2 @@
+# Saúde do sistema: backups e deploy informados ao ERP a cada 30 minutos
+*/30 * * * * root /usr/local/sbin/erp-sinais.sh >> /var/log/erp-sinais.log 2>&1

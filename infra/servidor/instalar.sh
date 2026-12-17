@@ -12,7 +12,7 @@ instalar() { # origem destino modo
   [ -f "$d" ] && cp -p "$d" "$d.bak-$DIA"
   install -m "$m" "$o" "$d"; echo "instalado $d"
 }
-for f in erp-segredo erp-segredo-teste sellbird-backup.sh sellbird-retencao.sh sellbird-retencao.py \
+for f in erp-segredo erp-segredo-teste erp-sinais.sh sellbird-backup.sh sellbird-retencao.sh sellbird-retencao.py \
          sellbird-nao-contatar-export.sh sellbird-nao-contatar-aplicar.sh sellbird-metricas-erp.sh; do
   instalar "$AQUI/$f" "/usr/local/sbin/$f" 755
 done

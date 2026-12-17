@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Saúde do sistema - Renostter CRM</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
+    <link rel="stylesheet" href="../css/dashboard.css" />
+    <style>
+        .sa-wrap { display: grid; gap: 18px; max-width: 980px; }
+        .sa-intro { font-size: .85rem; color: var(--text-secondary, #8b949e); margin: 0; max-width: 72ch; }
+        .sa-geral { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 16px 18px; }
+        .sa-geral strong { font-size: 1.05rem; }
+        .sa-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+        .sa-chip { font-size: .74rem; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border-color, #30363d); font-variant-numeric: tabular-nums; }
+        .sa-card { padding: 18px; }
+        .sa-card h2 { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary, #8b949e); margin: 0 0 12px; }
+        .sa-linha { display: grid; grid-template-columns: 112px minmax(160px, 1fr) minmax(220px, 2fr); gap: 4px 14px; padding: 9px 0; border-top: 1px solid var(--border-color, #30363d); align-items: start; }
+        .sa-linha:first-of-type { border-top: 0; }
+        @media (max-width: 720px) { .sa-linha { grid-template-columns: 1fr; } }
+        .sa-nome { font-weight: 600; font-size: .86rem; overflow-wrap: anywhere; }
+        .sa-nome small { display: block; font-weight: 400; font-size: .72rem; color: var(--text-secondary, #8b949e); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .sa-detalhe { font-size: .82rem; color: var(--text-secondary, #8b949e); line-height: 1.4; overflow-wrap: anywhere; }
+        .sa-estado { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 10px; border-radius: 999px; justify-self: start; border: 1px solid transparent; }
+        .sa-estado.ok { color: var(--green, #3fb950); border-color: rgba(63, 185, 80, .5); }
+        .sa-estado.atencao { color: #d29922; border-color: rgba(210, 153, 34, .55); }
+        .sa-estado.falha { color: var(--red, #f85149); border-color: rgba(248, 81, 73, .6); }
+        .sa-estado.nao_configurado, .sa-estado.sem_dados { color: var(--text-secondary, #8b949e); border-color: var(--border-color, #30363d); }
+        .sa-acoes { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .sa-msg { font-size: .82rem; color: var(--text-secondary, #8b949e); }
+        .sa-msg.erro { color: var(--red, #f85149); }
+        [hidden] { display: none !important; }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label">Principal</div>
+                <a class="nav-item" href="dashboard.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg><span>Dashboard</span></a>
+                <a class="nav-item" href="pergunte.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
+                <a class="nav-item" href="financeiro.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg><span>Financeiro</span></a>
+                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg><span>Cobranças</span></a>
+                <a class="nav-item" href="clients.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg><span>Clientes</span></a>
+                <a class="nav-item" href="contracts.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg><span>Contratos</span></a>
+                <a class="nav-item" href="tickets.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg><span>Chamados</span></a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">Admin</strong>
+                        <span id="sidebarUserRole">Administrador</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <div class="topbar">
+                <div class="topbar-left">
+                    <span class="page-title">Saúde do sistema</span>
+                    <span style="font-size:0.8rem;color:var(--text-secondary);margin-left:10px">integrações, rotinas automáticas e backups</span>
+                </div>
+            </div>
+
+            <div class="page-body">
+                <div class="sa-wrap">
+                    <p class="sa-intro">Tudo o que precisa funcionar para o ERP trabalhar sozinho, em um só lugar. Vermelho pede ação hoje; amarelo, uma olhada. Os problemas também chegam no resumo das 07:30.</p>
+                    <div class="card sa-geral" id="saGeral"><strong>Verificando…</strong></div>
+                    <div id="saErro" class="sa-msg erro" hidden></div>
+                    <div id="saGrupos"></div>
+                    <div class="sa-acoes"><button class="btn btn-ghost btn-sm" id="saAtualizar" type="button">Atualizar agora</button><span class="sa-msg" id="saQuando"></span></div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/db-colecoes.js"></script>
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/ia-menu.js"></script>
+    <script src="../js/pages/saude.js"></script>
+    </body>
+
+</html>
