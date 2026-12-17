@@ -35,6 +35,15 @@ Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
 - **Depois da aprovação:** uma tarefa por ação da Renostter; se o cliente pediu proposta e nenhuma ação fala dela, a tarefa "Enviar proposta" (3 dias úteis depois da reunião). O negócio recebe o resumo no campo "Última reunião (ERP)" (`ultima_reuniao`); o CRM mescla `custom_fields` campo a campo, os outros campos ficam como estão. Campo recusado pelo CRM não desfaz as tarefas: a reunião conclui com aviso.
 - **Limites desta versão do CRM:** sem notas pela API e sem leitura de um negócio isolado pelo token (`GET /leads/{id}` pede sessão de navegador).
 
+## Ficha do cliente (Fase C, 17/12/2026)
+
+- Tela `admin/cliente.html` (menu "CRM comercial" → "Ficha do cliente"); API `GET /api/ficha/busca` e `GET /api/ficha/:clienteId` (Admin e Super Admin).
+- **Entrada:** busca por nome, CPF/CNPJ ou e-mail; `?id=`; ou o atalho "Ficha no ERP" do card do CRM (`?email=&documento=&nome=`).
+- **Resumo do topo:** etapa no CRM (e tarefas abertas/atrasadas), contrato vigente, próxima visita, situação financeira (aberto, vencido, maior atraso) e última reunião.
+- **Linha do tempo:** ERP (cadastro, negócio ganho, reuniões, contratos e eventos, cobranças, pagamentos, inadimplência, chamados, visitas, avaliações) + CRM lido na hora (negócios do contato, mudanças de etapa, demandas, tarefas concluídas). Registros automáticos do CRM ("esfriou", "reativação expirou") ficam de fora. Filtros: Comercial, Contrato, Financeiro, Atendimento.
+- **`cliente_negocios`:** liga o cliente a todos os negócios do CRM; preenchida pelo negócio ganho e a cada abertura da ficha. Com o CRM fora do ar, a ficha sai só com o ERP e avisa.
+- Código: `services/clientes/ficha.js`, `routes/ficha.js`, `js/pages/admin__cliente.js`; testes em `tests/fichaCliente.test.js`.
+
 ## Colocar no ar
 
 1. **Transcrição** (uma vez), na VPS:

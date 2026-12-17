@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Ficha do cliente - Renostter CRM</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
+    <link rel="stylesheet" href="../css/dashboard.css" />
+    <style>
+        .fc-wrap { max-width: 1120px; display: grid; gap: 20px; }
+        .fc-wrap [hidden] { display: none !important; }
+        .fc-box { padding: 20px; }
+        .fc-busca { display: flex; gap: 8px; }
+        .fc-busca .form-input { flex: 1; min-width: 0; }
+        .fc-achados { display: grid; gap: 6px; margin-top: 10px; }
+        .fc-achado { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 8px 10px; border-radius: var(--radius-sm, 6px); border: 1px solid var(--border); background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; font-size: .86rem; }
+        .fc-achado:hover, .fc-achado:focus-visible { border-color: var(--border-hi); outline: none; background: var(--bg-hover); }
+        .fc-achado small { color: var(--text-secondary); overflow-wrap: anywhere; text-align: right; }
+        .fc-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+        .fc-nome { font-size: 1.25rem; font-weight: 700; margin: 0; text-wrap: balance; }
+        .fc-dados { font-size: .82rem; color: var(--text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
+        .fc-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+        .fc-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
+        .fc-tile { border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); padding: 12px; display: grid; gap: 4px; align-content: start; }
+        .fc-tile-rot { font-size: .74rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+        .fc-tile-val { font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; }
+        .fc-tile-sub { font-size: .78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+        .fc-tile.alerta { border-color: var(--danger); }
+        .fc-tile.alerta .fc-tile-val { color: var(--danger); }
+        .fc-tile.atencao { border-color: var(--warning); }
+        .fc-tile.ok .fc-tile-val { color: var(--success); }
+        .fc-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+        .fc-filtro { font: inherit; font-size: .8rem; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-secondary); cursor: pointer; }
+        .fc-filtro[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border-hi); }
+        .fc-linha { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--border); display: grid; gap: 14px; }
+        .fc-ev { position: relative; display: grid; gap: 2px; }
+        .fc-ev::before { content: ""; position: absolute; left: -24px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg-card); border: 2px solid var(--text-secondary); }
+        .fc-ev.comercial::before { border-color: var(--info); }
+        .fc-ev.contrato::before { border-color: var(--success); }
+        .fc-ev.financeiro::before { border-color: var(--warning); }
+        .fc-ev.atendimento::before { border-color: var(--text-primary); }
+        .fc-ev.alerta::before { background: var(--danger); border-color: var(--danger); }
+        .fc-ev-topo { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: .76rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+        .fc-ev-tit { font-size: .88rem; font-weight: 600; overflow-wrap: anywhere; }
+        .fc-ev-tit a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-med); text-underline-offset: 3px; }
+        .fc-ev-det { font-size: .8rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+        .fc-tag { font-size: .68rem; padding: 1px 7px; border-radius: 999px; background: var(--bg-hover); color: var(--text-secondary); }
+        .fc-aviso { font-size: .8rem; color: var(--warning); margin: 0 0 6px; }
+        .fc-msg { font-size: .86rem; color: var(--text-secondary); }
+        .fc-msg.erro { color: var(--danger); }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-logo">
+                <img src="../assets/logo-erp.png" alt="Renostter CRM" style="max-height:52px;object-fit:contain">
+            </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label">Principal</div>
+                <a class="nav-item" href="dashboard.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="7" height="7" />
+                        <rect x="14" y="3" width="7" height="7" />
+                        <rect x="14" y="14" width="7" height="7" />
+                        <rect x="3" y="14" width="7" height="7" />
+                    </svg>
+                    <span>Dashboard</span>
+                </a>
+                <a class="nav-item" href="pergunte.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span>Pergunte ao ERP</span></a>
+                <a class="nav-item" href="financeiro.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="1" x2="12" y2="23"></line>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                    </svg>
+                    <span>Financeiro</span>
+                </a>
+                <a class="nav-item" href="cobrancas.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg><span>Cobranças</span></a>
+                <a class="nav-item" href="projects.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path
+                            d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                    </svg>
+                    <span>Dashboard PM</span>
+                </a>
+                <a class="nav-item" href="knowledge.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    </svg>
+                    <span>Base de Conhecimento</span>
+                </a>
+                <a class="nav-item" href="clients.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                    <span>Clientes</span>
+                </a>
+                <a class="nav-item" href="https://crm.renostter.com/app/kanban" target="_blank" rel="noopener" title="Leads e funil comercial (abre o CRM em outra aba)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg><span>CRM comercial</span></a>
+                <a class="nav-item" href="contracts.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="16" y1="13" x2="8" y2="13" />
+                        <line x1="16" y1="17" x2="8" y2="17" />
+                        <polyline points="10 9 9 9 8 9" />
+                    </svg>
+                    <span>Contratos</span>
+                </a>
+                <a class="nav-item" href="tickets.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 11l3 3L22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                    </svg>
+                    <span>Chamados</span>
+                    <span class="nav-badge notif-badge" style="display:none">0</span>
+                </a>
+                <a class="nav-item" href="inventory.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                    </svg>
+                    <span>Estoque</span>
+                </a>
+                <a class="nav-item" href="suppliers.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                        <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    <span>Fornecedores</span>
+                </a>
+                <div class="nav-section-label">Operacional</div>
+                <a class="nav-item" href="garantia.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>Garantia</span>
+                </a>
+                <a class="nav-item" href="pmoc.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                    <span>PMOC</span>
+                </a>
+                <div class="nav-section-label">Análise</div>
+                <a class="nav-item" href="bi.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    <span>BI</span>
+                </a>
+                <a class="nav-item" href="reports.html">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                    </svg>
+                    <span>Relatórios</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-card" data-on-click="auth.logout()">
+                    <div class="user-avatar" id="sidebarAvatar">A</div>
+                    <div class="user-info">
+                        <strong id="sidebarUserName">Admin</strong>
+                        <span id="sidebarUserRole">Administrador</span>
+                    </div>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <polyline points="16 17 21 12 16 7" />
+                        <line x1="21" y1="12" x2="9" y2="12" />
+                    </svg>
+                </div>
+            </div>
+        </aside>
+
+        <div class="main-content">
+            <div class="topbar">
+                <div class="topbar-left">
+                    <button class="hamburger btn btn-ghost btn-icon" id="hamburger" type="button" aria-label="Abrir o menu">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
+                    </button>
+                    <span class="page-title">Ficha do cliente</span>
+                </div>
+                <div class="topbar-right">
+                    <span style="font-size:0.8rem;color:var(--text-secondary)">Do primeiro contato no CRM ao pós-venda, numa linha do tempo só</span>
+                </div>
+            </div>
+
+            <div class="page-body">
+                <div class="fc-wrap">
+                    <section class="card fc-box" aria-labelledby="fcBuscaRot">
+                        <label for="fcBusca" id="fcBuscaRot" class="fc-tile-rot">Buscar cliente</label>
+                        <div class="fc-busca" style="margin-top:6px">
+                            <input class="form-input" id="fcBusca" type="search" placeholder="Nome, CPF/CNPJ ou e-mail" autocomplete="off" />
+                            <button type="button" class="btn btn-ghost btn-sm" id="fcBuscar">Buscar</button>
+                        </div>
+                        <div class="fc-achados" id="fcAchados" hidden></div>
+                        <p class="fc-msg" id="fcMsg" style="margin:8px 0 0"></p>
+                    </section>
+
+                    <section class="card fc-box" id="fcFicha" hidden>
+                        <div class="fc-cab">
+                            <div>
+                                <h1 class="fc-nome" id="fcNome"></h1>
+                                <div class="fc-dados" id="fcDados"></div>
+                            </div>
+                            <div class="fc-botoes" id="fcBotoes"></div>
+                        </div>
+                        <div id="fcAvisos" style="margin-top:12px"></div>
+                        <div class="fc-resumo" id="fcResumo"></div>
+                    </section>
+
+                    <section class="card fc-box" id="fcHistorico" hidden>
+                        <h2 class="fc-tile-rot" style="margin:0 0 12px">Linha do tempo</h2>
+                        <div class="fc-filtros" role="group" aria-label="Filtrar a linha do tempo">
+                            <button type="button" class="fc-filtro" data-area="" aria-pressed="true">Tudo</button>
+                            <button type="button" class="fc-filtro" data-area="comercial" aria-pressed="false">Comercial</button>
+                            <button type="button" class="fc-filtro" data-area="contrato" aria-pressed="false">Contrato</button>
+                            <button type="button" class="fc-filtro" data-area="financeiro" aria-pressed="false">Financeiro</button>
+                            <button type="button" class="fc-filtro" data-area="atendimento" aria-pressed="false">Atendimento</button>
+                        </div>
+                        <ol class="fc-linha" id="fcLinha"></ol>
+                        <p class="fc-msg" id="fcVazio" hidden>Nada nesta área ainda.</p>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/storage.js"></script>
+    <script src="../js/db-colecoes.js"></script>
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/utils.js"></script>
+    <script src="../js/pages/admin__cliente.js"></script>
+    <script src="../js/ia-menu.js"></script>
+</body>
+
+</html>

@@ -78,8 +78,8 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
 
-/* Comercial integrado - seção "CRM comercial" no menu (só gestão): "Funil" (abre o CRM) e "Reuniões comerciais"
-   (gravação, ata pela IA e tarefas no CRM). Fase B: as duas ficam juntas numa seção própria, antes de "Operacional". */
+/* Comercial integrado - seção "CRM comercial" no menu (só gestão): "Funil" (abre o CRM), "Reuniões comerciais"
+   (gravação, ata pela IA e tarefas no CRM) e, desde a fase C, "Ficha do cliente". Seção própria, antes de "Operacional". */
 (function () {
   'use strict';
   var SVG_MIC = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
@@ -112,9 +112,18 @@
     var ref = crm || nav.querySelector('a[href="dashboard.html"]');
     var depois = ref ? ref.nextElementSibling : null;
     while (depois && !depois.classList.contains('nav-section-label')) depois = depois.nextElementSibling;
+    var ficha = nav.querySelector('a[href="cliente.html"]');
+    if (!ficha) {
+      ficha = document.createElement('a');
+      ficha.className = 'nav-item' + (/cliente\.html$/.test(location.pathname) ? ' active' : '');
+      ficha.href = 'cliente.html';
+      ficha.title = 'Tudo o que aconteceu com o cliente, do primeiro contato no CRM ao pós-venda';
+      ficha.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+        + '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>Ficha do cliente</span>';
+    }
     var itens = [label];
     if (crm) itens.push(crm);
-    itens.push(reu);
+    itens.push(reu, ficha);
     itens.forEach(function (n) { if (depois) nav.insertBefore(n, depois); else nav.appendChild(n); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();

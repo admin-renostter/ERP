@@ -181,6 +181,14 @@ async function processarEntrega(db, { corpo, deliveryId, tenantId }) {
             } catch (e) {
                 console.error('[crm] rascunho de contrato não criado:', e.message);
             }
+            // Comercial integrado, fase C: o negócio ganho fica ligado ao cliente (ficha do cliente)
+            try {
+                const d = corpo.data || {};
+                await require('../clientes/ficha').vincularNegocio(db, { tenant: tenantId, clienteId: r.cliente_id, leadId: d.lead && d.lead.id,
+                    contatoId: (d.contact && d.contact.id) || (d.lead && d.lead.contact_id) || null, titulo: d.lead && d.lead.title });
+            } catch (e) {
+                console.error('[crm] vínculo cliente-negócio não gravado:', e.message);
+            }
         }
         await db.dbRun(`UPDATE crm_webhook_entregas SET resultado = ?, cliente_id = ?, processado_em = CURRENT_TIMESTAMP WHERE delivery_id = ?`,
             [r.resultado, r.cliente_id || null, deliveryId]);

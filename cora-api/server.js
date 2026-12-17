@@ -488,6 +488,7 @@ app.use('/api/contratos-config', require('./routes/contratos-config'));
 app.use('/api/ia', require('./routes/ia'));
 app.use('/api/problemas', require('./routes/problemas')); // Pergunte ao ERP: problemas achados + correção em dois cliques (admin)
 app.use('/api/reunioes', require('./routes/reunioes')); // Comercial integrado: gravação, ata pela IA e tarefas no CRM
+app.use('/api/ficha', require('./routes/ficha')); // Comercial integrado, fase C: ficha do cliente (linha do tempo ERP + CRM)
 
 // ── MCP (Sprint 6 — endpoint HTTP para OpenClaw + LLM tools) ──
 app.use('/mcp', mcpRouter);
