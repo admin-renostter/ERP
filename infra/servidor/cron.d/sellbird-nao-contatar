@@ -1,0 +1,2 @@
+# Lista "nao contatar" do Sellbird (clientes do ERP + contatos do CRM), todo dia as 07:00
+0 7 * * * root /usr/local/sbin/sellbird-nao-contatar-export.sh >> /var/log/sellbird-nao-contatar.log 2>&1 && /usr/local/sbin/sellbird-nao-contatar-aplicar.sh >> /var/log/sellbird-nao-contatar.log 2>&1

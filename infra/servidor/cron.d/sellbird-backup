@@ -1,0 +1,1 @@
+30 3 * * * root /usr/local/sbin/sellbird-backup.sh >> /var/log/sellbird-backup.log 2>&1

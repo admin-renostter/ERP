@@ -1,0 +1,1 @@
+0 4 * * * root /usr/local/sbin/sellbird-retencao.sh --aplicar >> /var/log/sellbird-retencao.log 2>&1

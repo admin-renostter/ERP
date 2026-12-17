@@ -1,0 +1,30 @@
+#!/bin/bash
+# Testa as credenciais do ERP sem gastar nada nem criar dados.
+N="${1:-todos}"
+if [ "$N" = ANTHROPIC_API_KEY ] || [ "$N" = todos ]; then
+docker exec erp-app node -e '
+const k=process.env.ANTHROPIC_API_KEY; if(!k){console.log("Anthropic: chave NÃO definida");process.exit()}
+fetch("https://api.anthropic.com/v1/models?limit=50",{headers:{"x-api-key":k,"anthropic-version":"2023-06-01"}})
+.then(async r=>{const j=await r.json().catch(()=>({}));const ids=(j.data||[]).map(m=>m.id);
+console.log("Anthropic: HTTP "+r.status+(r.ok?" (chave vÃ¡lida)":" "+JSON.stringify(j.error||j).slice(0,160)));
+if(r.ok)console.log("  modelo da ata ("+(process.env.ATA_IA_MODELO||"claude-sonnet-5-5")+"): "+(ids.includes(process.env.ATA_IA_MODELO||"claude-sonnet-5-5")?"dispon??vel":"NÃO listado â dispon??veis: "+ids.slice(0,8).join(", ")))})
+.catch(e=>console.log("Anthropic: erro de rede "+e.message))'
+fi
+if [ "$N" = CRM_API_TOKEN ] || [ "$N" = todos ]; then
+docker exec erp-app node -e '
+const t=process.env.CRM_API_TOKEN, b=(process.env.CRM_API_URL||"https://crm.renostter.com").replace(/\/+$/,"");
+if(!t){console.log("CRM: token NÃO definido");process.exit()}
+const h={Authorization:"Bearer "+t,Accept:"application/json","Content-Type":"application/json"};
+const msg=async r=>{const j=await r.json().catch(()=>({}));return JSON.stringify(j.error||j.message||"").slice(0,140)};
+(async()=>{
+ let r=await fetch(b+"/api/v1/contacts?limit=1",{headers:h});
+ console.log("CRM ler contatos: HTTP "+r.status+(r.ok?" ok":" "+await msg(r)));
+ r=await fetch(b+"/api/v1/tasks",{method:"POST",headers:{...h,"Idempotency-Key":"00000000-0000-4000-8000-000000000000"},body:"{}"});
+ const ok=r.status===400||r.status===422;
+ console.log("CRM criar tarefas (teste vazio, nada Ã© criado): HTTP "+r.status+(ok?" ok â permissÃ£o de escrita confirmada":" "+await msg(r)));
+ r=await fetch(b+"/api/v1/contacts?limit=1",{headers:h});
+ const j=await r.json().catch(()=>({})); const c=((j.data||[])[0]||{}).id;
+ if(c){ r=await fetch(b+"/api/v1/contacts/"+c+"/crm-summary",{headers:h}); console.log("CRM ler negÃ³cios do contato: HTTP "+r.status+(r.ok?" ok":" "+await msg(r))); }
+ else console.log("CRM ler negÃ³cios do contato: sem contato para testar");
+})().catch(e=>console.log("CRM: erro de rede "+e.message))'
+fi

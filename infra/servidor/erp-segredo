@@ -1,0 +1,28 @@
+#!/bin/bash
+# Grava um segredo no .env do ERP sem mostrar na tela, recria o app e testa.
+# Uso: erp-segredo ANTHROPIC_API_KEY   |   erp-segredo CRM_API_TOKEN
+set -euo pipefail
+NOME="${1:-}"; ENV=/opt/renostter-erp/.env
+case "$NOME" in
+  ANTHROPIC_API_KEY) PREFIXO='sk-ant-' ;;
+  CRM_API_TOKEN)     PREFIXO='dsk_' ;;
+  *) echo "Uso: erp-segredo ANTHROPIC_API_KEY | CRM_API_TOKEN"; exit 1 ;;
+esac
+read -rsp "Cole o valor de $NOME (nÃ£o aparece na tela) e tecle Enter: " V; echo
+V="$(printf '%s' "$V" | tr -d '[:space:]')"
+[[ "$V" == "$PREFIXO"* ]] || { echo "Valor nÃ£o comeÃ§a com $PREFIXO â nada foi gravado."; exit 1; }
+cp -p "$ENV" "$ENV.antes-$NOME-$(date +%Y%m%d-%H%M%S)"
+NOME="$NOME" VALOR="$V" python3 - "$ENV" <<'PY'
+import os, re, sys
+p = sys.argv[1]; n = os.environ['NOME']; v = os.environ['VALOR']
+s = open(p).read()
+linha = f"{n}={v}"
+s = re.sub(rf'^{n}=.*$', lambda m: linha, s, flags=re.M) if re.search(rf'^{n}=', s, flags=re.M) else s.rstrip('\n') + '\n' + linha + '\n'
+open(p, 'w').write(s)
+PY
+unset V
+chmod 600 /opt/renostter-erp/.env*
+cd /opt/renostter-erp && docker compose up -d --no-deps app 2>&1 | tail -1
+for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' erp-app)" = healthy ] && break; sleep 3; done
+echo "erp-app: $(docker inspect -f '{{.State.Health.Status}}' erp-app)"
+/usr/local/sbin/erp-segredo-teste "$NOME"
