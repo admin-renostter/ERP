@@ -91,3 +91,23 @@ Rotinas: `reunioes.processar` (a cada 2 min) e `reunioes.retencao` (04:40).
 | `CRM_CAMPO_REUNIAO` | `ultima_reuniao` | Campo do negócio que recebe o resumo da reunião |
 | `REUNIOES_AUDIO_MAX_MB` | 120 | Tamanho máximo do áudio |
 | `REUNIOES_DIR` | `uploads/reunioes` | Pasta dos áudios |
+
+## Fase E — implantação do cliente (onboarding)
+
+Na ativação do contrato (assinatura digital ou em papel) o ERP cria 7 passos em `onboarding_passos`, com prazo em dias depois da assinatura:
+
+| # | Passo | Quem | Prazo | Conclui sozinho quando |
+|---|---|---|---|---|
+| 1 | E-mail de boas-vindas | automático | dia 0 | o e-mail sai (SMTP) |
+| 2 | Acesso ao portal do cliente | automático | dia 0 | convite criado e enviado no e-mail de boas-vindas (link de criar senha, 7 dias) |
+| 3 | Cobrança automática ligada | automático | dia 0 | `contratos.cobranca_status = 'ativa'` |
+| 4 | Equipamentos cadastrados | técnico da 1ª visita | 5 dias | há equipamento do cliente/contrato |
+| 5 | Vistoria ou instalação com laudo | técnico da 1ª visita | 10 dias | um chamado do cliente aberto depois da assinatura é concluído |
+| 6 | PMOC com RT e ART | responsável técnico | 15 dias | contrato com `pmoc_rt_nome` e `pmoc_art_numero` (só PMOC) |
+| 7 | Primeira visita preventiva | automático | 30 dias | visita do contrato realizada (só contratos com visitas) |
+
+- Prazos em Configurações do sistema › Implantação do cliente (`ONBOARDING_DIAS_*`). `ONBOARDING_ATIVO=false` desliga.
+- Responsável: técnico do 1º chamado do cliente depois da assinatura (prefere o chamado da visita do contrato); sem técnico, "Administrador". O PMOC fica com o RT do contrato quando preenchido.
+- Rotina `contratos.implantacao` (minuto 23 de cada hora) confere os fatos. Na Ficha do cliente: quadro "Implantação" no topo e lista de passos com Concluir / Não se aplica (motivo obrigatório) / Reabrir (`POST /api/ficha/implantacao/:passoId`). Cada passo vira evento do contrato na linha do tempo.
+- Atrasados entram no resumo diário das 07:30 (seção "Implantação atrasada").
+- E-mail que não sai (SMTP desligado ou erro) deixa boas-vindas e portal como pendência, com o motivo.

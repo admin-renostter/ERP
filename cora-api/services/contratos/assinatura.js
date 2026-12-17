@@ -343,6 +343,8 @@ async function concluir(db, { contrato, urlAssinado = null }) {
         // fase 5b: agenda das visitas preventivas/PMOC e aviso ao CRM (negócio fica em "Fechou")
         await require('./visitas').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
         await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: 'assinado' });
+        // comercial integrado, fase E: passos da implantação (boas-vindas, portal, cobrança, equipamentos, vistoria, PMOC, 1ª visita)
+        await require('./onboarding').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
     }
     return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
 }

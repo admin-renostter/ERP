@@ -39,6 +39,8 @@ function registrar(cron) {
 
     // Fase 5b: visitas preventivas (agenda, chamado 7 dias antes, realizadas), SLA a cada 15 min, avisos ao CRM a cada 10 min
     Rotinas.agendar(cron, '35 6 * * *', 'contratos.visitas', (db) => require('./contratos/visitas').rotinaDiaria(db), { ...TZ, diaria: true });
+    // Comercial integrado, fase E: conclui os passos da implantação quando o fato aparece no ERP
+    Rotinas.agendar(cron, '23 * * * *', 'contratos.implantacao', (db) => require('./contratos/onboarding').rotina(db), { silenciosa: quieta, travaMin: 20 });
     Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
     Rotinas.agendar(cron, '*/15 * * * *', 'chamados.nps_convites', (db) => require('./chamados/nps').convidarEncerrados(db), { silenciosa: quieta, travaMin: 10 });
     Rotinas.agendar(cron, '* * * * *', 'mensagens.whatsapp', (db) => require('./mensagens').entregarWhatsapp(db), { silenciosa: quieta, travaMin: 5 });

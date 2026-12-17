@@ -94,6 +94,7 @@ router.post('/:id/ativar-papel', GESTAO, rota(async (req, tenant, usuario) => {
     await require('../services/contratos/cobranca').aoAtivarContrato(db, tenant, req.params.id, usuario);
     await require('../services/contratos/visitas').aoAtivarContrato(db, tenant, req.params.id, usuario);
     await require('../services/crm/avisarCrm').enfileirar(db, { contrato: p.contrato, evento: 'assinado' });
+    await require('../services/contratos/onboarding').aoAtivarContrato(db, tenant, req.params.id, usuario);
     return Esteira.painel(db, tenant, req.params.id);
 }));
 

@@ -90,13 +90,53 @@
       tile('Próxima visita', r.proxima_visita ? esc(dataBr(r.proxima_visita.data)) : '—', r.proxima_visita ? 'contrato ' + esc(r.proxima_visita.contrato_id) : 'nenhuma agendada'),
       tile('Financeiro', fin.vencido ? brl(fin.vencido) + ' vencido' : fin.em_aberto ? 'Em dia' : 'Sem contas abertas',
         fin.vencido ? fin.contas_vencidas + ' conta(s), maior atraso ' + fin.maior_atraso_dias + ' dia(s)' : fin.em_aberto ? brl(fin.em_aberto) + ' a vencer' : '', fin.vencido ? 'alerta' : (fin.em_aberto ? 'ok' : '')),
+      tile('Implantação', r.implantacao ? (r.implantacao.concluida ? 'Concluída' : r.implantacao.feitos + ' de ' + r.implantacao.total) : '—',
+        r.implantacao ? (r.implantacao.proximo ? 'Próximo: ' + esc(r.implantacao.proximo.titulo) : 'contrato ' + esc(r.implantacao.contrato_id)) + (r.implantacao.atrasados ? ' · ' + r.implantacao.atrasados + ' atrasado(s)' : '') : 'começa na assinatura do contrato',
+        r.implantacao ? (r.implantacao.atrasados ? 'alerta' : (r.implantacao.concluida ? 'ok' : '')) : ''),
       tile('Última reunião', r.ultima_reuniao ? esc(dataBr(r.ultima_reuniao.data)) : '—', r.ultima_reuniao ? '<a href="reunioes.html?id=' + encodeURIComponent(r.ultima_reuniao.id) + '">' + esc(r.ultima_reuniao.titulo) + '</a>' : 'nenhuma registrada'),
     ];
     el('fcResumo').innerHTML = tiles.join('');
+    desenharImplantacao(r.implantacao);
     el('fcFicha').hidden = false;
     el('fcHistorico').hidden = false;
     desenharLinha();
   }
+  /* ---------- implantação (fase E) ---------- */
+  function desenharImplantacao(im) {
+    var box = el('fcImplantacao');
+    if (!im) { box.hidden = true; return; }
+    box.hidden = false;
+    el('fcImplResumo').textContent = (im.concluida ? 'Concluída' : im.feitos + ' de ' + im.total + ' passos') + ' · contrato ' + im.contrato_id + (im.atrasados ? ' · ' + im.atrasados + ' atrasado(s)' : '');
+    el('fcImplBarra').style.width = (im.total ? Math.round(100 * im.feitos / im.total) : 0) + '%';
+    el('fcPassos').innerHTML = im.passos.map(function (p) {
+      var aberto = p.status === 'pendente' || p.status === 'falhou';
+      var cls = p.status + (p.atrasado ? ' atrasado' : '');
+      var ico = p.status === 'concluido' ? '✓' : p.status === 'nao_se_aplica' ? '–' : String(p.ordem);
+      var sub = [p.automatico ? 'Automático' : 'Responsável: ' + esc(p.responsavel),
+        aberto && p.prazo ? (p.atrasado ? '<b>venceu em ' + esc(dataBr(p.prazo)) + '</b>' : 'prazo ' + esc(dataBr(p.prazo))) : null,
+        p.status === 'concluido' && p.concluido_em ? 'feito em ' + esc(dataHora(p.concluido_em)) : null,
+        p.status === 'nao_se_aplica' ? 'não se aplica' : null,
+        p.nota ? esc(p.nota) : null].filter(Boolean).join(' · ');
+      var acoes = aberto
+        ? '<button type="button" class="btn btn-ghost btn-sm" data-passo="' + esc(p.id) + '" data-acao="concluir">Concluir</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-passo="' + esc(p.id) + '" data-acao="dispensar">Não se aplica</button>'
+        : '<button type="button" class="btn btn-ghost btn-sm" data-passo="' + esc(p.id) + '" data-acao="reabrir">Reabrir</button>';
+      return '<li class="fc-passo ' + esc(cls) + '"><span class="fc-passo-ico" aria-hidden="true">' + ico + '</span><div><div class="fc-passo-tit">' + esc(p.titulo) + '</div>'
+        + '<div class="fc-passo-sub">' + sub + '</div></div><div class="fc-passo-acoes">' + acoes + '</div></li>';
+    }).join('');
+  }
+  el('fcPassos').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-acao]'); if (!b || !atual) return;
+    var acao = b.getAttribute('data-acao'), nota = '';
+    if (acao === 'dispensar') { nota = window.prompt('Por que este passo não se aplica a este cliente?') || ''; if (!nota.trim()) return; }
+    if (acao === 'reabrir') { nota = window.prompt('Motivo para reabrir (opcional):') || ''; }
+    b.disabled = true;
+    fetch('/api/ficha/implantacao/' + encodeURIComponent(b.getAttribute('data-passo')), { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ acao: acao, nota: nota }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || ('Erro ' + r.status)); return j; }); })
+      .then(function () { abrir(atual.cliente.id); })
+      .catch(function (e) { b.disabled = false; msg(e.message, 'erro'); });
+  });
+
   var ROTULO = { comercial: 'Comercial', contrato: 'Contrato', financeiro: 'Financeiro', atendimento: 'Atendimento' };
   function desenharLinha() {
     var evs = (atual && atual.eventos || []).filter(function (e) { return !area || e.area === area; });

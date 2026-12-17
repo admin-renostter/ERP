@@ -53,6 +53,22 @@
         .fc-aviso { font-size: .8rem; color: var(--warning); margin: 0 0 6px; }
         .fc-msg { font-size: .86rem; color: var(--text-secondary); }
         .fc-msg.erro { color: var(--danger); }
+        /* fase E: implantação do cliente */
+        .fc-impl-topo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+        .fc-impl-barra { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin-bottom: 12px; }
+        .fc-impl-barra span { display: block; height: 100%; background: var(--success); }
+        .fc-passos { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+        .fc-passo { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); }
+        .fc-passo.atrasado { border-color: var(--danger); }
+        .fc-passo.falhou { border-color: var(--warning); }
+        .fc-passo-ico { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; font-size: .72rem; font-weight: 700; }
+        .fc-passo.concluido .fc-passo-ico { background: var(--success); border-color: var(--success); color: #fff; }
+        .fc-passo.nao_se_aplica { opacity: .6; }
+        .fc-passo-tit { font-weight: 600; }
+        .fc-passo-sub { font-size: .8rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+        .fc-passo-sub b { color: var(--danger); }
+        .fc-passo-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+        @media (max-width: 560px) { .fc-passo { grid-template-columns: 22px 1fr; } .fc-passo-acoes { grid-column: 2; justify-content: flex-start; } }
     </style>
     <script src="../js/api-auth.js"></script>
     <script src="../js/csp-events.js"></script>
@@ -214,6 +230,11 @@
                         <div class="fc-resumo" id="fcResumo"></div>
                     </section>
 
+                    <section class="card fc-box" id="fcImplantacao" hidden>
+                        <div class="fc-impl-topo"><h2 class="fc-tile-rot" style="margin:0">Implantação do cliente</h2><span class="fc-tile-sub" id="fcImplResumo"></span></div>
+                        <div class="fc-impl-barra" aria-hidden="true"><span id="fcImplBarra" style="width:0"></span></div>
+                        <ol class="fc-passos" id="fcPassos"></ol>
+                    </section>
                     <section class="card fc-box" id="fcHistorico" hidden>
                         <h2 class="fc-tile-rot" style="margin:0 0 12px">Linha do tempo</h2>
                         <div class="fc-filtros" role="group" aria-label="Filtrar a linha do tempo">

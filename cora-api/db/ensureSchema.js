@@ -708,6 +708,16 @@ const STATEMENTS = [
         marcado INTEGER NOT NULL DEFAULT 0, erro TEXT, atualizado_em TIMESTAMPTZ, marcado_em TIMESTAMPTZ, desmarcado_em TIMESTAMPTZ,
         PRIMARY KEY (tenant_id, cliente_id)
     )`,
+    // Comercial integrado, fase E: passos da implantação do cliente depois da assinatura (services/contratos/onboarding.js)
+    `CREATE TABLE IF NOT EXISTS onboarding_passos (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tnt_default', contrato_id TEXT NOT NULL, cliente_id TEXT,
+        passo TEXT NOT NULL, ordem INTEGER NOT NULL DEFAULT 0, quem TEXT NOT NULL DEFAULT 'auto', responsavel_id TEXT, responsavel_nome TEXT,
+        prazo DATE, status TEXT NOT NULL DEFAULT 'pendente', nota TEXT, concluido_em TIMESTAMPTZ, concluido_por TEXT,
+        criado_em TIMESTAMPTZ DEFAULT NOW(), atualizado_em TIMESTAMPTZ
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_onboarding_passos ON onboarding_passos(contrato_id, passo)`,
+    `CREATE INDEX IF NOT EXISTS idx_onboarding_abertos ON onboarding_passos(tenant_id, status, prazo)`,
+    `CREATE INDEX IF NOT EXISTS idx_onboarding_cliente ON onboarding_passos(cliente_id, criado_em)`,
     // Onda 1: dados que eram só do navegador (services/colecoes.js)
     `CREATE TABLE IF NOT EXISTS erp_colecoes (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default',

@@ -211,8 +211,10 @@ async function ficha(db, { tenant = 'tnt_default', id, agora = new Date() }) {
     if (contratos.length) {
         const ce = await seguro(db, `SELECT contrato_id, tipo, de_status, para_status, usuario_nome, nota, criado_em FROM contrato_eventos WHERE contrato_id = ANY(?) ORDER BY criado_em DESC LIMIT 200`,
             [contratos.map((k) => k.id)], avisos, 'eventos de contrato');
+        const IMPL = { implantacao_iniciada: 'implantação iniciada', implantacao_passo: 'passo da implantação concluído', implantacao_pendencia: 'pendência na implantação',
+            implantacao_dispensa: 'passo da implantação dispensado', implantacao_reaberta: 'passo da implantação reaberto', implantacao_concluida: 'implantação concluída' };
         ce.filter((e) => !['criado', 'assinado'].includes(String(e.tipo))).forEach((e) => ev(e.criado_em, 'contrato',
-            `Contrato ${e.contrato_id}: ${String(e.tipo).replace(/_/g, ' ')}`, [e.de_status && e.para_status ? `${e.de_status} → ${e.para_status}` : null, txt(e.nota, 160), e.usuario_nome].filter(Boolean).join(' · '),
+            `Contrato ${e.contrato_id}: ${IMPL[e.tipo] || String(e.tipo).replace(/_/g, ' ')}`, [e.de_status && e.para_status ? `${e.de_status} → ${e.para_status}` : null, txt(e.nota, 160), e.usuario_nome].filter(Boolean).join(' · '),
             `contrato.html?id=${encodeURIComponent(e.contrato_id)}`));
     }
 
@@ -255,6 +257,9 @@ async function ficha(db, { tenant = 'tnt_default', id, agora = new Date() }) {
     const vencidas = pendentes.filter((f) => String(iso(f.data_vencimento)).slice(0, 10) < hoje);
     const maiorAtraso = vencidas.reduce((m, f) => Math.max(m, Math.floor((Date.parse(`${hoje}T12:00:00Z`) - Date.parse(String(iso(f.data_vencimento)))) / 864e5)), 0);
     const ult = reunioes[0] || null;
+    let implantacao = null;
+    try { implantacao = await require('../contratos/onboarding').doCliente(db, c.id, { tenant, agora }); }
+    catch (e) { avisos.push(`Implantação não lida: ${e.message}`); }
     return {
         cliente: { id: c.id, nome: c.nome, fantasia: c.fantasia, documento: c.documento, email: c.email, telefone: c.telefone, cidade: c.cidade, status: c.status, crm_contato_id: c.crm_contato_id },
         resumo: {
@@ -265,6 +270,7 @@ async function ficha(db, { tenant = 'tnt_default', id, agora = new Date() }) {
             contrato: vigente ? { id: vigente.id, titulo: vigente.titulo, status: vigente.status, valor_mensal: vigente.valor_mensal != null ? Number(vigente.valor_mensal) : null, fim: vigente.data_fim || null } : null,
             proxima_visita: prox ? { data: String(iso(prox.data_prevista)).slice(0, 10), contrato_id: prox.contrato_id } : null,
             financeiro: { em_aberto: pendentes.reduce((s, f) => s + valorDe(f), 0), vencido: vencidas.reduce((s, f) => s + valorDe(f), 0), contas_vencidas: vencidas.length, maior_atraso_dias: maiorAtraso },
+            implantacao,
             ultima_reuniao: ult ? { id: ult.id, titulo: ult.titulo, data: String(iso(ult.data_reuniao)).slice(0, 10), status: ult.status } : null,
         },
         eventos: eventos.slice(0, 300),
