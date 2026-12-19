@@ -1,0 +1,297 @@
+From c74939b1bb54a36edf610099a50fe49a36947947 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 01:49:45 +0000
+Subject: [PATCH] LGPD: relatorio de retencao, trava de WhatsApp nao oficial e
+ politica com operadores
+
+- services/retencaoLgpd.js + rotina semanal lgpd.retencao_relatorio: conta registros alem do prazo proposto; nao apaga nada
+- WhatsAppService: UAZAPI e Z-API bloqueados salvo WHATSAPP_PERMITIR_NAO_OFICIAL=1
+- privacidade.html: lista de fornecedores (operadores), transferencia internacional, prazos e canal privacidade@
+- docs/LGPD-RETENCAO-E-TITULARES.md: matriz de prazos e roteiro de pedidos de titulares nao clientes
+- tests/lgpdRetencao.test.js (suite: 373 ok)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KS2TuKhGRwEzcUsRg73or4
+---
+ cora-api/WhatsAppService.js         | 13 ++++++
+ cora-api/services/agendamentos.js   |  3 ++
+ cora-api/services/retencaoLgpd.js   | 51 ++++++++++++++++++++++++
+ cora-api/tests/lgpdRetencao.test.js | 61 +++++++++++++++++++++++++++++
+ docs/LGPD-RETENCAO-E-TITULARES.md   | 41 +++++++++++++++++++
+ privacidade.html                    | 26 +++++++++---
+ 6 files changed, 189 insertions(+), 6 deletions(-)
+ create mode 100644 cora-api/services/retencaoLgpd.js
+ create mode 100644 cora-api/tests/lgpdRetencao.test.js
+ create mode 100644 docs/LGPD-RETENCAO-E-TITULARES.md
+
+diff --git a/cora-api/WhatsAppService.js b/cora-api/WhatsAppService.js
+index 83ce27b..274e26a 100644
+--- a/cora-api/WhatsAppService.js
++++ b/cora-api/WhatsAppService.js
+@@ -32,6 +32,14 @@ const WHATSAPP_FROM = process.env.WHATSAPP_FROM || null;
+ 
+ const IS_PROD = process.env.NODE_ENV === 'production';
+ 
++// LGPD/termos do WhatsApp: UAZAPI e Z-API usam o WhatsApp Web de forma não oficial. Ficam bloqueados,
++// a menos que alguém ligue de propósito WHATSAPP_PERMITIR_NAO_OFICIAL=1. A API oficial (Meta) é o caminho do CRM.
++const PROVEDORES_NAO_OFICIAIS = ['uazapi', 'zapi'];
++function provedorPermitido(provider = WHATSAPP_PROVIDER, env = process.env) {
++    if (!PROVEDORES_NAO_OFICIAIS.includes(provider)) return true;
++    return env.WHATSAPP_PERMITIR_NAO_OFICIAL === '1';
++}
++
+ /**
+  * Formata número para o padrão WhatsApp (DDI+DDD+Número, só dígitos).
+  * Aceita: "(11) 95891-8398", "+5511958918398", "5511958918398"
+@@ -213,6 +221,10 @@ async function sendMessage({ to, text, mediaUrl }) {
+         return sendViaMock({ to: phone, text, mediaUrl });
+     }
+ 
++    if (!provedorPermitido()) {
++        return { success: false, error: `Provedor ${WHATSAPP_PROVIDER} não é oficial e está bloqueado (veja WHATSAPP_PERMITIR_NAO_OFICIAL)`, code: 'PROVEDOR_NAO_OFICIAL', provider: WHATSAPP_PROVIDER };
++    }
++
+     if (!isWhatsAppAvailable()) {
+         if (IS_PROD) {
+             return { success: false, error: 'WhatsApp não configurado em produção', code: 'NOT_CONFIGURED' };
+@@ -306,5 +318,6 @@ module.exports = {
+     sendVisitTomorrowReminder,
+     formatPhone,
+     WHATSAPP_PROVIDER,
++    provedorPermitido,
+     WHATSAPP_FROM,
+ };
+diff --git a/cora-api/services/agendamentos.js b/cora-api/services/agendamentos.js
+index b057351..3cfc8af 100644
+--- a/cora-api/services/agendamentos.js
++++ b/cora-api/services/agendamentos.js
+@@ -26,6 +26,9 @@ function registrar(cron) {
+     // RH Fase 3b: rede de segurança — confere na Autentique os contratos enviados (webhook perdido)
+     Rotinas.agendar(cron, '17 * * * *', 'rh.verificar_contratos', (db) => require('./rh/contratos').verificarEnviados(db), { silenciosa: quieta });
+ 
++    // LGPD: relatório semanal de retenção (só conta, não apaga) — segunda 07:50
++    Rotinas.agendar(cron, '50 7 * * 1', 'lgpd.retencao_relatorio', (db) => require('./retencaoLgpd').relatorio(db), TZ);
++
+     // IA-3: resumo financeiro da semana (segunda 07:40) — vai para FINANCEIRO_RESUMO_EMAIL
+     Rotinas.agendar(cron, '40 7 * * 1', 'ia.resumo_financeiro', (db) => require('./ia/financeiro').rotinaSemanal(db), TZ);
+ 
+diff --git a/cora-api/services/retencaoLgpd.js b/cora-api/services/retencaoLgpd.js
+new file mode 100644
+index 0000000..13d7c65
+--- /dev/null
++++ b/cora-api/services/retencaoLgpd.js
+@@ -0,0 +1,51 @@
++/**
++ * Retenção LGPD — matriz de prazos dos registros técnicos (modo RELATÓRIO).
++ *
++ * Nesta versão a rotina SÓ CONTA quantos registros já passaram do prazo proposto.
++ * Ela não apaga nada: os prazos abaixo são propostas e dependem de revisão jurídica
++ * (ver docs/LGPD-RETENCAO-E-TITULARES.md). Para virar exclusão automática, o prazo de
++ * cada linha precisa ser confirmado e a exclusão implementada e testada à parte.
++ *
++ * Já tratados por rotinas próprias (fora desta matriz): candidatos (rh/retencao.js),
++ * áudio e transcrição de reuniões (REUNIOES_AUDIO_MAX_DIAS / REUNIOES_TRANSCRICAO_DIAS).
++ */
++
++// tabela, coluna de data, prazo proposto em dias, para que serve o registro
++const MATRIZ = [
++    { nome: 'logs_auditoria', tabela: 'logs_auditoria', coluna: 'created_at', dias: 365, finalidade: 'Quem fez o quê no sistema (segurança e prestação de contas)' },
++    { nome: 'security_events', tabela: 'security_events', coluna: 'timestamp', dias: 365, finalidade: 'Logins, bloqueios e eventos de segurança (inclui IP e e-mail)' },
++    { nome: 'logs_integracao_cora', tabela: 'logs_integracao_cora', coluna: 'created_at', dias: 180, finalidade: 'Chamadas à integração bancária (diagnóstico)' },
++    { nome: 'webhooks_recebidos', tabela: 'webhooks_recebidos', coluna: 'received_at', dias: 90, finalidade: 'Avisos recebidos de Asaas, Autentique e outros (diagnóstico)' },
++    { nome: 'logs_notificacoes', tabela: 'logs_notificacoes', coluna: 'created_at', dias: 180, finalidade: 'Histórico de e-mails e mensagens enviados pelo sistema' },
++];
++
++function prazoEmDias(item, env = process.env) {
++    const chave = `RETENCAO_${item.nome.toUpperCase()}_DIAS`;
++    const n = Number(env[chave]);
++    return Number.isFinite(n) && n > 0 ? n : item.dias;
++}
++
++/** Conta, por tabela, quantos registros passaram do prazo proposto. Nunca altera dados. */
++async function relatorio(db, { agora = new Date(), env = process.env } = {}) {
++    const itens = [];
++    for (const item of MATRIZ) {
++        const dias = prazoEmDias(item, env);
++        const corte = new Date(agora.getTime() - dias * 86400000).toISOString();
++        try {
++            const tot = await db.dbGet(`SELECT COUNT(*) AS n FROM ${item.tabela}`);
++            const velhos = await db.dbGet(`SELECT COUNT(*) AS n FROM ${item.tabela} WHERE ${item.coluna} < ?`, [corte]);
++            itens.push({ tabela: item.tabela, prazo_dias: dias, total: Number(tot && tot.n) || 0, alem_do_prazo: Number(velhos && velhos.n) || 0, finalidade: item.finalidade });
++        } catch (e) {
++            itens.push({ tabela: item.tabela, prazo_dias: dias, erro: String(e.message || e).slice(0, 120), finalidade: item.finalidade });
++        }
++    }
++    return {
++        modo: 'relatorio',
++        apagou: 0,
++        gerado_em: agora.toISOString(),
++        alem_do_prazo_total: itens.reduce((s, i) => s + (i.alem_do_prazo || 0), 0),
++        itens,
++    };
++}
++
++module.exports = { MATRIZ, prazoEmDias, relatorio };
+diff --git a/cora-api/tests/lgpdRetencao.test.js b/cora-api/tests/lgpdRetencao.test.js
+new file mode 100644
+index 0000000..97079ac
+--- /dev/null
++++ b/cora-api/tests/lgpdRetencao.test.js
+@@ -0,0 +1,61 @@
++// LGPD: relatório de retenção (só conta, não apaga) e trava dos provedores de WhatsApp não oficiais.
++const { test } = require('node:test');
++const assert = require('node:assert/strict');
++const Ret = require('../services/retencaoLgpd');
++
++test('relatório conta o que passou do prazo e não apaga nada', async () => {
++    const chamadas = [];
++    const db = {
++        async dbGet(sql, params) {
++            chamadas.push(sql);
++            if (/DELETE|UPDATE|INSERT/i.test(sql)) throw new Error('não deveria alterar dados');
++            if (sql.includes('WHERE')) return { n: sql.includes('logs_auditoria') ? 7 : 0 };
++            return { n: 20 };
++        },
++    };
++    const r = await Ret.relatorio(db, { agora: new Date('2026-12-21T10:00:00Z'), env: {} });
++    assert.equal(r.modo, 'relatorio');
++    assert.equal(r.apagou, 0);
++    assert.equal(r.itens.length, Ret.MATRIZ.length);
++    const aud = r.itens.find((i) => i.tabela === 'logs_auditoria');
++    assert.equal(aud.alem_do_prazo, 7);
++    assert.equal(aud.prazo_dias, 365);
++    assert.equal(r.alem_do_prazo_total, 7);
++    assert.ok(chamadas.every((s) => /^\s*SELECT/i.test(s)));
++});
++
++test('uma tabela ausente vira erro no item, sem derrubar o relatório', async () => {
++    const db = { async dbGet(sql) { if (sql.includes('webhooks_recebidos')) throw new Error('relation does not exist'); return { n: 0 }; } };
++    const r = await Ret.relatorio(db, { env: {} });
++    const w = r.itens.find((i) => i.tabela === 'webhooks_recebidos');
++    assert.match(w.erro, /does not exist/);
++    assert.equal(r.itens.length, Ret.MATRIZ.length);
++});
++
++test('prazo pode ser ajustado por variável de ambiente', () => {
++    const item = Ret.MATRIZ.find((i) => i.nome === 'security_events');
++    assert.equal(Ret.prazoEmDias(item, {}), 365);
++    assert.equal(Ret.prazoEmDias(item, { RETENCAO_SECURITY_EVENTS_DIAS: '200' }), 200);
++    assert.equal(Ret.prazoEmDias(item, { RETENCAO_SECURITY_EVENTS_DIAS: 'abc' }), 365);
++});
++
++test('WhatsApp: UAZAPI e Z-API ficam bloqueados sem liberação explícita', () => {
++    const W = require('../WhatsAppService');
++    assert.equal(W.provedorPermitido('uazapi', {}), false);
++    assert.equal(W.provedorPermitido('zapi', {}), false);
++    assert.equal(W.provedorPermitido('uazapi', { WHATSAPP_PERMITIR_NAO_OFICIAL: '1' }), true);
++    assert.equal(W.provedorPermitido('twilio', {}), true);
++    assert.equal(W.provedorPermitido('mock', {}), true);
++});
++
++test('WhatsApp: envio com provedor não oficial devolve PROVEDOR_NAO_OFICIAL', async () => {
++    const antes = { p: process.env.WHATSAPP_PROVIDER, t: process.env.WHATSAPP_TOKEN, l: process.env.WHATSAPP_PERMITIR_NAO_OFICIAL };
++    process.env.WHATSAPP_PROVIDER = 'uazapi'; process.env.WHATSAPP_TOKEN = 'x'; delete process.env.WHATSAPP_PERMITIR_NAO_OFICIAL;
++    delete require.cache[require.resolve('../WhatsAppService')];
++    const W = require('../WhatsAppService');
++    const r = await W.sendMessage({ to: '11958918398', text: 'oi' });
++    assert.equal(r.success, false);
++    assert.equal(r.code, 'PROVEDOR_NAO_OFICIAL');
++    for (const [k, v] of [['WHATSAPP_PROVIDER', antes.p], ['WHATSAPP_TOKEN', antes.t], ['WHATSAPP_PERMITIR_NAO_OFICIAL', antes.l]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
++    delete require.cache[require.resolve('../WhatsAppService')];
++});
+diff --git a/docs/LGPD-RETENCAO-E-TITULARES.md b/docs/LGPD-RETENCAO-E-TITULARES.md
+new file mode 100644
+index 0000000..d727506
+--- /dev/null
++++ b/docs/LGPD-RETENCAO-E-TITULARES.md
+@@ -0,0 +1,41 @@
++# LGPD: retenção de registros e pedidos de titulares
++
++Documento operacional. Prazos e textos marcados como **proposta** dependem de revisão jurídica e da decisão sobre o encarregado de dados.
++
++## 1. Retenção (rotina `lgpd.retencao_relatorio`)
++
++Toda segunda às 07:50 o ERP **conta** quantos registros já passaram do prazo proposto. Ele **não apaga nada**. O resultado fica em `rotinas_execucoes` (tela Saúde do sistema, bloco de rotinas).
++
++| Registro | Prazo proposto | Variável para ajustar |
++|---|---|---|
++| `logs_auditoria` (quem fez o quê) | 365 dias | `RETENCAO_LOGS_AUDITORIA_DIAS` |
++| `security_events` (logins, bloqueios, IP) | 365 dias | `RETENCAO_SECURITY_EVENTS_DIAS` |
++| `logs_integracao_cora` | 180 dias | `RETENCAO_LOGS_INTEGRACAO_CORA_DIAS` |
++| `webhooks_recebidos` | 90 dias | `RETENCAO_WEBHOOKS_RECEBIDOS_DIAS` |
++| `logs_notificacoes` | 180 dias | `RETENCAO_LOGS_NOTIFICACOES_DIAS` |
++
++Já tratados por rotinas próprias: candidatos (30 dias, ou 6 meses com banco de talentos) e reuniões (áudio 7 dias, transcrição 365 dias).
++
++**Ainda sem rotina:** clientes, contratos e cobranças. O prazo depende de obrigação fiscal e contratual (a proposta de 5 anos após o fim da relação precisa de confirmação jurídica) e de uma definição de "fim da relação". Não apagar nada até isso estar decidido.
++
++**Para virar exclusão automática:** confirmar o prazo de cada linha, implementar a exclusão com teste e registrar a decisão neste documento.
++
++## 2. Pedido de titular que não é cliente
++
++Quem escreve para `privacidade@renostter.com.br` pode ser visitante do site, candidato ou contato de prospecção. Roteiro:
++
++1. **Registrar** o pedido (data, nome, e-mail, o que pede). Prazo de resposta: 15 dias.
++2. **Confirmar a identidade** respondendo ao mesmo e-mail e, se o pedido for de acesso ou exclusão, pedindo um dado que só a pessoa teria. Nunca enviar dados para um e-mail diferente do cadastrado.
++3. **Procurar a pessoa** nestes lugares: CRM (contatos e negócios), ERP (clientes, chamados, reuniões), Sellbird (`data/exports` e lista de não contatar), caixa de e-mail comercial, Carreiras (candidatos) e conversas do WhatsApp.
++4. **Responder** com o que existe, a finalidade e com quem foi compartilhado (acesso), ou corrigir/excluir (correção e exclusão). Exclusão de quem pediu para não ser contatado: manter apenas o e-mail na lista de "não contatar", para não escrever de novo.
++5. **Guardar** a resposta e a data.
++
++Cliente com portal: o autoatendimento já existe em `/lgpd/*` (exportar e pedir exclusão).
++
++## 3. Operadores e transferência internacional (proposta)
++
++Lista publicada na política de privacidade do ERP. Pendente: confirmar com o jurídico o mecanismo de transferência (cláusulas padrão ou decisão de adequação) para Anthropic, OpenAI, Google, Cloudflare e Brevo.
++
++## 4. WhatsApp
++
++Os provedores não oficiais (UAZAPI e Z-API) ficam **bloqueados** no ERP e só funcionam com `WHATSAPP_PERMITIR_NAO_OFICIAL=1`. Hoje o ERP não envia WhatsApp (provedor vazio e sem token). O caminho definido para o CRM é a API oficial da Meta.
+diff --git a/privacidade.html b/privacidade.html
+index 6b5be86..a9a3e8d 100644
+--- a/privacidade.html
++++ b/privacidade.html
+@@ -48,13 +48,26 @@
+         </ul>
+ 
+         <h2>4. Compartilhamento e armazenamento</h2>
+-        <p>Não vendemos dados. Os dados ficam em servidor próprio. Cópias de segurança são criptografadas no próprio
+-            servidor antes de serem guardadas no Google Drive da Renostter; o Google não tem acesso ao conteúdo. A
+-            integração com o Google é usada exclusivamente para guardar essas cópias de segurança.</p>
++        <p>Não vendemos dados. Os dados ficam em servidor próprio. Para funcionar, o sistema usa fornecedores que tratam
++            dados em nome da Renostter. Cada um recebe apenas o que precisa para a sua função:</p>
++        <ul>
++            <li><strong>Asaas e Cora (bancos):</strong> geração e conciliação de cobranças (nome, CPF ou CNPJ, valor e vencimento).</li>
++            <li><strong>Autentique:</strong> assinatura eletrônica de contratos (nome, e-mail e documento do assinante).</li>
++            <li><strong>Brevo, Zoho e e-mail da Renostter:</strong> envio e recebimento de e-mails do sistema (nome, e-mail e o conteúdo da mensagem).</li>
++            <li><strong>Google Drive:</strong> guarda cópias de segurança, que são criptografadas no nosso servidor antes do envio; o Google não tem acesso ao conteúdo.</li>
++            <li><strong>Cloudflare:</strong> proteção e entrega do tráfego do sistema.</li>
++            <li><strong>Anthropic e OpenAI (inteligência artificial):</strong> usadas em recursos opcionais, como resumo de reuniões e consultas ao assistente. O texto enviado pode conter nomes e dados de clientes. Usamos somente serviços pagos com contrato empresarial, e o áudio das reuniões é transcrito no nosso próprio servidor, sem sair dele.</li>
++        </ul>
++        <p>Alguns desses fornecedores tratam dados fora do Brasil (por exemplo, nos Estados Unidos). Quando isso acontece,
++            seguimos o art. 33 da LGPD. Você pode pedir a lista atualizada e o país de cada fornecedor pelo e-mail abaixo.</p>
++        <!-- PENDENTE (revisão jurídica): confirmar o mecanismo de transferência internacional de cada fornecedor. -->
+ 
+         <h2>5. Por quanto tempo</h2>
+-        <p>Mantemos os dados enquanto houver relação comercial ou obrigação legal. Cópias de segurança são apagadas
+-            automaticamente em até 400 dias; registros de segurança, conforme a necessidade de proteção do sistema.</p>
++        <p>Mantemos os dados enquanto houver relação comercial ou obrigação legal (por exemplo, documentos fiscais e
++            contratos, por até 5 anos depois do fim da relação). Cópias de segurança são apagadas automaticamente em até
++            400 dias. Registros técnicos (auditoria, segurança e integrações) têm prazos próprios, de 90 dias a 12 meses,
++            em fase de adoção. O áudio das reuniões comerciais é apagado em até 7 dias e a transcrição em até 365 dias.</p>
++        <!-- PENDENTE (revisão jurídica): confirmar os prazos desta seção antes de ativar a exclusão automática. -->
+ 
+         <h2>Candidatos a vagas</h2>
+         <p>Quando você se candidata a uma vaga da Renostter (pelo site de Carreiras ou por indicação), usamos nome, contatos,
+@@ -68,7 +81,8 @@
+ 
+         <h2>6. Seus direitos (LGPD)</h2>
+         <p>Você pode pedir acesso, correção, exclusão ou informações sobre o uso dos seus dados pelo e-mail
+-            <a href="mailto:adminrenostter@gmail.com">adminrenostter@gmail.com</a>.</p>
++            <a href="mailto:privacidade@renostter.com.br">privacidade@renostter.com.br</a>. Respondemos em até 15 dias.
++            Se não ficar satisfeito, você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+     </main>
+ </body>
+ 
+-- 
+2.43.0
+
