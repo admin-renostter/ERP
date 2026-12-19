@@ -1,0 +1,39 @@
+/* Pop-up de leitura e assinatura + tela "Documentos para assinar" */
+.as-fundo { position: fixed; inset: 0; background: rgba(1, 4, 9, .7); z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.as-janela { background: var(--bg-card, #161b22); color: var(--text-primary, #e6edf3); border: 1px solid var(--border-color, #30363d); border-radius: 10px; width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+.as-topo { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border-color, #30363d); }
+.as-topo h2 { font-size: 1.02rem; margin: 0; line-height: 1.35; flex: 1; }
+.as-topo small { display: block; font-weight: 400; font-size: .76rem; color: var(--text-secondary, #8b949e); margin-top: 2px; }
+.as-fechar { background: none; border: 0; color: var(--text-secondary, #8b949e); font-size: 1.4rem; line-height: 1; cursor: pointer; padding: 2px 6px; }
+.as-fechar:hover, .as-fechar:focus-visible { color: var(--text-primary, #e6edf3); }
+.as-texto { padding: 18px 22px; overflow-y: auto; flex: 1 1 auto; min-height: 140px; line-height: 1.55; font-size: .9rem; }
+.as-texto h3 { font-size: 1.15rem; margin: 0 0 12px; }
+.as-texto h4 { font-size: .98rem; margin: 18px 0 6px; }
+.as-texto p { margin: 0 0 10px; max-width: 70ch; }
+.as-texto ul { margin: 0 0 10px; padding-left: 20px; }
+.as-texto li { margin-bottom: 4px; max-width: 68ch; }
+.as-rodape { border-top: 1px solid var(--border-color, #30363d); padding: 14px 20px; display: grid; gap: 10px; }
+.as-estado { font-size: .8rem; color: var(--text-secondary, #8b949e); }
+.as-estado.ok { color: var(--green, #3fb950); }
+.as-estado.erro { color: var(--red, #f85149); }
+.as-assin { display: grid; gap: 4px; font-size: .78rem; color: var(--text-secondary, #8b949e); }
+.as-assin span.feito { color: var(--green, #3fb950); }
+.as-campos { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: end; }
+.as-campos label { display: grid; gap: 4px; font-size: .75rem; color: var(--text-secondary, #8b949e); }
+.as-campos input[type="text"] { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color, #30363d); background: var(--bg-input, #0d1117); color: inherit; font: inherit; font-size: .9rem; }
+.as-campos input.codigo { letter-spacing: .3em; font-variant-numeric: tabular-nums; text-align: center; }
+@media (max-width: 560px) { .as-campos { grid-template-columns: 1fr; } }
+.as-ciente { display: flex; gap: 8px; align-items: flex-start; font-size: .82rem; }
+.as-botoes { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.as-lista { display: grid; gap: 12px; }
+.as-doc { display: grid; grid-template-columns: 1fr auto; gap: 8px 14px; align-items: center; padding: 14px 16px; }
+.as-doc strong { font-size: .92rem; }
+.as-doc .meta { font-size: .76rem; color: var(--text-secondary, #8b949e); }
+.as-etiqueta { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-color, #30363d); color: var(--text-secondary, #8b949e); white-space: nowrap; }
+.as-etiqueta.aguardando { color: #d29922; border-color: rgba(210, 153, 34, .55); }
+.as-etiqueta.concluido { color: var(--green, #3fb950); border-color: rgba(63, 185, 80, .5); }
+.as-etiqueta.cancelado { color: var(--red, #f85149); border-color: rgba(248, 81, 73, .55); }
+.as-novo { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; padding: 16px; }
+.as-novo label { display: grid; gap: 4px; font-size: .75rem; color: var(--text-secondary, #8b949e); }
+.as-novo select, .as-novo input { box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color, #30363d); background: var(--bg-input, #0d1117); color: inherit; font: inherit; font-size: .88rem; }
+.as-selo { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--red, #f85149); color: #fff; font-size: .68rem; font-weight: 700; text-align: center; margin-left: 6px; }

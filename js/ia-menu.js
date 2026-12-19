@@ -134,3 +134,31 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
+
+/* Assinatura eletrônica própria: "Documentos para assinar" no menu de toda a equipe do admin, com selo de pendências. */
+(function () {
+  'use strict';
+  function colocar() {
+    var nav = document.querySelector('.sidebar-nav');
+    if (!nav || /\/tech\//.test(location.pathname) || nav.querySelector('a[href="documentos.html"]')) return;
+    var s = null;
+    try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
+    if (!s || ['admin', 'superadmin', 'financeiro'].indexOf(s.role) < 0) return;
+    var a = document.createElement('a');
+    a.className = 'nav-item' + (/documentos\.html$/.test(location.pathname) ? ' active' : '');
+    a.href = 'documentos.html';
+    a.title = 'Leia e assine documentos dentro do ERP';
+    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+      + '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 17c1.5-2 2.5 1 4-1s2 0 4-1"/></svg><span>Documentos para assinar</span>';
+    nav.appendChild(a);
+    fetch('/api/assinaturas/pendentes', { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.data || !j.data.length) return;
+        var b = document.createElement('span'); b.className = 'as-selo'; b.textContent = String(j.data.length);
+        b.title = 'Aguardando a sua assinatura'; a.appendChild(b);
+        if (!document.querySelector('link[href$="assinatura.css"]')) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = (location.pathname.indexOf('/admin/') >= 0 ? '../' : '') + 'css/assinatura.css'; document.head.appendChild(l); }
+      }).catch(function () { /* sem aviso, sem problema */ });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
+})();
