@@ -26,6 +26,9 @@ function registrar(cron) {
     // RH Fase 3b: rede de segurança — confere na Autentique os contratos enviados (webhook perdido)
     Rotinas.agendar(cron, '17 * * * *', 'rh.verificar_contratos', (db) => require('./rh/contratos').verificarEnviados(db), { silenciosa: quieta });
 
+    // LGPD: relatório semanal de retenção (só conta, não apaga) — segunda 07:50
+    Rotinas.agendar(cron, '50 7 * * 1', 'lgpd.retencao_relatorio', (db) => require('./retencaoLgpd').relatorio(db), TZ);
+
     // IA-3: resumo financeiro da semana (segunda 07:40) — vai para FINANCEIRO_RESUMO_EMAIL
     Rotinas.agendar(cron, '40 7 * * 1', 'ia.resumo_financeiro', (db) => require('./ia/financeiro').rotinaSemanal(db), TZ);
 
