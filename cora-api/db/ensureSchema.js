@@ -846,6 +846,50 @@ const STATEMENTS = [
         WHERE COALESCE(u.ativo, 1) = 1
           AND NOT EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = 'tnt_default')
         ON CONFLICT DO NOTHING`,
+    // Assinatura eletrônica própria do ERP (documentos internos e, depois, contratos). Datas em TEXT ISO UTC.
+    `CREATE TABLE IF NOT EXISTS documentos_assinatura (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT DEFAULT 'tnt_default',
+        titulo TEXT NOT NULL,
+        tipo TEXT NOT NULL DEFAULT 'interno',
+        conteudo TEXT NOT NULL,
+        versao INTEGER NOT NULL DEFAULT 1,
+        hash_conteudo TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'rascunho',
+        referencia_tipo TEXT,
+        referencia_id TEXT,
+        criado_por TEXT,
+        criado_em TEXT,
+        enviado_em TEXT,
+        concluido_em TEXT,
+        pdf_base64 TEXT,
+        pdf_sha256 TEXT,
+        codigo_verificacao TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_docassin_tenant_status ON documentos_assinatura (tenant_id, status)`,
+    `CREATE TABLE IF NOT EXISTS documento_signatarios (
+        id TEXT PRIMARY KEY,
+        documento_id TEXT NOT NULL,
+        ordem INTEGER NOT NULL DEFAULT 1,
+        papel TEXT,
+        usuario_id TEXT,
+        nome TEXT,
+        email TEXT,
+        status TEXT NOT NULL DEFAULT 'pendente',
+        leu_ate_fim_em TEXT,
+        codigo_hash TEXT,
+        codigo_enviado_em TEXT,
+        codigo_expira_em TEXT,
+        tentativas INTEGER NOT NULL DEFAULT 0,
+        assinado_em TEXT,
+        ip TEXT,
+        user_agent TEXT,
+        nome_digitado TEXT,
+        hash_assinado TEXT,
+        versao_assinada INTEGER
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_docsig_doc ON documento_signatarios (documento_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_docsig_usuario ON documento_signatarios (usuario_id, status)`,
 ];
 
 async function ensureSchema(dbRun) {

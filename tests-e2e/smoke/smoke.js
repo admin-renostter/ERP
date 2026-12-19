@@ -9,7 +9,7 @@ const TELAS = [
     'admin/financeiro.html', 'admin/cobrancas.html', 'admin/inventory.html', 'admin/agenda.html',
     'admin/executivo.html', 'admin/pmoc.html', 'admin/leads.html', 'admin/users.html',
     'admin/auditoria.html', 'admin/seguranca.html', 'admin/rh-colaboradores.html',
-    'admin/dispatch.html', 'admin/knowledge.html', 'admin/bi.html', 'admin/estoque.html', 'admin/sistema.html', 'admin/saude.html', 'admin/pergunte.html',
+    'admin/dispatch.html', 'admin/knowledge.html', 'admin/bi.html', 'admin/estoque.html', 'admin/sistema.html', 'admin/saude.html', 'admin/documentos.html', 'admin/pergunte.html',
     'tech/agenda.html', 'tech/pergunte.html', 'tech/seguranca.html',
 ];
 const PUBLICAS = ['', 'portal/', 'avaliar.html', 'forgot-password.html'];

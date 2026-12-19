@@ -27,7 +27,7 @@ function mascararEmail(email) {
     return String(email || '').replace(/^(.).*(@.*)$/, '$1***$2');
 }
 
-async function enviarEmail({ to, subject, html, text }) {
+async function enviarEmail({ to, subject, html, text, attachments }) {
     if (!smtpConfigurado()) {
         console.log(`[Mailer] [LOG MODE] SMTP não configurado — "${subject}" não enviado para ${mascararEmail(to)}.`);
         return { mode: 'log' };
@@ -35,7 +35,7 @@ async function enviarEmail({ to, subject, html, text }) {
     try {
         const info = await getTransporter().sendMail({
             from: process.env.SMTP_FROM || process.env.SMTP_USER,
-            to, subject, text, html,
+            to, subject, text, html, attachments,
         });
         console.log(`[Mailer] "${subject}" enviado para ${mascararEmail(to)} — ${info.messageId}`);
         return { mode: 'smtp', messageId: info.messageId };
