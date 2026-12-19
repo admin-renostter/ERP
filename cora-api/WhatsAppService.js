@@ -32,6 +32,14 @@ const WHATSAPP_FROM = process.env.WHATSAPP_FROM || null;
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+// LGPD/termos do WhatsApp: UAZAPI e Z-API usam o WhatsApp Web de forma não oficial. Ficam bloqueados,
+// a menos que alguém ligue de propósito WHATSAPP_PERMITIR_NAO_OFICIAL=1. A API oficial (Meta) é o caminho do CRM.
+const PROVEDORES_NAO_OFICIAIS = ['uazapi', 'zapi'];
+function provedorPermitido(provider = WHATSAPP_PROVIDER, env = process.env) {
+    if (!PROVEDORES_NAO_OFICIAIS.includes(provider)) return true;
+    return env.WHATSAPP_PERMITIR_NAO_OFICIAL === '1';
+}
+
 /**
  * Formata número para o padrão WhatsApp (DDI+DDD+Número, só dígitos).
  * Aceita: "(11) 95891-8398", "+5511958918398", "5511958918398"
@@ -213,6 +221,10 @@ async function sendMessage({ to, text, mediaUrl }) {
         return sendViaMock({ to: phone, text, mediaUrl });
     }
 
+    if (!provedorPermitido()) {
+        return { success: false, error: `Provedor ${WHATSAPP_PROVIDER} não é oficial e está bloqueado (veja WHATSAPP_PERMITIR_NAO_OFICIAL)`, code: 'PROVEDOR_NAO_OFICIAL', provider: WHATSAPP_PROVIDER };
+    }
+
     if (!isWhatsAppAvailable()) {
         if (IS_PROD) {
             return { success: false, error: 'WhatsApp não configurado em produção', code: 'NOT_CONFIGURED' };
@@ -306,5 +318,6 @@ module.exports = {
     sendVisitTomorrowReminder,
     formatPhone,
     WHATSAPP_PROVIDER,
+    provedorPermitido,
     WHATSAPP_FROM,
 };
