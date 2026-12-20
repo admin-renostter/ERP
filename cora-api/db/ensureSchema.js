@@ -890,6 +890,15 @@ const STATEMENTS = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_docsig_doc ON documento_signatarios (documento_id)`,
     `CREATE INDEX IF NOT EXISTS idx_docsig_usuario ON documento_signatarios (usuario_id, status)`,
+    `CREATE TABLE IF NOT EXISTS documento_eventos (
+        id TEXT PRIMARY KEY,
+        documento_id TEXT NOT NULL,
+        quando TEXT NOT NULL,
+        usuario_id TEXT,
+        evento TEXT NOT NULL,
+        detalhe TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_docevt_doc ON documento_eventos (documento_id)`,
 ];
 
 async function ensureSchema(dbRun) {
