@@ -109,14 +109,15 @@
       }
 
       if (d.status === 'concluido') {
-        msg.textContent = 'Todas as assinaturas foram feitas. Código de verificação: ' + (d.codigo_verificacao || '');
+        msg.textContent = 'Documento assinado por todos. O PDF foi gerado e está guardado no ERP. Código de verificação: ' + (d.codigo_verificacao || '');
         msg.className = 'as-estado ok';
         if (d.tem_pdf) botao('Baixar PDF assinado', 'btn btn-primary btn-sm', function () { baixarPdf(id, d.titulo.replace(/[^A-Za-z0-9]+/g, '-')).catch(function (e) { msg.textContent = e.message; msg.className = 'as-estado erro'; }); });
         botao('Fechar', 'btn btn-ghost btn-sm', fechar);
         rod.appendChild(botoes); return;
       }
       if (!d.minha_vez) {
-        msg.textContent = d.status === 'aguardando' ? (d.envolvido ? 'Ainda não é a sua vez: aguarde a assinatura anterior.' : 'Você pode ler este documento, mas não é signatário dele.') : 'Documento sem assinaturas em andamento.';
+        var faltam = d.signatarios.filter(function (x) { return x.status !== 'assinado'; }).map(function (x) { return x.nome + ' (' + (x.papel || 'signatário') + ')'; }).join(', ');
+        msg.textContent = d.status === 'aguardando' ? (d.envolvido ? (d.signatarios.some(function (x) { return x.status === 'assinado'; }) ? 'Assinatura registrada. Falta assinar: ' + faltam + '. O PDF assinado é gerado quando todos assinarem.' : 'Ainda não é a sua vez: aguarde a assinatura anterior.') : 'Você pode ler este documento, mas não é signatário dele.') : 'Documento sem assinaturas em andamento.';
         botao('Fechar', 'btn btn-ghost btn-sm', fechar);
         rod.appendChild(botoes); return;
       }
@@ -132,42 +133,50 @@
       form.appendChild(ciente);
       rod.insertBefore(form, msg);
 
-      var bCodigo = botao('Pedir código por e-mail', 'btn btn-ghost btn-sm', pedir);
+      // Um botão só conduz o fluxo: 1º clique envia o código por e-mail; 2º clique confere o código e assina.
       var bAssinar = botao('Assinar', 'btn btn-primary btn-sm', assinar);
+      var bReenviar = botao('Reenviar código', 'btn btn-ghost btn-sm', function () { pedir(); });
+      bReenviar.hidden = true;
       botao('Agora não', 'btn btn-ghost btn-sm', fechar);
       rod.appendChild(botoes);
-      bCodigo.disabled = true; bAssinar.disabled = true;
-      var leu = !!d.ja_li; var codigoPedido = false; var gravando = false;
+      var leu = !!d.ja_li; var codigoPedido = false; var gravando = false; var ocupado = false;
 
-      function atualizar() { bCodigo.disabled = !leu; bAssinar.disabled = !(leu && codigoPedido); }
+      function aviso(t, tipo) { msg.textContent = t; msg.className = 'as-estado' + (tipo ? ' ' + tipo : ''); }
       function marcarLeitura() {
         if (leu || gravando) return; gravando = true;
-        api('POST', '/' + encodeURIComponent(id) + '/leitura').then(function () { leu = true; msg.textContent = 'Leitura registrada. Peça o código para assinar.'; msg.className = 'as-estado ok'; atualizar(); })
-          .catch(function (e) { msg.textContent = e.message; msg.className = 'as-estado erro'; })
+        api('POST', '/' + encodeURIComponent(id) + '/leitura').then(function () { leu = true; aviso('Leitura registrada. Clique em Assinar para receber o código por e-mail.', 'ok'); })
+          .catch(function (e) { aviso(e.message, 'erro'); })
           .then(function () { gravando = false; });
       }
       function noFim() { return texto.scrollTop + texto.clientHeight >= texto.scrollHeight - 6; }
-      msg.textContent = d.ja_li ? 'Leitura já registrada. Peça o código para assinar.' : 'Role o texto até o fim para liberar a assinatura.';
+      aviso(d.ja_li ? 'Leitura já registrada. Clique em Assinar para receber o código por e-mail.' : 'Leia o texto até o fim e clique em Assinar.');
       texto.addEventListener('scroll', function () { if (noFim()) marcarLeitura(); });
       setTimeout(function () { if (texto.scrollHeight <= texto.clientHeight + 2) marcarLeitura(); }, 150);
-      atualizar();
 
       function pedir() {
-        bCodigo.disabled = true; msg.className = 'as-estado'; msg.textContent = 'Enviando o código…';
-        api('POST', '/' + encodeURIComponent(id) + '/codigo').then(function (r) {
-          codigoPedido = true; form.hidden = false; form.style.display = 'grid'; form.style.gap = '10px';
-          msg.textContent = 'Código enviado para ' + r.enviado_para + ' (vale ' + r.validade_min + ' min). Digite-o abaixo.'; msg.className = 'as-estado ok';
-          inCodigo.focus(); atualizar();
-        }).catch(function (e) { msg.textContent = e.message; msg.className = 'as-estado erro'; }).then(function () { bCodigo.disabled = !leu; });
+        if (ocupado) return; ocupado = true; bAssinar.disabled = true; bReenviar.disabled = true; aviso('Enviando o código…');
+        return api('POST', '/' + encodeURIComponent(id) + '/codigo').then(function (r) {
+          codigoPedido = true; form.hidden = false; form.style.display = 'grid'; form.style.gap = '10px'; bReenviar.hidden = false;
+          aviso('Código enviado para ' + r.enviado_para + ' (vale ' + r.validade_min + ' min). Digite o código e o seu nome, marque "Li e concordo" e clique em Assinar de novo.', 'ok');
+          inCodigo.focus();
+        }).catch(function (e) { aviso(e.message, 'erro'); })
+          .then(function () { ocupado = false; bAssinar.disabled = false; bReenviar.disabled = false; });
       }
       function assinar() {
-        bAssinar.disabled = true; msg.className = 'as-estado'; msg.textContent = 'Registrando a assinatura…';
-        api('POST', '/' + encodeURIComponent(id) + '/assinar', { codigo: inCodigo.value.trim(), nome: inNome.value.trim(), concordo: ck.checked })
+        if (ocupado) return;
+        if (!leu) { aviso('Antes de assinar, role o texto até o fim para ler o documento inteiro.', 'erro'); texto.focus(); return; }
+        if (!codigoPedido) { pedir(); return; }
+        if (!/^\d{6}$/.test(inCodigo.value.trim())) { aviso('Digite o código de 6 números que chegou ao seu e-mail.', 'erro'); inCodigo.focus(); return; }
+        if (inNome.value.trim().length < 3) { aviso('Digite o seu nome completo.', 'erro'); inNome.focus(); return; }
+        if (!ck.checked) { aviso('Marque "Li o documento inteiro e concordo" para assinar.', 'erro'); ck.focus(); return; }
+        ocupado = true; bAssinar.disabled = true; aviso('Registrando a assinatura e gerando o documento…');
+        api('POST', '/' + encodeURIComponent(id) + '/assinar', { codigo: inCodigo.value.trim(), nome: inNome.value.trim(), concordo: true })
           .then(function (r) {
+            ocupado = false;
             if (r.minha_vez) { carregar(); return; } // o mesmo usuário também é o próximo signatário
             desenhar(r);
           })
-          .catch(function (e) { msg.textContent = e.message; msg.className = 'as-estado erro'; bAssinar.disabled = false; });
+          .catch(function (e) { ocupado = false; bAssinar.disabled = false; aviso(e.message, 'erro'); });
       }
     }
     carregar();
