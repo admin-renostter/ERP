@@ -129,3 +129,62 @@ test('isolamento por empresa e PDF com acentos e caracteres fora do Latin-1', { 
     const lido = await PDFDocument.load(buf);
     assert.ok(lido.getPageCount() >= 3, 'texto longo quebra em várias páginas e inclui a página de assinaturas');
 });
+
+test('trocar signatário: controlador, encarregado (texto acompanha), regras e histórico no PDF', { skip }, async () => {
+    // Controlador: texto não muda; o novo recebe o aviso e quem já assinou não pode ser trocado.
+    let d = await novoDoc();
+    const ctrl = d.signatarios[0]; const enc = d.signatarios[1];
+    enviados.length = 0;
+    const r1 = await A.trocarSignatario(db, d.id, T, ctrl.id, { usuarioId: 'u_x', feitoPor: 'u_ren' }, { mailer });
+    assert.equal(r1.signatarios[0].nome, 'Outra Pessoa');
+    assert.equal(r1.versao, 1, 'trocar o controlador não muda o texto');
+    assert.ok(enviados.some((m) => m.to === 'x@ren.test' && /Documento para assinar/.test(m.subject)), 'novo signatário da vez é avisado');
+    await assert.rejects(A.trocarSignatario(db, d.id, T, ctrl.id, { usuarioId: 'u_x' }, { mailer }), /já é o signatário/);
+    await assert.rejects(A.trocarSignatario(db, d.id, T, ctrl.id, { usuarioId: 'u_sem' }, { mailer }), /e-mail/);
+    await assert.rejects(A.trocarSignatario(db, d.id, T, ctrl.id, { usuarioId: 'nao_existe' }, { mailer }), /não encontrado/);
+    // O antigo (u_ren) perde a vez; o novo (u_x) assina.
+    await assert.rejects(A.registrarLeitura(db, d.id, T, 'u_ren', { agora: t0 }), /sua vez/);
+    const c = await lerECodigo(d.id, 'u_x', t0);
+    await A.assinar(db, d.id, T, 'u_x', { codigo: c, nomeDigitado: 'Outra Pessoa', concordo: true, agora: t0, mailer });
+    await assert.rejects(A.trocarSignatario(db, d.id, T, ctrl.id, { usuarioId: 'u_ren' }, { mailer }), /já assinou/);
+
+    // Encarregado: o nome no texto acompanha, abre versão 2 e invalida a assinatura já feita.
+    enviados.length = 0;
+    const r2 = await A.trocarSignatario(db, d.id, T, enc.id, { usuarioId: 'u_ren', nome: 'Renostter Admin', feitoPor: 'u_ren' }, { mailer });
+    assert.equal(r2.versao, 2);
+    assert.equal(r2.signatarios[1].nome, 'Renostter Admin');
+    assert.ok(r2.signatarios.every((s) => s.status === 'pendente'), 'assinaturas anteriores voltam a ser pedidas');
+    const texto = (await A.abrir(db, d.id, T, 'u_ren')).conteudo;
+    assert.ok(texto.includes('- Encarregado: Renostter Admin'));
+    assert.ok(!texto.includes('Keven Oliveira Martins'));
+    assert.ok(enviados.some((m) => /invalidadas/.test(m.text)));
+
+    // Conclui e o PDF registra a troca.
+    for (const [uid, nome] of [['u_x', 'Outra Pessoa'], ['u_ren', 'Renostter Admin']]) {
+        const cod = await lerECodigo(d.id, uid, mais(120));
+        await A.assinar(db, d.id, T, uid, { codigo: cod, nomeDigitado: nome, concordo: true, agora: mais(120), mailer });
+    }
+    const fim = await A.abrir(db, d.id, T, 'u_ren');
+    assert.equal(fim.status, 'concluido');
+    const ev = await db.dbAll(`SELECT * FROM documento_eventos WHERE documento_id = ? ORDER BY quando`, [d.id]);
+    assert.equal(ev.length, 2);
+    assert.match(ev[1].detalhe, /nome no texto atualizado/);
+    await assert.rejects(A.trocarSignatario(db, d.id, T, enc.id, { usuarioId: 'u_kev' }, { mailer }), /já assinado por todos/);
+    const { PDFDocument } = require('pdf-lib');
+    const lido = await PDFDocument.load((await A.baixarPdf(db, d.id, T)).buffer);
+    assert.ok(lido.getPageCount() >= 2);
+
+    // Rascunho também pode trocar (sem aviso por e-mail) e a lista expõe ids para a tela.
+    const rasc = await Modelos.criarDoModelo(db, A, 'termo-encarregado', { tenant: T, criadoPor: 'u_ren', campos: { encarregado_nome: 'Keven Oliveira Martins', data: '20/12/2026' }, signatarios: [{ usuario_id: 'u_ren' }, { usuario_id: 'u_kev' }] });
+    enviados.length = 0;
+    const r3 = await A.trocarSignatario(db, rasc.id, T, rasc.signatarios[1].id, { usuarioId: 'u_x', nome: 'Outra Pessoa' }, { mailer });
+    assert.equal(r3.status, 'rascunho');
+    assert.equal(enviados.length, 0);
+    const lista = await A.listar(db, T, { status: 'rascunho' });
+    const item = lista.find((x) => x.id === rasc.id);
+    assert.ok(item.signatarios.every((s) => s.id && s.usuario_id));
+    assert.equal(item.signatarios[1].nome_no_texto, true);
+    assert.equal(item.signatarios[0].nome_no_texto, false);
+    assert.equal(await A.cancelar(db, rasc.id, T).then((x) => x.status), 'cancelado');
+    await assert.rejects(A.trocarSignatario(db, rasc.id, T, rasc.signatarios[0].id, { usuarioId: 'u_kev' }), /cancelado/);
+});

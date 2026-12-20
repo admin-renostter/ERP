@@ -35,6 +35,8 @@ router.post('/modelo/:chave', admin, rota((req) => Modelos.criarDoModelo(db, A, 
 
 router.get('/:id', rota((req) => A.abrir(db, req.params.id, tenantDe(req), usuarioId(req))));
 router.put('/:id', admin, rota((req) => A.editar(db, req.params.id, tenantDe(req), req.body || {})));
+router.post('/:id/signatarios/:sigId/trocar', admin, rota((req) => A.trocarSignatario(db, req.params.id, tenantDe(req), req.params.sigId,
+    { usuarioId: req.body?.usuario_id, nome: req.body?.nome, feitoPor: usuarioId(req) })));
 router.post('/:id/enviar', admin, rota((req) => A.enviar(db, req.params.id, tenantDe(req))));
 router.post('/:id/cancelar', admin, rota((req) => A.cancelar(db, req.params.id, tenantDe(req))));
 router.post('/:id/leitura', rota((req) => A.registrarLeitura(db, req.params.id, tenantDe(req), usuarioId(req))));

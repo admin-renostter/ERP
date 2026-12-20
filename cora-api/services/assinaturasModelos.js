@@ -9,6 +9,13 @@ const MODELOS = {
         descricao: 'Designa o encarregado de dados (LGPD, art. 41). Assinam a Renostter e o encarregado.',
         campos: ['encarregado_nome', 'data'],
         papeis: ['Controlador (Renostter)', 'Encarregado'],
+        // O texto cita o encarregado: ao trocar quem assina nesse papel, o nome no texto acompanha.
+        papelDoNome: 'Encarregado',
+        renomear: (conteudo, novoNome) => {
+            const m = String(conteudo).match(/^- Encarregado: (.+)$/m);
+            if (!m || !m[1].trim()) return conteudo;
+            return String(conteudo).split(m[1].trim()).join(novoNome);
+        },
         texto: ({ encarregado_nome, data }) => `# Termo de designação de encarregado pelo tratamento de dados pessoais
 
 A Renostter Climatização, CNPJ 31.535.191/0001-10, com sede na R. do Pombo Correio, 428, Jardim dos Ipês, São Paulo/SP, CEP 08160-142 ("Controlador"), designa ${encarregado_nome} como encarregado pelo tratamento de dados pessoais, nos termos do art. 41 da Lei 13.709/2018 (LGPD) e da Resolução CD/ANPD nº 18/2024.

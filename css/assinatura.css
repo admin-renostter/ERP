@@ -37,3 +37,7 @@
 .as-novo label { display: grid; gap: 4px; font-size: .75rem; color: var(--text-secondary, #8b949e); }
 .as-novo select, .as-novo input { box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color, #30363d); background: var(--bg-input, #0d1117); color: inherit; font: inherit; font-size: .88rem; }
 .as-selo { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--red, #f85149); color: #fff; font-size: .68rem; font-weight: 700; text-align: center; margin-left: 6px; }
+
+/* Painel "Trocar signatário" na lista de documentos (administração). */
+.as-troca label { display: grid; gap: 4px; font-size: .78rem; color: var(--text-secondary, #8b949e); }
+.as-troca select, .as-troca input[type="text"] { box-sizing: border-box; width: 100%; min-width: 0; }
