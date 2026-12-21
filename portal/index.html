@@ -8,20 +8,24 @@
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
 <style>
 :root {
-  --primary: #00AEEF;
-  --primary-dark: #008db8;
-  --primary-light: rgba(0,174,239,.1);
-  --bg: #f8fafc;
-  --bg-card: #ffffff;
-  --border: #e2e8f0;
-  --text: #1e293b;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
-  --green: #22c55e;
-  --red: #ef4444;
-  --orange: #f59e0b;
-  --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
-  --shadow-lg: 0 10px 30px rgba(0,0,0,.08);
+  /* Portal no padrão visual do ERP: mesmos tokens do tema escuro de css/global.css */
+  color-scheme: dark;
+  --primary: #30BEFF;
+  --primary-dark: #00AEEF;
+  --primary-light: rgba(48,190,255,.12);
+  --on-accent: #06161E;
+  --bg: #0D1117;
+  --bg-card: #161B22;
+  --bg-hover: #21283A;
+  --border: #30363D;
+  --text: #E6EDF3;
+  --text-secondary: #8B949E;
+  --text-muted: #6E7681;
+  --green: #3FB950;
+  --red: #F85149;
+  --orange: #D29922;
+  --shadow: 0 4px 24px rgba(0,0,0,.4);
+  --shadow-lg: 0 12px 48px rgba(0,0,0,.6);
 }
 * { box-sizing: border-box; }
 body {
@@ -112,20 +116,22 @@ body {
   box-shadow: var(--shadow);
 }
 .topbar-inner { max-width: 1100px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
-.topbar .logo { font-weight: 800; color: var(--primary); font-size: 1.2rem; letter-spacing: -.01em; }
+.topbar .logo { display: flex; align-items: center; gap: 10px; }
+.topbar .logo img { display: block; width: 150px; height: auto; margin: -22px 0 -20px -14px; } /* o PNG tem margem transparente */
+.topbar .logo span { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); border-left: 1px solid var(--border); padding-left: 10px; }
 .topbar .user-info { display: flex; align-items: center; gap: 12px; }
 .topbar .user-name { font-size: .85rem; color: var(--text-secondary); }
 .topbar .user-name strong { color: var(--text); }
 .topbar .btn-logout { background: transparent; border: 1px solid var(--border); color: var(--text-secondary); padding: 6px 12px; border-radius: 6px; font-size: .8rem; cursor: pointer; }
-.topbar .btn-logout:hover { background: var(--bg); color: var(--red); }
+.topbar .btn-logout:hover { background: var(--bg-hover); color: var(--red); }
 
 .container { max-width: 1100px; margin: 0 auto; padding: 24px 20px; }
 
 /* Tabs */
 .tabs { display: flex; gap: 4px; margin-bottom: 24px; background: var(--bg-card); padding: 4px; border-radius: 12px; box-shadow: var(--shadow); overflow-x: auto; }
 .tab-btn { background: transparent; border: 0; padding: 10px 16px; font-size: .9rem; font-weight: 500; color: var(--text-secondary); cursor: pointer; border-radius: 8px; transition: all .15s; white-space: nowrap; }
-.tab-btn:hover { background: var(--bg); }
-.tab-btn.active { background: var(--primary); color: #fff; }
+.tab-btn:hover { background: var(--bg-hover); color: var(--text); }
+.tab-btn.active { background: var(--primary); color: var(--on-accent); font-weight: 700; }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 
@@ -147,7 +153,7 @@ body {
 .tbl { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .tbl th { text-align: left; padding: 10px 12px; font-size: .7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; border-bottom: 2px solid var(--border); }
 .tbl td { padding: 12px; border-bottom: 1px solid var(--border); }
-.tbl tr:hover td { background: var(--bg); }
+.tbl tr:hover td { background: var(--bg-hover); }
 .tbl-wrap { overflow-x: auto; border-radius: 8px; }
 
 .empty { padding: 40px 20px; text-align: center; color: var(--text-muted); }
@@ -160,10 +166,10 @@ body {
 .badge.blue { background: rgba(0,174,239,.12); color: var(--primary); }
 .badge.gray { background: var(--bg); color: var(--text-secondary); }
 
-.btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; background: var(--primary); color: #fff; border: 0; border-radius: 8px; font-size: .88rem; font-weight: 600; cursor: pointer; }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; background: var(--primary); color: var(--on-accent); border: 0; border-radius: 8px; font-size: .88rem; font-weight: 700; cursor: pointer; }
 .btn:hover { background: var(--primary-dark); }
 .btn-secondary { background: var(--bg-card); color: var(--text); border: 1px solid var(--border); }
-.btn-secondary:hover { background: var(--bg); }
+.btn-secondary:hover { background: var(--bg-hover); }
 .btn-sm { padding: 6px 12px; font-size: .8rem; }
 
 input, select, textarea {
@@ -175,6 +181,10 @@ input, select, textarea {
   width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 8px; font-size: .95rem; box-sizing: border-box;
 }
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: var(--primary); }
+.form-group input, .form-group select, .form-group textarea,
+.modal input[type="text"], .modal input[type="email"], .modal input[type="tel"], .modal select, .modal textarea { background: var(--bg); color: var(--text); border-color: var(--border); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
+.modal input[type="text"]:focus, .modal textarea:focus, .modal select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
 .form-group textarea { min-height: 80px; resize: vertical; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
@@ -185,11 +195,11 @@ input, select, textarea {
 .notification.show { opacity: 1; transform: translateY(0); }
 .notification.success { background: var(--green); }
 .notification.error { background: var(--red); }
-.notification.info { background: var(--primary); }
+.notification.info { background: var(--primary); color: var(--on-accent); }
 
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 200; display: none; align-items: center; justify-content: center; padding: 20px; }
+.modal-overlay { position: fixed; inset: 0; background: rgba(1,4,9,.7); z-index: 200; display: none; align-items: center; justify-content: center; padding: 20px; }
 .modal-overlay.active { display: flex; }
-.modal { background: var(--bg-card); border-radius: 16px; max-width: 600px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 28px; box-shadow: var(--shadow-lg); }
+.modal { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; max-width: 600px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 28px; box-shadow: var(--shadow-lg); }
 .modal h3 { margin: 0 0 16px; }
 .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
     /* Contratos fase 3: aceite e assinatura */
@@ -300,7 +310,7 @@ input, select, textarea {
 <div class="app-page" id="appPage">
   <div class="topbar">
     <div class="topbar-inner">
-      <div class="logo">🌬️ Renostter · Portal</div>
+      <div class="logo"><img src="../assets/logo-crm.png" alt="Renostter Climatização"/><span>Portal do cliente</span></div>
       <div class="user-info">
         <div class="user-name">Olá, <strong id="userName">--</strong></div>
         <button class="btn-logout" data-on-click="logout()">Sair</button>
