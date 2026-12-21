@@ -840,6 +840,53 @@ const STATEMENTS = [
             END IF;
         END LOOP;
     END $$`,
+    // Portal do cliente: portal_users ja existe em producao, mas portal_sessions e portal_notifications nunca foram
+    // criadas no Postgres (so no modo SQLite). Sem portal_sessions o login do cliente falha com
+    // 'relation "portal_sessions" does not exist'.
+    `CREATE TABLE IF NOT EXISTS portal_users (
+        id TEXT PRIMARY KEY,
+        cliente_id TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        nome TEXT,
+        telefone TEXT,
+        ativo INTEGER DEFAULT 1,
+        email_verificado INTEGER DEFAULT 0,
+        ultimo_login_at TIMESTAMP,
+        ultimo_login_ip TEXT,
+        password_reset_token TEXT,
+        password_reset_expira_em TIMESTAMP,
+        failed_login_count INTEGER DEFAULT 0,
+        locked_until TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS portal_sessions (
+        id TEXT PRIMARY KEY,
+        portal_user_id TEXT NOT NULL,
+        jti TEXT UNIQUE NOT NULL,
+        ip TEXT,
+        user_agent TEXT,
+        expira_em TIMESTAMP NOT NULL,
+        revogada_em TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (portal_user_id) REFERENCES portal_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_portal_sessions_user ON portal_sessions(portal_user_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_portal_sessions_jti ON portal_sessions(jti)`,
+    `CREATE TABLE IF NOT EXISTS portal_notifications (
+        id TEXT PRIMARY KEY,
+        portal_user_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        mensagem TEXT,
+        link TEXT,
+        lida_em TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (portal_user_id) REFERENCES portal_users(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_portal_notif_user ON portal_notifications(portal_user_id, lida_em)`,
     // Vincula os usuarios ativos a empresa padrao (mesma regra do modo SQLite).
     `INSERT INTO tenant_users (id, tenant_id, usuario_id, role, ativo, convidado_por, convidado_em, aceito_em)
         SELECT 'tu_' || u.id, 'tnt_default', u.id,
