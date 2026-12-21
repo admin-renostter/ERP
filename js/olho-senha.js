@@ -15,10 +15,11 @@
     s.id = 'olhoSenhaCss';
     s.textContent = '.olho-senha-wrap{position:relative;display:block;width:100%}'
       + '.olho-senha-wrap>input{width:100%;padding-right:44px!important;box-sizing:border-box}'
-      + '.olho-senha-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;'
-      + 'border:0;border-radius:8px;background:transparent;color:var(--text-secondary,#8b949e);cursor:pointer;padding:0;z-index:2}'
-      + '.olho-senha-btn:hover{color:var(--text-primary,#e6edf3);background:rgba(127,127,127,.12)}'
-      + '.olho-senha-btn:focus-visible{outline:2px solid var(--primary,#38bdf8);outline-offset:1px}';
+      /* seletor mais forte que regras de página como ".login-card button" (largura total e fundo azul), que cobriam o campo */
+      + '.olho-senha-wrap>button.olho-senha-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;'
+      + 'border:0;border-radius:8px;background:transparent;color:var(--text-secondary,#8b949e);cursor:pointer;padding:0;margin:0;font-size:inherit;font-weight:normal;opacity:1;z-index:2}'
+      + '.olho-senha-wrap>button.olho-senha-btn:hover{color:var(--text-primary,#e6edf3);background:rgba(127,127,127,.12)}'
+      + '.olho-senha-wrap>button.olho-senha-btn:focus-visible{outline:2px solid var(--primary,#38bdf8);outline-offset:1px}';
     (document.head || document.documentElement).appendChild(s);
   }
 
