@@ -11,7 +11,7 @@ function rootPath() {
     const path = window.location.pathname.replace(/\\/g, '/');
     const filename = path.split('/').pop() || '';
     // Files that live at CRM root
-    const rootFiles = ['index.html', 'forgot-password.html', '404.html', ''];
+    const rootFiles = ['index.html', 'forgot-password.html', 'trocar-senha.html', 'privacidade.html', 'avaliar.html', 'verificar.html', '404.html', ''];
     return rootFiles.includes(filename) ? './' : '../';
 }
 
