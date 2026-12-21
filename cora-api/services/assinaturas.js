@@ -303,6 +303,56 @@ async function meuSignatarioDaVez(db, id, tenant, usuarioId) {
     return { doc, sigs, sig: proximo };
 }
 
+/** Dias do prazo em que o signatário da vez recebe um lembrete (contados do envio). */
+const DIAS_LEMBRETE = [3, 6, 9];
+
+/** O signatário da vez recusa assinar, sempre com motivo. O documento é cancelado e quem pediu a assinatura é avisado. */
+async function recusar(db, id, tenant, usuarioId, { motivo, ip, agora, mailer } = {}) {
+    const { doc, sig } = await meuSignatarioDaVez(db, id, tenant, usuarioId);
+    const m = String(motivo || '').trim();
+    if (m.length < 5) throw new ErroAssinatura('Conte o motivo da recusa (mínimo de 5 caracteres).', 400);
+    if (m.length > 500) throw new ErroAssinatura('O motivo da recusa pode ter até 500 caracteres.', 400);
+    const quem = sig.nome || sig.email || `signatário ${sig.ordem}`;
+    const r = await db.dbRun(`UPDATE documentos_assinatura SET status = 'cancelado' WHERE id = ? AND status = 'aguardando'`, [id]);
+    if (!r.changes) throw new ErroAssinatura('O documento mudou enquanto você agia. Recarregue a página.', 409);
+    await registrarEvento(db, id, usuarioId, 'recusa', `${sig.papel || 'Signatário'} ${sig.ordem} (${quem}) recusou: ${m}${ip ? ` (IP ${ip})` : ''}`, { agora });
+    if (doc.referencia_tipo === 'contrato' && doc.referencia_id) {
+        await require('./contratos/assinatura').recusadoPropria(db, { contratoId: doc.referencia_id, quem, motivo: m, mailer });
+    } else if (doc.criado_por) {
+        try {
+            const criador = await db.dbGet(`SELECT email FROM usuarios WHERE id = ?`, [doc.criado_por]);
+            if (criador && criador.email) {
+                const texto = `${quem} recusou assinar "${doc.titulo}". Motivo: ${m}\n\nAjuste o documento no ERP e envie de novo.`;
+                await (mailer || mailerPadrao()).enviarEmail({ to: criador.email, subject: `Documento recusado: ${doc.titulo}`, text: texto, html: `<p>${texto.replace(/\n\n/g, '</p><p>').replace(/&/g, '&amp;')}</p>` });
+            }
+        } catch (e) { console.warn('[assinaturas] aviso de recusa não enviado:', e.message); }
+    }
+    return { ok: true, status: 'cancelado' };
+}
+
+/** Rotina diária: lembra quem ainda precisa assinar documentos internos (dias 3, 6 e 9 desde o envio). Contratos têm o próprio lembrete. */
+async function lembrarPendentes(db, { agora = new Date(), mailer } = {}) {
+    const docs = await db.dbAll(
+        `SELECT * FROM documentos_assinatura WHERE status = 'aguardando' AND enviado_em IS NOT NULL AND (referencia_tipo IS NULL OR referencia_tipo <> 'contrato')`);
+    let enviados = 0;
+    for (const doc of docs) {
+        try {
+            const dias = (agora.getTime() - new Date(doc.enviado_em).getTime()) / 86400000;
+            const devidos = DIAS_LEMBRETE.filter((d) => dias >= d).length;
+            if (devidos <= Number(doc.lembretes_enviados || 0)) continue;
+            const sigs = await db.dbAll(`SELECT * FROM documento_signatarios WHERE documento_id = ? ORDER BY ordem`, [doc.id]);
+            const proximo = sigs.find((x) => x.status !== 'assinado');
+            await db.dbRun(`UPDATE documentos_assinatura SET lembretes_enviados = ?, ultimo_lembrete_em = ? WHERE id = ?`, [devidos, iso(agora), doc.id]);
+            if (!proximo || !proximo.email || ehPortal(proximo.usuario_id)) continue;
+            const texto = `Lembrete: o documento "${doc.titulo}" ainda aguarda a sua assinatura no ERP.\n\nEntre no ERP; o aviso "Documentos para assinar" abre o documento, que você lê e assina na mesma janela.`;
+            await (mailer || mailerPadrao()).enviarEmail({ to: proximo.email, subject: `Lembrete: documento para assinar - ${doc.titulo}`, text: texto, html: `<p>${texto.replace(/\n\n/g, '</p><p>').replace(/&/g, '&amp;')}</p>` });
+            await registrarEvento(db, doc.id, null, 'lembrete', `Lembrete ${devidos} enviado ao signatário ${proximo.ordem}`, { agora });
+            enviados++;
+        } catch (e) { console.warn('[assinaturas] lembrete do documento', doc.id, 'falhou:', e.message); }
+    }
+    return { avaliados: docs.length, enviados };
+}
+
 async function registrarLeitura(db, id, tenant, usuarioId, { agora } = {}) {
     const { sig } = await meuSignatarioDaVez(db, id, tenant, usuarioId);
     if (!sig.leu_ate_fim_em) {
@@ -490,5 +540,5 @@ module.exports = {
     ehPortal, carregar,
     ErroAssinatura, CODIGO_VALIDADE_MIN, CODIGO_MAX_TENTATIVAS, CODIGO_ESPERA_SEG,
     hashConteudo, registrarEvento, verificarTrilha, criar, editar, trocarSignatario, enviar, cancelar, listar, pendentesDoUsuario, abrir,
-    registrarLeitura, pedirCodigo, assinar, baixarPdf, pdfDoContrato, gerarPdf,
+    registrarLeitura, pedirCodigo, assinar, recusar, lembrarPendentes, DIAS_LEMBRETE, baixarPdf, pdfDoContrato, gerarPdf,
 };

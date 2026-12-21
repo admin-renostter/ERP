@@ -378,6 +378,8 @@ async function abrirAssinaturaPropria(c) {
   document.getElementById('aceiteResumoIA').hidden = true;
   document.getElementById('aceiteCodigo').value = '';
   document.getElementById('aceiteNome').value = '';
+  document.getElementById('aceiteMotivo').value = '';
+  document.getElementById('aceiteRecusa').hidden = true;
   mostrarPassoAceite(2);
   document.getElementById('aceiteModal').classList.add('active');
   await pedirCodigoContrato(true);
@@ -411,6 +413,20 @@ async function assinarContratoPropria(btn) {
     loadContracts();
   } catch (e) { erroEl.textContent = e.message; erroEl.style.display = 'block'; }
   finally { btn.textContent = 'Assinar contrato'; btn.disabled = false; }
+}
+async function recusarContratoPropria(btn) {
+  if (!contratoEmAceite) return;
+  const erroEl = document.getElementById('aceiteErro');
+  const motivo = document.getElementById('aceiteMotivo').value.trim();
+  if (motivo.length < 5) { erroEl.textContent = 'Conte o motivo da recusa (mínimo de 5 letras).'; erroEl.style.display = 'block'; return; }
+  btn.disabled = true; erroEl.style.display = 'none';
+  try {
+    await api(`/contracts/${encodeURIComponent(contratoEmAceite.id)}/assinatura/recusar`, { method: 'POST', body: JSON.stringify({ motivo }) });
+    fecharAceite();
+    showNotification('Recusa registrada. A Renostter vai entrar em contato para ajustar o contrato.', 'success');
+    loadContracts();
+  } catch (e) { erroEl.textContent = e.message; erroEl.style.display = 'block'; }
+  finally { btn.disabled = false; }
 }
 function fecharAceite() { document.getElementById('aceiteModal').classList.remove('active'); contratoEmAceite = null; }
 
@@ -463,6 +479,9 @@ document.addEventListener('click', (ev) => {
   if (b.dataset.ct === 'continuar') { const c = contratos.find((x) => x.id === id); if (c) { showTab('contracts'); abrirAssinaturaPropria(c); } }
   if (b.dataset.ct === 'codigo') pedirCodigoContrato(false);
   if (b.dataset.ct === 'assinar') assinarContratoPropria(b);
+  if (b.dataset.ct === 'recusar-abrir') { document.getElementById('aceiteRecusa').hidden = false; document.getElementById('aceiteMotivo').focus(); }
+  if (b.dataset.ct === 'recusar-voltar') document.getElementById('aceiteRecusa').hidden = true;
+  if (b.dataset.ct === 'recusar') recusarContratoPropria(b);
 });
 document.getElementById('aceiteConcordo').addEventListener('change', (ev) => { document.getElementById('aceiteBtn').disabled = !ev.target.checked; });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && contratoEmAceite) fecharAceite(); });

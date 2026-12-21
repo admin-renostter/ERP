@@ -115,6 +115,10 @@ router.post('/:id/reabrir-edicao', EQUIPE, rota(async (req, tenant, usuario) => 
     const r = await Assinatura.reabrirParaEdicao(db, tenant, req.params.id, usuario, req.body?.motivo);
     return { ...(await comAssinatura(r.painel)), email: r.email };
 }));
+router.post('/:id/corrigir-email', EQUIPE, rota(async (req, tenant, usuario) => {
+    const r = await Assinatura.corrigirEmailCliente(db, tenant, req.params.id, req.body?.email, usuario);
+    return { ...(await comAssinatura(r.painel)), email: r.email };
+}));
 router.post('/:id/verificar-assinatura', EQUIPE, rota(async (req, tenant) => {
     const r = await Assinatura.verificar(db, tenant, req.params.id);
     return { ...(await comAssinatura(r.painel)), resultado: r.resultado, assinaram: r.assinaram, total: r.total, motivo: r.motivo };

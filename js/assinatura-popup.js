@@ -152,6 +152,18 @@
       var bAssinar = botao('Assinar', 'btn btn-primary btn-sm', assinar);
       var bReenviar = botao('Reenviar código', 'btn btn-ghost btn-sm', function () { pedir(); });
       bReenviar.hidden = true;
+      // Recusa: o 1º clique pede o motivo; o 2º confirma. O documento é cancelado e quem pediu a assinatura é avisado.
+      var recusaBox = el('div', 'as-campos'); recusaBox.hidden = true; recusaBox.style.display = 'none';
+      var lm = el('label', null, 'Motivo da recusa'); var inMotivo = el('textarea'); inMotivo.id = 'asMotivo'; inMotivo.maxLength = 500; inMotivo.rows = 3; lm.appendChild(inMotivo);
+      recusaBox.appendChild(lm); rod.insertBefore(recusaBox, msg);
+      var bRecusar = botao('Recusar', 'btn btn-ghost btn-sm', function () {
+        if (recusaBox.hidden) { recusaBox.hidden = false; recusaBox.style.display = 'grid'; bRecusar.textContent = 'Confirmar recusa'; aviso('Conte o motivo da recusa e clique em Confirmar recusa.'); inMotivo.focus(); return; }
+        if (inMotivo.value.trim().length < 5) { aviso('Conte o motivo da recusa (mínimo de 5 letras).', 'erro'); inMotivo.focus(); return; }
+        if (ocupado) return; ocupado = true; bRecusar.disabled = true; bAssinar.disabled = true; aviso('Registrando a recusa…');
+        api('POST', '/' + encodeURIComponent(id) + '/recusar', { motivo: inMotivo.value.trim() })
+          .then(function () { ocupado = false; carregar(); })
+          .catch(function (e) { ocupado = false; bRecusar.disabled = false; bAssinar.disabled = false; aviso(e.message, 'erro'); });
+      });
       botao('Agora não', 'btn btn-ghost btn-sm', fechar);
       rod.appendChild(botoes);
       var leu = !!d.ja_li; var codigoPedido = false; var gravando = false; var ocupado = false;

@@ -37,6 +37,13 @@ function registrar(cron) {
     // Contratos fase 3: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio"
     Rotinas.agendar(cron, '10 6 * * *', 'contratos.expirar_envios', (db) => require('./contratos/assinatura').expirarVencidos(db), { ...TZ, diaria: true });
 
+    // Assinatura própria: lembretes nos dias 3, 6 e 9 do prazo (contratos e documentos internos)
+    Rotinas.agendar(cron, '10 9 * * *', 'assinaturas.lembretes', async (db) => {
+        const c = await require('./contratos/assinatura').lembrarAssinaturas(db);
+        const d = await require('./assinaturas').lembrarPendentes(db);
+        return { contratos: c, documentos: d };
+    }, { ...TZ, diaria: true });
+
     // Contratos fase 4: aplica alterações na data, renova os automáticos, cria reajustes (IPCA), expira termos e avisa vencimentos
     Rotinas.agendar(cron, '20 6 * * *', 'contratos.rotina_diaria', (db) => require('./contratos/alteracoes').rotinaDiaria(db), { ...TZ, diaria: true });
 

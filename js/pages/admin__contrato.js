@@ -150,6 +150,9 @@
     if (s === E.ENV) return `<div class="info">Disponível no portal para <b>${esc(p.contrato.enviado_para || '')}</b> desde ${esc(quando(p.contrato.enviado_em))}. Aguardando o cliente conferir e clicar em <b>Aceitar e assinar</b>. Sem resposta em ${(p.assinatura && p.assinatura.prazoDias) || 10} dias, volta para "Pronto para envio".</div>
       ${p.contrato.assinatura_erro ? `<div class="info" style="background:var(--red-dim)">Última tentativa de abrir a assinatura falhou: ${esc(p.contrato.assinatura_erro)}</div>` : ''}
       <div class="linha"><button class="btn sec" data-acao="reenviar-email">Reenviar e-mail</button><button class="btn sec" data-acao="doc-enviado">PDF enviado</button></div>
+      <label>E-mail do cliente digitado errado? Corrija aqui<input id="f-novo-email" type="email" autocomplete="off" placeholder="novo@email.com" style="max-width:320px"></label>
+      <div class="linha"><button class="btn sec" data-acao="corrigir-email">Corrigir e-mail e reenviar</button></div>
+      <p class="legenda">Só vale enquanto o cliente nunca entrou no portal. Corrija também o e-mail no cadastro do cliente.</p>
       <label>Motivo (para editar ou cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
       <div class="linha"><button class="btn" data-acao="editar">Editar contrato</button><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>
       <p class="legenda">Editar cancela o envio, avisa o cliente por e-mail e abre o contrato para ajustes.</p>${linhaUso}`;
@@ -217,6 +220,13 @@
       if (nome === 'reenviar-email') {
         const r = await api(`/api/contratos/${encodeURIComponent(id)}/reenviar-email`, { method: 'POST' }); p = r; render();
         toast(r.email === 'smtp' ? 'E-mail reenviado.' : 'O e-mail não saiu (SMTP).', r.email !== 'smtp');
+      }
+      if (nome === 'corrigir-email') {
+        const novo = String(($('f-novo-email') || {}).value || '').trim();
+        if (!novo) { toast('Digite o e-mail correto do cliente.', true); $('f-novo-email').focus(); return; }
+        if (!window.confirm(`Trocar o e-mail do envio para ${novo}? O convite anterior deixa de valer e o novo e-mail recebe o contrato.`)) return;
+        const r = await api(`/api/contratos/${encodeURIComponent(id)}/corrigir-email`, { method: 'POST', body: JSON.stringify({ email: novo }) }); p = r; render();
+        toast(r.email === 'smtp' ? 'E-mail corrigido e contrato reenviado.' : 'E-mail corrigido, mas a mensagem não saiu (SMTP). Avise o cliente.', r.email !== 'smtp');
       }
       if (nome === 'editar') {
         if ([E.AGUARD, E.PRONTO].includes(p.contrato.status)) { editando = true; render(); toast('Contrato aberto para edição. Ao salvar, volta para rascunho.'); return; }

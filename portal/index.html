@@ -451,8 +451,17 @@ input, select, textarea {
       <input id="aceiteNome" type="text" autocomplete="name" placeholder="Nome de quem assina" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border)"/>
       <p style="margin:12px 0 0;font-size:.8rem;color:var(--text-secondary)">Ao assinar, você confirma que leu e concorda com o contrato. Registramos data, hora e IP. Depois, a Renostter assina e o contrato fica ativo; o PDF assinado aparece na aba Contratos.</p>
       <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-ct="recusar-abrir" id="aceiteRecusarAbrir">Não concordo</button>
         <button type="button" class="btn btn-secondary" data-ct="codigo" id="aceiteNovoCodigo">Enviar novo código</button>
         <button type="button" class="btn" data-ct="assinar" id="aceiteAssinarBtn">Assinar contrato</button>
+      </div>
+    </div>
+    <div id="aceiteRecusa" hidden style="margin-top:14px">
+      <label for="aceiteMotivo" style="display:block;margin:0 0 4px;font-size:.85rem">Conte o motivo da recusa (a Renostter recebe o aviso e entra em contato)</label>
+      <textarea id="aceiteMotivo" maxlength="500" rows="3" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border)" placeholder="Ex.: o valor ou uma cláusula precisa ser ajustada"></textarea>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-ct="recusar-voltar">Voltar</button>
+        <button type="button" class="btn" data-ct="recusar" id="aceiteRecusarBtn">Recusar o contrato</button>
       </div>
     </div>
     <div class="error" id="aceiteErro" style="display:none;background:rgba(239,68,68,.1);color:var(--red);padding:10px 14px;border-radius:8px;font-size:.85rem;margin-top:12px"></div>

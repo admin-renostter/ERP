@@ -49,6 +49,7 @@ router.post('/:id/enviar', admin, rota((req) => A.enviar(db, req.params.id, tena
 router.post('/:id/cancelar', admin, rota((req) => A.cancelar(db, req.params.id, tenantDe(req))));
 router.post('/:id/leitura', rota((req) => A.registrarLeitura(db, req.params.id, tenantDe(req), usuarioId(req))));
 router.post('/:id/codigo', rota((req) => A.pedirCodigo(db, req.params.id, tenantDe(req), usuarioId(req))));
+router.post('/:id/recusar', rota((req) => A.recusar(db, req.params.id, tenantDe(req), usuarioId(req), { motivo: req.body?.motivo, ip: ipDe(req) })));
 router.post('/:id/assinar', rota((req) => A.assinar(db, req.params.id, tenantDe(req), usuarioId(req), {
     codigo: req.body?.codigo, nomeDigitado: req.body?.nome, concordo: req.body?.concordo === true,
     ip: ipDe(req), userAgent: req.headers['user-agent'],
