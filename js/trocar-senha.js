@@ -83,8 +83,10 @@
     btn.textContent = 'Salvando...';
     try {
       const session = await auth.completePasswordChange(pwd.value);
-      btn.textContent = 'Senha salva! Entrando...';
-      redirectToDashboard(session.role);
+      btn.textContent = 'Senha trocada com sucesso';
+      $('pwdOk').hidden = false;
+      // Deixa a mensagem aparecer antes de abrir o painel
+      setTimeout(() => redirectToDashboard(session.role), 1800);
     } catch (err) {
       errEl.textContent = err.message || 'Não foi possível salvar a senha.';
       errEl.classList.add('visible');

@@ -30,6 +30,8 @@
         .match.ok { color: var(--success); }
         .match.bad { color: var(--danger); }
         .btn-login:disabled { opacity: .45; cursor: not-allowed; }
+        .pwd-ok { background: var(--success-dim); border: 1px solid var(--success); color: var(--success); border-radius: 8px; padding: 12px 14px; font-size: 0.9rem; font-weight: 700; margin-bottom: 14px; text-align: center; }
+        .pwd-ok[hidden] { display: none; }
         .pwd-foot { margin-top: 18px; font-size: 0.78rem; color: var(--text-muted); text-align: center; }
         .pwd-foot a { color: var(--text-link); }
         @media (max-width: 420px) { .pwd-card { padding: 28px 20px; } .reqs { grid-template-columns: 1fr; } }
@@ -71,6 +73,7 @@
                 </div>
 
                 <div class="login-error" id="pwdError" role="alert"></div>
+                <div class="pwd-ok" id="pwdOk" role="status" aria-live="polite" hidden>Senha trocada com sucesso! Entrando no sistema...</div>
 
                 <button type="submit" class="btn-login" id="btnSave" disabled>Salvar senha e entrar</button>
             </form>
