@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
-<meta name="theme-color" content="#00AEEF"/>
+<meta name="theme-color" content="#0D1117"/>
 <title>Portal do Cliente — Renostter</title>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
 <style>
@@ -67,6 +67,36 @@ body {
 .login-card .brand { text-align: center; margin-bottom: 24px; }
 .login-card .brand .logo { font-size: 1.8rem; font-weight: 800; color: var(--primary); letter-spacing: -.02em; }
 .login-card .brand .sub { font-size: .85rem; color: var(--text-secondary); margin-top: 4px; }
+
+/* Telas de acesso (entrar, recuperar e criar senha) no padrão visual do ERP: tema escuro, Atkinson Hyperlegible,
+ * logo do ERP e as mesmas cores de css/global.css. Os tokens valem só dentro de .login-page; o resto do portal não muda. */
+.login-page {
+  --primary: #30BEFF; --primary-dark: #00AEEF; --primary-light: rgba(48,190,255,.12);
+  --bg: #0D1117; --bg-card: #161B22; --border: #30363D;
+  --text: #E6EDF3; --text-primary: #E6EDF3; --text-secondary: #8B949E; --text-muted: #6E7681;
+  --red: #F85149; --green: #3FB950; --shadow-lg: 0 12px 48px rgba(0,0,0,.6);
+  color-scheme: dark;
+  font-family: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--text);
+  background: #0D1117;
+  position: relative;
+  overflow: hidden;
+}
+.login-page::before, .login-page::after { content: ''; position: absolute; border-radius: 50%; pointer-events: none; }
+.login-page::before { top: -20%; right: -10%; width: 520px; height: 520px; background: radial-gradient(circle, rgba(0,174,239,.10) 0%, transparent 70%); }
+.login-page::after { bottom: -15%; left: -10%; width: 420px; height: 420px; background: radial-gradient(circle, rgba(255,107,0,.07) 0%, transparent 70%); }
+.login-page .login-card { position: relative; z-index: 1; background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); }
+.login-page .login-card h1 { color: var(--text); font-weight: 800; }
+.login-page .login-card input { background: #0D1117; color: var(--text); border: 1px solid var(--border); border-radius: 8px; caret-color: var(--primary); }
+.login-page .login-card input::placeholder { color: var(--text-muted); }
+.login-page .login-card input:focus { border-color: rgba(48,190,255,.6); box-shadow: 0 0 0 3px rgba(48,190,255,.15); }
+.login-page .login-card input:-webkit-autofill { -webkit-text-fill-color: var(--text); box-shadow: 0 0 0 1000px #0D1117 inset; caret-color: var(--text); }
+.login-page .login-card button[type="submit"] { background: var(--primary); color: #06161E; border-radius: 8px; font-weight: 700; }
+.login-page .login-card button[type="submit"]:hover { background: var(--primary-dark); }
+.login-page .login-card .brand .logo-img { display: block; width: 300px; max-width: 100%; height: auto; margin: -44px auto -40px; } /* o PNG tem margem transparente; a margem negativa a compensa */
+.login-page .login-card .brand .sub { margin-top: 10px; letter-spacing: .04em; text-transform: uppercase; font-size: .72rem; }
+.login-page .login-card .links a { color: var(--primary); }
+.login-page .login-card .error { background: rgba(218,54,51,.15); border: 1px solid rgba(218,54,51,.35); }
 
 /* Layout principal */
 .app-page { display: none; min-height: 100vh; }
@@ -193,7 +223,7 @@ input, select, textarea {
 <div class="login-page" id="loginPage">
   <div class="login-card">
     <div class="brand">
-      <div class="logo">🌬️ Renostter</div>
+      <img class="logo-img" src="../assets/logo-crm.png" alt="Renostter Climatização"/>
       <div class="sub">Portal do Cliente</div>
     </div>
     <h1 id="loginTitle">Entrar</h1>
@@ -220,7 +250,7 @@ input, select, textarea {
 <div class="login-page" id="forgotPage" style="display:none">
   <div class="login-card">
     <div class="brand">
-      <div class="logo">🌬️ Renostter</div>
+      <img class="logo-img" src="../assets/logo-crm.png" alt="Renostter Climatização"/>
     </div>
     <h1>Recuperar senha</h1>
     <p>Informe seu email — enviaremos um link de redefinição</p>
@@ -243,7 +273,7 @@ input, select, textarea {
 <div class="login-page" id="resetPage" style="display:none">
   <div class="login-card">
     <div class="brand">
-      <div class="logo">🌬️ Renostter</div>
+      <img class="logo-img" src="../assets/logo-crm.png" alt="Renostter Climatização"/>
       <div class="sub">Portal do Cliente</div>
     </div>
     <h1>Criar sua senha</h1>
