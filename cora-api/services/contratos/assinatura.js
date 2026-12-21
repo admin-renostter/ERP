@@ -128,14 +128,14 @@ function emailDoEnvio({ contrato, cliente, acesso }) {
 <p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
 <h2 style="margin:4px 0 12px">Seu contrato está pronto</h2>
 <p>Olá${nome ? `, ${esc(nome)}` : ''}.</p>
-<p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b>: você será levado à Autentique para a assinatura digital.</p>
+<p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b> para fazer a assinatura digital.</p>
 <p>${passo}</p>
 <p style="margin:24px 0"><a href="${esc(link)}" style="background:#0088cc;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">${acesso.convite ? 'Criar senha e ver o contrato' : 'Abrir o portal'}</a></p>
 <p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${PRAZO_DIAS} dias.</p>
 </div>`;
     const text = `Seu contrato ${contrato.id} está disponível no Portal do Cliente Renostter.\n\n`
         + `${acesso.convite ? `Crie sua senha (vale por ${CONVITE_DIAS} dias): ${link}` : `Entre no portal: ${link}`}\nLogin: ${acesso.usuario.email}\n\n`
-        + 'Confira o documento e clique em "Aceitar e assinar" para assinar digitalmente pela Autentique.';
+        + 'Confira o documento e clique em "Aceitar e assinar" para assinar digitalmente.';
     return { to: acesso.usuario.email, subject, html, text };
 }
 
@@ -212,6 +212,42 @@ async function cancelarEnvio(db, tenant, id, usuario = {}, motivo = '') {
     if (![ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(p.contrato.status)) throw erro('ESTADO_INVALIDO', 'Este contrato não está enviado ao cliente.', 409);
     await voltarParaPronto(db, tenant, p.contrato, 'envio_cancelado', { usuario, nota: String(motivo || '').trim() || 'Envio cancelado pela equipe.' });
     return { painel: await Esteira.painel(db, tenant, id) };
+}
+
+/**
+ * "Editar contrato" em qualquer etapa antes de ficar Ativo.
+ * Enviado/Em assinatura: cancela o envio e as assinaturas abertas, avisa o cliente e deixa o contrato editável.
+ * Rascunho/Aguardando/Pronto: já são editáveis. Ativo: só por termo aditivo.
+ */
+async function reabrirParaEdicao(db, tenant, id, usuario = {}, motivo = '') {
+    const p = await Esteira.painel(db, tenant, id);
+    const c = p.contrato;
+    if ([ESTADOS.RASCUNHO, ESTADOS.AGUARDANDO, ESTADOS.PRONTO].includes(c.status)) return { painel: p, email: null, jaEditavel: true };
+    if (![ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(c.status)) {
+        throw erro('ESTADO_INVALIDO', c.status === ESTADOS.ATIVO ? 'Contrato ativo é alterado por termo aditivo: o contrato assinado não é sobrescrito.' : `Contrato "${c.status}" não é editado por aqui.`, 409);
+    }
+    const m = String(motivo || '').trim();
+    if (m.length < 5) throw erro('MOTIVO_OBRIGATORIO', 'Conte o motivo da edição (mín. 5 letras): ele fica no histórico e vai no aviso ao cliente.', 422);
+    const r = await voltarParaPronto(db, tenant, c, 'edicao_reaberta', { usuario, nota: `Reaberto para edição. Motivo: ${m}` });
+    if (r.resultado === 'ignorado') throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
+    let mail = { mode: 'sem_email' };
+    const para = String(c.enviado_para || '').trim().toLowerCase();
+    if (EMAIL_RE.test(para)) {
+        const cliente = await db.dbGet(`SELECT nome FROM clientes WHERE id = ?`, [c.cliente_id]);
+        const nome = String((cliente && cliente.nome) || '').trim();
+        const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#12303f">
+<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
+<h2 style="margin:4px 0 12px">Estamos ajustando o seu contrato</h2>
+<p>Olá${nome ? `, ${esc(nome)}` : ''}.</p>
+<p>O contrato <b>${esc(c.id)}</b> foi reaberto para ajustes. O aceite e a assinatura que estavam em andamento <b>não valem mais</b>, e não é preciso fazer nada agora.</p>
+<p><b>Motivo:</b> ${esc(m)}</p>
+<p>Assim que o contrato estiver revisado, você recebe um novo e-mail para conferir e assinar.</p>
+</div>`;
+        const text = `Olá${nome ? ', ' + nome : ''}. O contrato ${c.id} foi reaberto para ajustes. O aceite e a assinatura em andamento não valem mais; não é preciso fazer nada agora.\nMotivo: ${m}\nAssim que estiver revisado, você recebe um novo e-mail para conferir e assinar.`;
+        mail = await enviarEmailSeguro({ to: para, subject: `Contrato ${c.id}: estamos fazendo ajustes`, html, text });
+        await Esteira.registrarEvento(db, tenant, id, 'cliente_avisado_edicao', { usuario, nota: `Aviso ao cliente (${para}): ${rotuloEmail(mail)}.` });
+    }
+    return { painel: await Esteira.painel(db, tenant, id), email: mail.mode };
 }
 
 /* ---------- portal: o cliente confere e aceita ---------- */
@@ -548,7 +584,7 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
 
 module.exports = {
     ESTADOS, PRAZO_DIAS,
-    enviarAoCliente, reenviarEmail, cancelarEnvio, garantirAcessoPortal, usoDoMes,
+    enviarAoCliente, reenviarEmail, cancelarEnvio, reabrirParaEdicao, garantirAcessoPortal, usoDoMes,
     pdfParaCliente, aceitar, concluir, concluirPropria, representantePropria, situacaoPropria, pedirCodigoPropria, assinarPropria, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
     documento, _usarAutentique, _usarMailer,
 };

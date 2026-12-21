@@ -147,3 +147,39 @@ T('sem usuário para o e-mail do representante, cai na Autentique', async () => 
     finally { process.env.CONTRATOS_ASSINATURA_PROPRIA = 'true'; }
     assert.equal((await Assinatura.representantePropria(db)).id, 'usr_rep');
 });
+
+T('editar contrato em assinatura: exige motivo, cancela as assinaturas, avisa o cliente e deixa editar', async () => {
+    const { id, pu } = await contratoEnviado('cli_a');
+    await Assinatura.aceitar(db, { portalUser: pu, clienteId: 'cli_a', id });
+    const c = await db.dbGet('SELECT assinatura_documento_id FROM contratos WHERE id = ?', [id]);
+    // o cliente já assinou, falta a Renostter
+    await Assinatura.pedirCodigoPropria(db, { portalUser: pu, clienteId: 'cli_a', id });
+    await Assinatura.assinarPropria(db, { portalUser: pu, clienteId: 'cli_a', id, codigo: codigos.at(-1), nomeDigitado: 'Maria da Padaria', concordo: true });
+
+    await assert.rejects(Assinatura.reabrirParaEdicao(db, TN, id, ANA, ' '), { code: 'MOTIVO_OBRIGATORIO' });
+    const antes = emails.length;
+    const r = await Assinatura.reabrirParaEdicao(db, TN, id, ANA, 'cliente pediu desconto no 2º aparelho');
+    assert.equal(r.painel.contrato.status, 'Pronto para envio');
+    assert.equal(r.email, 'smtp');
+    const aviso = emails.slice(antes).find((m) => m.to === 'pb@x.com');
+    assert.ok(aviso, 'cliente avisado');
+    assert.match(aviso.text, /não valem mais/);
+    assert.match(aviso.text, /desconto no 2º aparelho/);
+    const doc = await db.dbGet('SELECT status FROM documentos_assinatura WHERE id = ?', [c.assinatura_documento_id]);
+    assert.equal(doc.status, 'cancelado', 'a assinatura que já tinha o cliente não vale mais');
+    const ev = await db.dbAll(`SELECT tipo, nota FROM contrato_eventos WHERE contrato_id = ?`, [id]);
+    assert.ok(ev.some((e) => e.tipo === 'edicao_reaberta' && /desconto/.test(e.nota)), 'motivo no histórico');
+
+    // agora edita (volta para rascunho) e pode enviar de novo
+    const salvo = await Esteira.salvarRascunho(db, TN, id, { observacoes: 'desconto aplicado' }, ANA);
+    assert.equal(salvo.contrato.status, 'Rascunho');
+    // já editável: não faz nada
+    const de_novo = await Assinatura.reabrirParaEdicao(db, TN, id, ANA, '');
+    assert.equal(de_novo.jaEditavel, true);
+});
+
+T('contrato ativo não é reaberto: a alteração vai por termo aditivo', async () => {
+    const ativo = await db.dbGet(`SELECT id FROM contratos WHERE status = 'Ativo' LIMIT 1`);
+    assert.ok(ativo, 'o primeiro teste deixou um contrato ativo');
+    await assert.rejects(Assinatura.reabrirParaEdicao(db, TN, ativo.id, ANA, 'mudar valor'), { code: 'ESTADO_INVALIDO', message: /termo aditivo/ });
+});
