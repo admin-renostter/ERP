@@ -277,11 +277,15 @@ async function openTicketLocation(ticketId) {
 function closeTicketLocationModal() { document.getElementById('ticketLocationModal').classList.remove('active'); }
 
 const ROTULO_STATUS = { Enviado: 'Aguardando seu aceite', 'Em assinatura': 'Em assinatura' };
+const propriaPendenteDoCliente = (c) => c.status === 'Em assinatura' && c.assinatura_modo === 'propria' && !Number(c.cliente_assinou);
+const propriaAguardandoRenostter = (c) => c.status === 'Em assinatura' && c.assinatura_modo === 'propria' && Number(c.cliente_assinou);
+const rotuloStatus = (c) => (propriaAguardandoRenostter(c) ? 'Aguardando a Renostter assinar' : ROTULO_STATUS[c.status] || c.status);
 let contratos = [];
 
 function acoesDoContrato(c) {
   const id = escapeHtml(c.id);
   if (c.status === 'Enviado') return `<button class="btn btn-sm" data-ct="abrir" data-id="${id}">Conferir e assinar</button>`;
+  if (propriaPendenteDoCliente(c)) return `<button class="btn btn-sm" data-ct="continuar" data-id="${id}">Assinar contrato</button><button class="btn btn-sm btn-secondary" data-ct="ver" data-id="${id}">Ver PDF</button>`;
   if (c.status === 'Em assinatura') return `${c.link_assinatura ? `<a class="btn btn-sm" href="${escapeHtml(c.link_assinatura)}" target="_blank" rel="noopener">Assinar na Autentique</a>` : ''}<button class="btn btn-sm btn-secondary" data-ct="ver" data-id="${id}">Ver PDF</button>`;
   if (Number(c.tem_assinado)) return `<button class="btn btn-sm btn-secondary" data-ct="ver" data-id="${id}">Ver</button><button class="btn btn-sm btn-secondary" data-ct="baixar" data-id="${id}">Baixar assinado</button>`;
   return '';
@@ -289,9 +293,9 @@ function acoesDoContrato(c) {
 
 function renderAvisoAssinar() {
   const el = document.getElementById('avisoAssinar');
-  const pendentes = contratos.filter((c) => c.status === 'Enviado' || (c.status === 'Em assinatura' && c.link_assinatura));
+  const pendentes = contratos.filter((c) => c.status === 'Enviado' || propriaPendenteDoCliente(c) || (c.status === 'Em assinatura' && c.link_assinatura));
   el.innerHTML = pendentes.map((c) => `<div class="assinar-aviso"><p><strong>Contrato ${escapeHtml(c.id)} ${c.status === 'Enviado' ? 'aguardando o seu aceite' : 'aguardando a sua assinatura'}</strong>${escapeHtml(c.titulo || c.tipo_contrato || '')}${c.valor_mensal ? ' · ' + fmtCurrency(c.valor_mensal) : ''}</p>
-    ${c.status === 'Enviado' ? `<button class="btn" data-ct="abrir" data-id="${escapeHtml(c.id)}">Conferir e assinar</button>` : `<a class="btn" href="${escapeHtml(c.link_assinatura)}" target="_blank" rel="noopener">Assinar na Autentique</a>`}</div>`).join('');
+    ${c.status === 'Enviado' ? `<button class="btn" data-ct="abrir" data-id="${escapeHtml(c.id)}">Conferir e assinar</button>` : propriaPendenteDoCliente(c) ? `<button class="btn" data-ct="continuar" data-id="${escapeHtml(c.id)}">Assinar contrato</button>` : `<a class="btn" href="${escapeHtml(c.link_assinatura)}" target="_blank" rel="noopener">Assinar na Autentique</a>`}</div>`).join('');
 }
 
 async function loadContracts() {
@@ -304,7 +308,7 @@ async function loadContracts() {
     el.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Contrato</th><th>Status</th><th>Valor</th><th>Início</th><th>Fim</th><th></th></tr></thead><tbody>${
       contratos.map(c => `<tr>
         <td><strong>${escapeHtml(c.id)}</strong><br><span style="color:var(--text-secondary);font-size:.82rem">${escapeHtml(c.titulo || c.tipo_contrato || '—')}</span></td>
-        <td>${statusBadge(c.status).replace(escapeHtml(c.status), escapeHtml(ROTULO_STATUS[c.status] || c.status))}${c.assinado_em ? `<br><span style="color:var(--text-secondary);font-size:.78rem">assinado em ${fmtDate(c.assinado_em)}</span>` : ''}</td>
+        <td>${statusBadge(c.status).replace(escapeHtml(c.status), escapeHtml(rotuloStatus(c)))}${c.assinado_em ? `<br><span style="color:var(--text-secondary);font-size:.78rem">assinado em ${fmtDate(c.assinado_em)}</span>` : ''}</td>
         <td class="num-ct"><strong>${fmtCurrency(c.valor_mensal)}</strong></td>
         <td class="num-ct">${fmtDate(c.data_inicio)}</td>
         <td class="num-ct">${fmtDate(c.data_fim)}</td>
@@ -353,13 +357,76 @@ function abrirAceite(id) {
   document.getElementById('aceiteConcordo').checked = false;
   document.getElementById('aceiteBtn').disabled = true;
   document.getElementById('aceiteErro').style.display = 'none';
+  mostrarPassoAceite(1);
+  const propria = !!c.assinatura_propria;
+  document.getElementById('aceitePassos').innerHTML = propria
+    ? '<li>Ao continuar, enviamos um código de 6 dígitos para o seu e-mail. Você digita o código aqui mesmo para assinar.</li><li>Depois, a Renostter também assina. Quando os dois lados assinarem, o contrato fica ativo.</li><li>O PDF assinado aparece aqui, na aba Contratos, para baixar quando quiser.</li>'
+    : '<li>Ao continuar, você vai para a Autentique, onde assina o documento.</li><li>A Renostter também assina. Quando todos assinarem, o contrato fica ativo.</li><li>O PDF assinado aparece aqui, na aba Contratos, para baixar quando quiser.</li>';
+  document.getElementById('aceiteBtn').textContent = propria ? 'Aceitar e continuar' : 'Aceitar e assinar';
   document.getElementById('aceiteModal').classList.add('active');
   document.getElementById('aceiteLer').focus();
+}
+function mostrarPassoAceite(n) {
+  document.getElementById('aceitePasso1').hidden = n !== 1;
+  document.getElementById('aceitePasso2').hidden = n !== 2;
+  document.getElementById('aceiteErro').style.display = 'none';
+}
+/** Passo 2 da assinatura própria: pede o código por e-mail e mostra os campos. */
+async function abrirAssinaturaPropria(c) {
+  contratoEmAceite = c;
+  document.getElementById('aceiteResumo').innerHTML = [['Contrato', escapeHtml(c.id)], ['Valor', fmtCurrency(c.valor_mensal)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  document.getElementById('aceiteResumoIA').hidden = true;
+  document.getElementById('aceiteCodigo').value = '';
+  document.getElementById('aceiteNome').value = '';
+  mostrarPassoAceite(2);
+  document.getElementById('aceiteModal').classList.add('active');
+  await pedirCodigoContrato(true);
+  document.getElementById('aceiteCodigo').focus();
+}
+async function pedirCodigoContrato(silencioso) {
+  if (!contratoEmAceite) return;
+  const erroEl = document.getElementById('aceiteErro');
+  const btn = document.getElementById('aceiteNovoCodigo');
+  btn.disabled = true;
+  try {
+    const r = await api(`/contracts/${encodeURIComponent(contratoEmAceite.id)}/assinatura/codigo`, { method: 'POST', body: '{}' });
+    document.getElementById('aceiteEmailMascara').textContent = (r.data && r.data.enviado_para) || 'o seu e-mail';
+    erroEl.style.display = 'none';
+    if (!silencioso) showNotification('Enviamos um novo código para o seu e-mail.', 'success');
+  } catch (e) { erroEl.textContent = e.message; erroEl.style.display = 'block'; }
+  finally { setTimeout(() => { btn.disabled = false; }, 60000); }
+}
+async function assinarContratoPropria(btn) {
+  if (!contratoEmAceite) return;
+  const erroEl = document.getElementById('aceiteErro');
+  const codigo = document.getElementById('aceiteCodigo').value.trim();
+  const nome = document.getElementById('aceiteNome').value.trim();
+  if (!/^\d{6}$/.test(codigo)) { erroEl.textContent = 'Digite os 6 dígitos do código que enviamos por e-mail.'; erroEl.style.display = 'block'; return; }
+  if (nome.length < 3) { erroEl.textContent = 'Digite o seu nome completo.'; erroEl.style.display = 'block'; return; }
+  btn.disabled = true; btn.textContent = 'Assinando…'; erroEl.style.display = 'none';
+  try {
+    await api(`/contracts/${encodeURIComponent(contratoEmAceite.id)}/assinatura/assinar`, { method: 'POST', body: JSON.stringify({ codigo, nome, concordo: true }) });
+    fecharAceite();
+    showNotification('Contrato assinado por você. Agora a Renostter assina e o contrato fica ativo.', 'success');
+    loadContracts();
+  } catch (e) { erroEl.textContent = e.message; erroEl.style.display = 'block'; }
+  finally { btn.textContent = 'Assinar contrato'; btn.disabled = false; }
 }
 function fecharAceite() { document.getElementById('aceiteModal').classList.remove('active'); contratoEmAceite = null; }
 
 async function aceitarContrato(btn) {
   if (!contratoEmAceite || !document.getElementById('aceiteConcordo').checked) return;
+  if (contratoEmAceite.assinatura_propria) {
+    const c = contratoEmAceite;
+    btn.disabled = true; btn.textContent = 'Preparando a assinatura…';
+    try {
+      await api(`/contracts/${encodeURIComponent(c.id)}/aceitar`, { method: 'POST', body: JSON.stringify({ concordo: true }) });
+      loadContracts();
+      await abrirAssinaturaPropria(c);
+    } catch (e) { const el = document.getElementById('aceiteErro'); el.textContent = e.message; el.style.display = 'block'; }
+    finally { btn.textContent = 'Aceitar e continuar'; btn.disabled = !document.getElementById('aceiteConcordo').checked; }
+    return;
+  }
   // a aba abre ja no clique (bloqueador de pop-up); recebe o link da Autentique em seguida
   const aba = window.open('', '_blank');
   btn.disabled = true; btn.textContent = 'Preparando a assinatura…';
@@ -393,6 +460,9 @@ document.addEventListener('click', (ev) => {
   if (b.dataset.ct === 'ler' && contratoEmAceite) abrirPdfContrato(contratoEmAceite.id, false);
   if (b.dataset.ct === 'fechar') fecharAceite();
   if (b.dataset.ct === 'aceitar') aceitarContrato(b);
+  if (b.dataset.ct === 'continuar') { const c = contratos.find((x) => x.id === id); if (c) { showTab('contracts'); abrirAssinaturaPropria(c); } }
+  if (b.dataset.ct === 'codigo') pedirCodigoContrato(false);
+  if (b.dataset.ct === 'assinar') assinarContratoPropria(b);
 });
 document.getElementById('aceiteConcordo').addEventListener('change', (ev) => { document.getElementById('aceiteBtn').disabled = !ev.target.checked; });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && contratoEmAceite) fecharAceite(); });

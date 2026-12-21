@@ -425,22 +425,37 @@ input, select, textarea {
   <div class="modal">
     <h3 id="aceiteTitulo">Conferir e assinar o contrato</h3>
     <dl class="resumo-ct" id="aceiteResumo"></dl>
-    <div id="aceiteResumoIA" hidden style="background:rgba(0,174,239,.06);border:1px solid rgba(0,174,239,.25);border-radius:10px;padding:12px 14px;margin:0 0 14px;font-size:.88rem"></div>
-    <button type="button" class="btn btn-secondary" data-ct="ler" id="aceiteLer">Ler o contrato (PDF)</button>
-    <label class="concordo" for="aceiteConcordo">
-      <input type="checkbox" id="aceiteConcordo"/>
-      <span>Li o contrato e concordo com as condições. Quero assiná-lo digitalmente.</span>
-    </label>
-    <ol class="passos-ct">
-      <li>Ao continuar, você vai para a Autentique, onde assina o documento.</li>
-      <li>A Renostter também assina. Quando todos assinarem, o contrato fica ativo.</li>
-      <li>O PDF assinado aparece aqui, na aba Contratos, para baixar quando quiser.</li>
-    </ol>
-    <div class="error" id="aceiteErro" style="display:none;background:rgba(239,68,68,.1);color:var(--red);padding:10px 14px;border-radius:8px;font-size:.85rem;margin-top:12px"></div>
-    <div class="modal-footer">
-      <button type="button" class="btn btn-secondary" data-ct="fechar">Agora não</button>
-      <button type="button" class="btn" data-ct="aceitar" id="aceiteBtn" disabled>Aceitar e assinar</button>
+    <div id="aceitePasso1">
+      <div id="aceiteResumoIA" hidden style="background:rgba(0,174,239,.06);border:1px solid rgba(0,174,239,.25);border-radius:10px;padding:12px 14px;margin:0 0 14px;font-size:.88rem"></div>
+      <button type="button" class="btn btn-secondary" data-ct="ler" id="aceiteLer">Ler o contrato (PDF)</button>
+      <label class="concordo" for="aceiteConcordo">
+        <input type="checkbox" id="aceiteConcordo"/>
+        <span>Li o contrato e concordo com as condições. Quero assiná-lo digitalmente.</span>
+      </label>
+      <ol class="passos-ct" id="aceitePassos">
+        <li>Ao continuar, você vai para a Autentique, onde assina o documento.</li>
+        <li>A Renostter também assina. Quando todos assinarem, o contrato fica ativo.</li>
+        <li>O PDF assinado aparece aqui, na aba Contratos, para baixar quando quiser.</li>
+      </ol>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-ct="fechar">Agora não</button>
+        <button type="button" class="btn" data-ct="aceitar" id="aceiteBtn" disabled>Aceitar e assinar</button>
+      </div>
     </div>
+    <div id="aceitePasso2" hidden>
+      <p style="margin:0 0 10px;font-size:.92rem">Para assinar, confirme com o código de 6 dígitos que enviamos para <strong id="aceiteEmailMascara">o seu e-mail</strong>. O código vale por 10 minutos.</p>
+      <button type="button" class="btn btn-secondary" data-ct="ler">Reler o contrato (PDF)</button>
+      <label for="aceiteCodigo" style="display:block;margin:14px 0 4px;font-size:.85rem">Código recebido por e-mail</label>
+      <input id="aceiteCodigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border);font-size:1.1rem;letter-spacing:.3em"/>
+      <label for="aceiteNome" style="display:block;margin:12px 0 4px;font-size:.85rem">Seu nome completo</label>
+      <input id="aceiteNome" type="text" autocomplete="name" placeholder="Nome de quem assina" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border)"/>
+      <p style="margin:12px 0 0;font-size:.8rem;color:var(--text-secondary)">Ao assinar, você confirma que leu e concorda com o contrato. Registramos data, hora e IP. Depois, a Renostter assina e o contrato fica ativo; o PDF assinado aparece na aba Contratos.</p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-ct="codigo" id="aceiteNovoCodigo">Enviar novo código</button>
+        <button type="button" class="btn" data-ct="assinar" id="aceiteAssinarBtn">Assinar contrato</button>
+      </div>
+    </div>
+    <div class="error" id="aceiteErro" style="display:none;background:rgba(239,68,68,.1);color:var(--red);padding:10px 14px;border-radius:8px;font-size:.85rem;margin-top:12px"></div>
   </div>
 </div>
 

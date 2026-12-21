@@ -46,6 +46,23 @@ router.post('/:id/assinar', rota((req) => A.assinar(db, req.params.id, tenantDe(
     ip: ipDe(req), userAgent: req.headers['user-agent'],
 })));
 
+router.get('/:id/contrato', async (req, res) => {
+    try {
+        const d = await A.abrir(db, req.params.id, tenantDe(req), usuarioId(req));
+        const ehAdmin = ['admin', 'superadmin'].includes(req.auditInfo?.role);
+        if (!d.envolvido && !ehAdmin) return res.status(403).json({ success: false, error: 'Sem permissão para este documento.' });
+        const { buffer, nome } = await A.pdfDoContrato(db, req.params.id, tenantDe(req));
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="${nome}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.send(buffer);
+    } catch (e) {
+        if (e instanceof A.ErroAssinatura) return res.status(e.status).json({ success: false, error: e.message });
+        console.error('[assinaturas/contrato]', e);
+        res.status(500).json({ success: false, error: 'Erro ao abrir o contrato.' });
+    }
+});
+
 router.get('/:id/pdf', async (req, res) => {
     try {
         const d = await A.abrir(db, req.params.id, tenantDe(req), usuarioId(req));

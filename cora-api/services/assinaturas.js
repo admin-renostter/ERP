@@ -53,7 +53,9 @@ function publico(doc, sigs, usuarioId) {
     };
 }
 
-async function criar(db, { tenant = 'tnt_default', titulo, tipo = 'interno', conteudo, signatarios, referencia, criadoPor }) {
+const ehPortal = (id) => String(id || '').startsWith('portal:');
+
+async function criar(db, { tenant = 'tnt_default', titulo, tipo = 'interno', conteudo, signatarios, referencia, criadoPor, hashFixo = null }) {
     if (!titulo || !String(titulo).trim()) throw new ErroAssinatura('Informe o título do documento.');
     if (!conteudo || !String(conteudo).trim()) throw new ErroAssinatura('O documento precisa ter texto.');
     if (!Array.isArray(signatarios) || !signatarios.length) throw new ErroAssinatura('Informe ao menos um signatário.');
@@ -61,14 +63,14 @@ async function criar(db, { tenant = 'tnt_default', titulo, tipo = 'interno', con
     await db.dbRun(
         `INSERT INTO documentos_assinatura (id, tenant_id, titulo, tipo, conteudo, versao, hash_conteudo, status, referencia_tipo, referencia_id, criado_por, criado_em)
          VALUES (?, ?, ?, ?, ?, 1, ?, 'rascunho', ?, ?, ?, ?)`,
-        [id, tenant, String(titulo).trim(), tipo, String(conteudo).trim(), hashConteudo(titulo, conteudo),
+        [id, tenant, String(titulo).trim(), tipo, String(conteudo).trim(), hashFixo || hashConteudo(titulo, conteudo),
             referencia?.tipo || null, referencia?.id || null, criadoPor || null, iso()],
     );
     let ordem = 0;
     for (const s of signatarios) {
         ordem++;
         let nome = s.nome; let email = s.email;
-        if (s.usuario_id) {
+        if (s.usuario_id && !ehPortal(s.usuario_id)) {
             const u = await db.dbGet(`SELECT id, nome, email FROM usuarios WHERE id = ?`, [s.usuario_id]);
             if (!u) throw new ErroAssinatura(`Usuário do signatário ${ordem} não existe.`);
             nome = nome || u.nome; email = email || u.email;
@@ -86,6 +88,7 @@ async function editar(db, id, tenant, { titulo, conteudo }, { mailer } = {}) {
     const { doc, sigs } = await carregar(db, id, tenant);
     if (doc.status === 'concluido') throw new ErroAssinatura('Documento já assinado por todos: crie uma nova versão como outro documento.', 409);
     if (doc.status === 'cancelado') throw new ErroAssinatura('Documento cancelado.', 409);
+    if (doc.referencia_tipo === 'contrato') throw new ErroAssinatura('O texto de um contrato não se edita aqui: cancele o envio no contrato e envie de novo.', 409);
     const novoTitulo = (titulo ?? doc.titulo).trim();
     const novoConteudo = (conteudo ?? doc.conteudo).trim();
     const novoHash = hashConteudo(novoTitulo, novoConteudo);
@@ -167,7 +170,7 @@ async function trocarSignatario(db, id, tenant, signatarioId, { usuarioId, nome,
 async function avisarPrimeiro(db, id, tenant, mailer, motivo) {
     const { doc, sigs } = await carregar(db, id, tenant);
     const proximo = sigs.find((s) => s.status !== 'assinado');
-    if (!proximo || !proximo.email) return;
+    if (!proximo || !proximo.email || ehPortal(proximo.usuario_id)) return;
     const m = mailer || mailerPadrao();
     const texto = `${motivo || `Há um documento para você assinar no ERP: "${doc.titulo}".`}\n\nEntre no ERP; o aviso "Documentos para assinar" abre o documento, que você lê e assina na mesma janela. O e-mail não traz link de assinatura de propósito.`;
     await m.enviarEmail({ to: proximo.email, subject: `Documento para assinar: ${doc.titulo}`, text: texto, html: `<p>${texto.replace(/\n\n/g, '</p><p>').replace(/&/g, '&amp;')}</p>` });
@@ -324,12 +327,12 @@ function codigoVerificacaoDe(doc, sigs) {
     return sha256(base).slice(0, 16).toUpperCase().replace(/(.{4})/g, '$1-').slice(0, 19);
 }
 
-async function gerarPdf(doc, sigs, codigoVerificacao, eventos = []) {
-    const pdf = await PDFDocument.create();
+async function gerarPdf(doc, sigs, codigoVerificacao, eventos = [], base = null) {
+    const pdf = base ? await PDFDocument.load(base) : await PDFDocument.create();
     const fonte = await pdf.embedFont(StandardFonts.Helvetica);
     const negrito = await pdf.embedFont(StandardFonts.HelveticaBold);
     const L = 595.28; const A = 841.89; const M = 56; const largura = L - 2 * M;
-    let pagina = pdf.addPage([L, A]); let y = A - M;
+    let pagina = base ? null : pdf.addPage([L, A]); let y = A - M;
     const nova = () => { pagina = pdf.addPage([L, A]); y = A - M; };
     const escrever = (texto, { tam = 10.5, f = fonte, cor = rgb(0.1, 0.1, 0.1), espaco = 4, indent = 0 } = {}) => {
         for (const linha of quebrar(f, texto, tam, largura - indent)) {
@@ -338,7 +341,7 @@ async function gerarPdf(doc, sigs, codigoVerificacao, eventos = []) {
             y -= tam + espaco;
         }
     };
-    for (const bruta of String(doc.conteudo).split('\n')) {
+    for (const bruta of (base ? [] : String(doc.conteudo).split('\n'))) {
         const l = bruta.trimEnd();
         if (l.startsWith('# ')) { y -= 6; escrever(l.slice(2), { tam: 16, f: negrito, espaco: 6 }); }
         else if (l.startsWith('## ')) { y -= 4; escrever(l.slice(3), { tam: 12.5, f: negrito, espaco: 5 }); }
@@ -353,9 +356,9 @@ async function gerarPdf(doc, sigs, codigoVerificacao, eventos = []) {
     y -= 8;
     for (const s of sigs) {
         escrever(`${s.ordem}. ${s.papel || 'Signatário'}: ${s.nome_digitado || s.nome}`, { f: negrito, espaco: 3 });
-        escrever(`Usuário do ERP: ${s.nome} (${s.email})`, { tam: 9.5, espaco: 2, indent: 14 });
+        escrever(`${ehPortal(s.usuario_id) ? 'Cliente (portal)' : 'Usuário do ERP'}: ${s.nome} (${s.email})`, { tam: 9.5, espaco: 2, indent: 14 });
         escrever(`Assinado em ${s.assinado_em} (UTC) - IP ${s.ip || 'n/d'}`, { tam: 9.5, espaco: 2, indent: 14 });
-        escrever(`Confirmação: código de uso único enviado ao e-mail do usuário; leitura do texto até o fim em ${s.leu_ate_fim_em}.`, { tam: 9, espaco: 2, indent: 14 });
+        escrever(`Confirmação: código de uso único enviado ao e-mail do signatário; ${base ? 'ciência do documento' : 'leitura do texto até o fim'} em ${s.leu_ate_fim_em}.`, { tam: 9, espaco: 2, indent: 14 });
         y -= 8;
     }
     if (eventos.length) {
@@ -365,7 +368,7 @@ async function gerarPdf(doc, sigs, codigoVerificacao, eventos = []) {
     }
     escrever(`Código de verificação: ${codigoVerificacao}`, { f: negrito });
     escrever('Assinatura eletrônica simples (Lei 14.063/2020), feita dentro do ERP Renostter. As partes reconhecem estes registros como prova da autoria e da integridade do documento.', { tam: 8.5 });
-    pdf.setTitle(limpar(doc.titulo));
+    if (!base) pdf.setTitle(limpar(doc.titulo));
     pdf.setProducer('ERP Renostter');
     return Buffer.from(await pdf.save());
 }
@@ -374,11 +377,20 @@ async function concluir(db, id, tenant, { agora, mailer } = {}) {
     const { doc, sigs } = await carregar(db, id, tenant);
     const codigo = codigoVerificacaoDe(doc, sigs);
     const eventos = await db.dbAll(`SELECT quando, evento, detalhe FROM documento_eventos WHERE documento_id = ? AND evento = 'troca_signatario' ORDER BY quando`, [id]);
-    const buf = await gerarPdf(doc, sigs, codigo, eventos);
+    let base = null;
+    if (doc.referencia_tipo === 'contrato') {
+        const e = await db.dbGet(`SELECT conteudo_base64 FROM contrato_documentos WHERE contrato_id = ? AND tipo = 'enviado' ORDER BY criado_em DESC, id DESC LIMIT 1`, [doc.referencia_id]);
+        if (e) base = Buffer.from(e.conteudo_base64, 'base64');
+    }
+    const buf = await gerarPdf(doc, sigs, codigo, eventos, base);
     await db.dbRun(
         `UPDATE documentos_assinatura SET status = 'concluido', concluido_em = ?, pdf_base64 = ?, pdf_sha256 = ?, codigo_verificacao = ? WHERE id = ?`,
         [iso(agora), buf.toString('base64'), sha256(buf), codigo, id],
     );
+    if (doc.referencia_tipo === 'contrato') {
+        // contrato de cliente: ativa o contrato (cobrança, visitas, CRM, implantação)
+        await require('./contratos/assinatura').concluirPropria(db, { contratoId: doc.referencia_id, pdf: buf, documentoId: id });
+    }
     const m = mailer || mailerPadrao();
     const nomeArq = `${limpar(doc.titulo).replace(/[^A-Za-z0-9 ._-]/g, '').trim().replace(/\s+/g, '-') || 'documento'}-assinado.pdf`;
     for (const s of sigs) {
@@ -392,6 +404,15 @@ async function concluir(db, id, tenant, { agora, mailer } = {}) {
     }
 }
 
+/** PDF do contrato que está sendo assinado (o mesmo que o cliente aceitou). */
+async function pdfDoContrato(db, id, tenant) {
+    const { doc } = await carregar(db, id, tenant);
+    if (doc.referencia_tipo !== 'contrato') throw new ErroAssinatura('Este documento não é um contrato de cliente.', 404);
+    const e = await db.dbGet(`SELECT conteudo_base64 FROM contrato_documentos WHERE contrato_id = ? AND tipo = 'enviado' ORDER BY criado_em DESC, id DESC LIMIT 1`, [doc.referencia_id]);
+    if (!e) throw new ErroAssinatura('O PDF do contrato não está disponível.', 404);
+    return { buffer: Buffer.from(e.conteudo_base64, 'base64'), nome: `contrato-${doc.referencia_id}.pdf` };
+}
+
 async function baixarPdf(db, id, tenant) {
     const { doc } = await carregar(db, id, tenant);
     if (doc.status !== 'concluido' || !doc.pdf_base64) throw new ErroAssinatura('O PDF assinado só existe depois de todas as assinaturas.', 409);
@@ -399,7 +420,8 @@ async function baixarPdf(db, id, tenant) {
 }
 
 module.exports = {
+    ehPortal, carregar,
     ErroAssinatura, CODIGO_VALIDADE_MIN, CODIGO_MAX_TENTATIVAS, CODIGO_ESPERA_SEG,
     hashConteudo, criar, editar, trocarSignatario, enviar, cancelar, listar, pendentesDoUsuario, abrir,
-    registrarLeitura, pedirCodigo, assinar, baixarPdf, gerarPdf,
+    registrarLeitura, pedirCodigo, assinar, baixarPdf, pdfDoContrato, gerarPdf,
 };

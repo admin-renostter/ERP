@@ -54,6 +54,18 @@
     });
   }
 
+  function abrirContrato(id) {
+    var aba = window.open('', '_blank');
+    return fetch('/api/assinaturas/' + encodeURIComponent(id) + '/contrato').then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'Não consegui abrir o contrato.'); });
+      return r.blob();
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      if (aba) aba.location.href = url; else window.open(url, '_blank');
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    }).catch(function (e) { if (aba) aba.close(); throw e; });
+  }
+
   function abrir(id, opcoes) {
     opcoes = opcoes || {};
     var fundo = el('div', 'as-fundo');
@@ -108,6 +120,9 @@
         var b = el('button', cls, rotulo); b.type = 'button'; b.addEventListener('click', fn); botoes.appendChild(b); return b;
       }
 
+      if (d.referencia_tipo === 'contrato') {
+        botao('Abrir o contrato (PDF)', 'btn btn-ghost btn-sm', function () { abrirContrato(id).catch(function (e) { msg.textContent = e.message; msg.className = 'as-estado erro'; }); });
+      }
       if (d.status === 'concluido') {
         msg.textContent = 'Documento assinado por todos. O PDF foi gerado e está guardado no ERP. Código de verificação: ' + (d.codigo_verificacao || '');
         msg.className = 'as-estado ok';
