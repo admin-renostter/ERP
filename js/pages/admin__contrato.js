@@ -39,7 +39,8 @@
 
   /* ---------- render ---------- */
   // so o rascunho e editado; aguardando aprovacao ou pronto voltam para rascunho pelo botao Devolver
-  const podeEditar = () => !!(p && p.contrato.status === E.RASC);
+  let editando = false; // "Editar contrato" em Aguardando aprovação / Pronto para envio: salvar volta para rascunho
+  const podeEditar = () => !!(p && (p.contrato.status === E.RASC || (editando && [E.AGUARD, E.PRONTO].includes(p.contrato.status))));
   const classeEstado = (s) => ({ [E.RASC]: 'e-rascunho', [E.AGUARD]: 'e-aguardando', [E.PRONTO]: 'e-pronto', [E.ENV]: 'e-pronto', [E.ASS]: 'e-aguardando', [E.ATIVO]: 'e-ativo', [E.CANC]: 'e-cancelado' })[s] || 'e-rascunho';
 
   function render() {
@@ -131,34 +132,36 @@
 
   function acoes() {
     const s = p.contrato.status, bloq = p.validacao.bloqueios.length;
-    if (s === E.RASC) return `<div class="linha"><button class="btn sec" data-acao="salvar">Salvar</button><button class="btn" data-acao="submeter" ${bloq ? 'title="Resolva as pendências em vermelho"' : ''}>Salvar e submeter</button></div>
+    if (s === E.RASC || podeEditar()) return `<div class="linha"><button class="btn sec" data-acao="salvar">Salvar</button><button class="btn" data-acao="submeter" ${bloq ? 'title="Resolva as pendências em vermelho"' : ''}>Salvar e submeter</button></div>
       <p class="legenda">Ao submeter, o ERP confere tudo. Com desconto acima da alçada vai para aprovação; sem nada a aprovar fica pronto para envio.</p>`;
     if (s === E.AGUARD) return `<div class="info">Aguardando aprovação de Admin:<br>${p.aprovacaoPedida.map((x) => '• ' + esc(x.msg)).join('<br>')}</div>
       <label>Observação (opcional na aprovação, obrigatória ao devolver)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
       <div class="linha"><button class="btn ok" data-acao="aprovar">Aprovar</button><button class="btn perigo" data-acao="devolver">Devolver para rascunho</button></div>
-      <p class="legenda">Quem submeteu não aprova; o Super Admin aprova qualquer contrato. Para mudar algo, devolva para rascunho.</p>`;
+      <p class="legenda">Quem submeteu não aprova; o Super Admin aprova qualquer contrato.</p>
+      <div class="linha"><button class="btn sec" data-acao="editar">Editar contrato</button></div>`;
     const uso = p.assinatura && p.assinatura.uso;
     const linhaUso = uso ? `<p class="legenda">Autentique (plano grátis): ${uso.usados} de ${uso.limite} documentos usados neste mês, somando RH.</p>` : '';
     const email = p.cliente && p.cliente.email ? esc(p.cliente.email) : 'o e-mail do cliente';
     if (s === E.PRONTO) return `<div class="info">Pronto para o cliente. <b>Enviar ao cliente</b> deixa o contrato no Portal do Cliente e avisa ${email}. Quando ele aceitar, vai para a assinatura digital na Autentique; assinado por todos, o contrato fica ativo e o PDF assinado aparece no portal.</div>
       <div class="linha"><button class="btn ok" data-acao="enviar-cliente">Enviar ao cliente</button></div>${linhaUso}
       <label>Observação<textarea id="f-nota" maxlength="1000" style="min-height:60px" placeholder="ex.: assinado em papel em 28/11"></textarea></label>
-      <div class="linha"><button class="btn sec" data-acao="ativar">Ativar (assinado em papel)</button><button class="btn perigo" data-acao="devolver">Devolver</button></div>`;
+      <div class="linha"><button class="btn sec" data-acao="editar">Editar contrato</button><button class="btn sec" data-acao="ativar">Ativar (assinado em papel)</button><button class="btn perigo" data-acao="devolver">Devolver</button></div>`;
     if (s === E.ENV) return `<div class="info">Disponível no portal para <b>${esc(p.contrato.enviado_para || '')}</b> desde ${esc(quando(p.contrato.enviado_em))}. Aguardando o cliente conferir e clicar em <b>Aceitar e assinar</b>. Sem resposta em ${(p.assinatura && p.assinatura.prazoDias) || 10} dias, volta para "Pronto para envio".</div>
       ${p.contrato.assinatura_erro ? `<div class="info" style="background:var(--red-dim)">Última tentativa de abrir a assinatura falhou: ${esc(p.contrato.assinatura_erro)}</div>` : ''}
       <div class="linha"><button class="btn sec" data-acao="reenviar-email">Reenviar e-mail</button><button class="btn sec" data-acao="doc-enviado">PDF enviado</button></div>
-      <label>Motivo (para cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
-      <div class="linha"><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>${linhaUso}`;
+      <label>Motivo (para editar ou cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
+      <div class="linha"><button class="btn" data-acao="editar">Editar contrato</button><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>
+      <p class="legenda">Editar cancela o envio, avisa o cliente por e-mail e abre o contrato para ajustes.</p>${linhaUso}`;
     if (s === E.ASS) {
       const a = p.assinatura && p.assinatura.aceite;
-      return `<div class="info">Cliente aceitou${a ? ` em ${esc(quando(a.em))} (${esc(a.email || '')}${a.ip ? ', IP ' + esc(a.ip) : ''})` : ''}. Aguardando as assinaturas na Autentique. O contrato fica ativo sozinho quando todos assinarem.</div>
+      return `<div class="info">Cliente aceitou${a ? ` em ${esc(quando(a.em))} (${esc(a.email || '')}${a.ip ? ', IP ' + esc(a.ip) : ''})` : ''}. Aguardando as assinaturas (a do cliente e a da Renostter). O contrato fica ativo sozinho quando todos assinarem.</div>
       <div class="linha"><button class="btn" data-acao="verificar">Verificar assinatura agora</button><button class="btn sec" data-acao="doc-enviado">PDF enviado</button></div>
-      <label>Motivo (para cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
-      <div class="linha"><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>
-      <p class="legenda">Cancelar invalida o link de assinatura e volta para "Pronto para envio".</p>`;
+      <label>Motivo (para editar ou cancelar o envio)<textarea id="f-nota" maxlength="1000" style="min-height:60px"></textarea></label>
+      <div class="linha"><button class="btn" data-acao="editar">Editar contrato</button><button class="btn perigo" data-acao="cancelar-envio">Cancelar envio</button></div>
+      <p class="legenda">Editar ou cancelar invalida o aceite e as assinaturas em andamento (o cliente é avisado ao editar).</p>`;
     }
-    if (s === E.ATIVO && p.contrato.assinado_em) return `<div class="info">Assinado digitalmente em ${esc(quando(p.contrato.assinado_em))}. O PDF assinado está no portal do cliente.</div>${p.contrato.assinatura_erro ? `<div class="info" style="background:var(--red-dim)">${esc(p.contrato.assinatura_erro)}</div>` : ''}`;
-    return `<p class="legenda">Contrato ${esc(s.toLowerCase())}. Alterações em contrato ativo serão feitas por aditivo (fase 4).</p>`;
+    if (s === E.ATIVO && p.contrato.assinado_em) return `<div class="info">Assinado digitalmente em ${esc(quando(p.contrato.assinado_em))}. O PDF assinado está no portal do cliente.</div><div class="linha"><button class="btn" data-acao="editar-ativo">Editar contrato (termo aditivo)</button></div><p class="legenda">O contrato assinado não é sobrescrito: a alteração vira um termo aditivo, que o cliente aceita no portal.</p>${p.contrato.assinatura_erro ? `<div class="info" style="background:var(--red-dim)">${esc(p.contrato.assinatura_erro)}</div>` : ''}`;
+    return `<p class="legenda">Contrato ${esc(s.toLowerCase())}. Para alterar, use o termo aditivo.</p><div class="linha"><button class="btn" data-acao="editar-ativo">Editar contrato (termo aditivo)</button></div>`;
   }
 
   /* ---------- acoes ---------- */
@@ -211,6 +214,19 @@
       if (nome === 'reenviar-email') {
         const r = await api(`/api/contratos/${encodeURIComponent(id)}/reenviar-email`, { method: 'POST' }); p = r; render();
         toast(r.email === 'smtp' ? 'E-mail reenviado.' : 'O e-mail não saiu (SMTP).', r.email !== 'smtp');
+      }
+      if (nome === 'editar') {
+        if ([E.AGUARD, E.PRONTO].includes(p.contrato.status)) { editando = true; render(); toast('Contrato aberto para edição. Ao salvar, volta para rascunho.'); return; }
+        if (!window.confirm('Editar o contrato? O envio e as assinaturas em andamento serão cancelados e o cliente será avisado por e-mail.')) return;
+        const r = await api(`/api/contratos/${encodeURIComponent(id)}/reabrir-edicao`, { method: 'POST', body: JSON.stringify({ motivo: nota() }) });
+        p = r; editando = true; render();
+        toast(r.email === 'smtp' ? 'Contrato aberto para edição. O cliente foi avisado por e-mail.' : 'Contrato aberto para edição. O e-mail ao cliente não saiu: avise-o por outro meio.', r.email !== 'smtp');
+      }
+      if (nome === 'editar-ativo') {
+        const botao = document.querySelector('[data-alt="novo"][data-tipo="aditivo"]');
+        if (botao && !botao.disabled) { botao.scrollIntoView({ behavior: 'smooth', block: 'center' }); botao.click(); }
+        else toast('Já existe um termo aditivo em andamento neste contrato: abra-o na seção de alterações.', true);
+        return;
       }
       if (nome === 'cancelar-envio') {
         if (!window.confirm('Cancelar o envio? O link de assinatura deixa de valer e o contrato volta para "Pronto para envio".')) return;

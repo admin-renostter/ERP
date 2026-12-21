@@ -243,6 +243,8 @@ async function getContracts(portalUserId) {
                 frequencia_cobranca as periodicidade, titulo, observacoes,
                 renovacao_automatica, enviado_em, assinado_em,
                 CASE WHEN status = 'Em assinatura' THEN autentique_link_cliente END AS link_assinatura,
+                CASE WHEN status = 'Em assinatura' THEN assinatura_modo END AS assinatura_modo,
+                CASE WHEN status = 'Em assinatura' AND assinatura_modo = 'propria' THEN (SELECT 1 FROM documento_signatarios s WHERE s.documento_id = contratos.assinatura_documento_id AND s.usuario_id LIKE 'portal:%' AND s.status = 'assinado' LIMIT 1) END AS cliente_assinou,
                 (SELECT COUNT(*) FROM contrato_documentos d WHERE d.contrato_id = contratos.id AND d.tipo = 'assinado') AS tem_assinado
          FROM contratos
          WHERE cliente_id = ?

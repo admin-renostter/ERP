@@ -403,6 +403,8 @@ const STATEMENTS = [
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS autentique_criado_em TIMESTAMP`,
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinado_em TIMESTAMP`,
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_erro TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_modo TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_documento_id TEXT`,
     `CREATE INDEX IF NOT EXISTS idx_contratos_autentique ON contratos(autentique_document_id)`,
     `CREATE TABLE IF NOT EXISTS contrato_documentos (
         id TEXT PRIMARY KEY,

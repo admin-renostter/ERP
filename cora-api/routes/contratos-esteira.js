@@ -11,6 +11,7 @@
  *   Fase 3 (assinatura digital):
  *   POST /api/contratos/:id/enviar-cliente          disponibiliza no portal do cliente e manda o e-mail
  *   POST /api/contratos/:id/reenviar-email          reenvia o e-mail (novo link de senha se ainda nao entrou)
+ *   POST /api/contratos/:id/reabrir-edicao {motivo} cancela envio/assinaturas, avisa o cliente e deixa editar
  *   POST /api/contratos/:id/cancelar-envio {motivo} volta para "Pronto para envio" e cancela na Autentique
  *   POST /api/contratos/:id/verificar-assinatura    confere na Autentique agora
  *   GET  /api/contratos/:id/documento/:tipo         PDF guardado: enviado | assinado
@@ -109,6 +110,10 @@ router.post('/:id/reenviar-email', EQUIPE, rota(async (req, tenant, usuario) => 
 router.post('/:id/cancelar-envio', EQUIPE, rota(async (req, tenant, usuario) => {
     const r = await Assinatura.cancelarEnvio(db, tenant, req.params.id, usuario, req.body?.motivo);
     return comAssinatura(r.painel);
+}));
+router.post('/:id/reabrir-edicao', EQUIPE, rota(async (req, tenant, usuario) => {
+    const r = await Assinatura.reabrirParaEdicao(db, tenant, req.params.id, usuario, req.body?.motivo);
+    return { ...(await comAssinatura(r.painel)), email: r.email };
 }));
 router.post('/:id/verificar-assinatura', EQUIPE, rota(async (req, tenant) => {
     const r = await Assinatura.verificar(db, tenant, req.params.id);

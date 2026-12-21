@@ -165,7 +165,11 @@ router.get('/me', portalAuthMiddleware, asyncHandler(async (req, res) => {
 
 router.get('/contracts', portalAuthMiddleware, asyncHandler(async (req, res) => {
     const contracts = await PortalService.getContracts(req.portalUser.id);
-    return res.json({ success: true, data: contracts, total: contracts.length });
+    // o aceite de contrato novo vai por assinatura própria (dentro do ERP) quando há quem assine pela Renostter
+    let propria = false;
+    try { propria = !!(await Assinatura.representantePropria(require('../database'))); } catch (_) { /* usa a Autentique */ }
+    const data = contracts.map((c) => (c.status === 'Enviado' ? { ...c, assinatura_propria: propria } : c));
+    return res.json({ success: true, data, total: data.length });
 }));
 
 /** Fase 3: PDF do contrato (o assinado, ou o enviado para aceite). */
@@ -200,6 +204,31 @@ router.post('/contracts/:id/aceitar', portalAuthMiddleware, asyncHandler(async (
         if (!e.status) console.error('[portal] aceite do contrato falhou:', e);
         return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Não foi possível concluir agora. Tente de novo.', code: e.code });
     }
+}));
+
+/* ---------- Assinatura própria do contrato (cliente assina no portal, com código por e-mail) ---------- */
+function respostaAssinaturaPropria(res, e) {
+    const status = e.status || e.statusCode || 500;
+    if (!e.status && !e.statusCode) console.error('[portal] assinatura do contrato falhou:', e);
+    return res.status(status).json({ success: false, error: (e.status || e.statusCode) ? e.message : 'Não foi possível concluir agora. Tente de novo.', code: e.code });
+}
+router.get('/contracts/:id/assinatura', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try { return res.json({ success: true, data: await Assinatura.situacaoPropria(require('../database'), req.portalUser.cliente_id, req.params.id) }); }
+    catch (e) { return respostaAssinaturaPropria(res, e); }
+}));
+router.post('/contracts/:id/assinatura/codigo', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try { return res.json({ success: true, data: await Assinatura.pedirCodigoPropria(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id }) }); }
+    catch (e) { return respostaAssinaturaPropria(res, e); }
+}));
+router.post('/contracts/:id/assinatura/assinar', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const b = req.body || {};
+        const r = await Assinatura.assinarPropria(require('../database'), {
+            portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id,
+            codigo: b.codigo, nomeDigitado: b.nome, concordo: b.concordo === true, ip: getClientIp(req), userAgent: req.headers['user-agent'],
+        });
+        return res.json({ success: true, data: r });
+    } catch (e) { return respostaAssinaturaPropria(res, e); }
 }));
 
 /* ---------- Contratos fase 4: termos aditivos, renovação, reajuste e pedidos de serviço ---------- */

@@ -128,14 +128,14 @@ function emailDoEnvio({ contrato, cliente, acesso }) {
 <p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
 <h2 style="margin:4px 0 12px">Seu contrato está pronto</h2>
 <p>Olá${nome ? `, ${esc(nome)}` : ''}.</p>
-<p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b>: você será levado à Autentique para a assinatura digital.</p>
+<p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b> para fazer a assinatura digital.</p>
 <p>${passo}</p>
 <p style="margin:24px 0"><a href="${esc(link)}" style="background:#0088cc;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">${acesso.convite ? 'Criar senha e ver o contrato' : 'Abrir o portal'}</a></p>
 <p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${PRAZO_DIAS} dias.</p>
 </div>`;
     const text = `Seu contrato ${contrato.id} está disponível no Portal do Cliente Renostter.\n\n`
         + `${acesso.convite ? `Crie sua senha (vale por ${CONVITE_DIAS} dias): ${link}` : `Entre no portal: ${link}`}\nLogin: ${acesso.usuario.email}\n\n`
-        + 'Confira o documento e clique em "Aceitar e assinar" para assinar digitalmente pela Autentique.';
+        + 'Confira o documento e clique em "Aceitar e assinar" para assinar digitalmente.';
     return { to: acesso.usuario.email, subject, html, text };
 }
 
@@ -156,7 +156,7 @@ async function enviarAoCliente(db, tenant, id, usuario = {}) {
     // reserva: dois cliques não mandam dois e-mails
     const u = await db.dbRun(
         `UPDATE contratos SET status = ?, enviado_em = CURRENT_TIMESTAMP, enviado_para = ?, aceite_json = NULL, autentique_document_id = NULL,
-         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, assinatura_modo = NULL, assinatura_documento_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
         [ESTADOS.ENVIADO, acesso.usuario.email, id, ESTADOS.PRONTO],
     );
     if (!u.changes) throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
@@ -195,12 +195,13 @@ async function cancelarNaAutentique(documentoId) {
 /** Volta para "Pronto para envio" (cancelar envio, recusa, prazo vencido). Cancela o documento na Autentique. */
 async function voltarParaPronto(db, tenant, contrato, tipoEvento, { usuario = {}, nota = null } = {}) {
     const u = await db.dbRun(
-        `UPDATE contratos SET status = ?, autentique_document_id = NULL, autentique_link_cliente = NULL, updated_at = CURRENT_TIMESTAMP
+        `UPDATE contratos SET status = ?, autentique_document_id = NULL, autentique_link_cliente = NULL, assinatura_modo = NULL, assinatura_documento_id = NULL, updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND status IN (?, ?)`,
         [ESTADOS.PRONTO, contrato.id, ESTADOS.ENVIADO, ESTADOS.ASSINATURA],
     );
     if (!u.changes) return { resultado: 'ignorado' };
     await cancelarNaAutentique(contrato.autentique_document_id);
+    await cancelarPropria(db, tenant, contrato);
     if (['recusado', 'expirado'].includes(tipoEvento)) await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: tipoEvento });
     await Esteira.registrarEvento(db, tenant, contrato.id, tipoEvento, { de: contrato.status, para: ESTADOS.PRONTO, usuario, nota });
     return { resultado: tipoEvento };
@@ -211,6 +212,42 @@ async function cancelarEnvio(db, tenant, id, usuario = {}, motivo = '') {
     if (![ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(p.contrato.status)) throw erro('ESTADO_INVALIDO', 'Este contrato não está enviado ao cliente.', 409);
     await voltarParaPronto(db, tenant, p.contrato, 'envio_cancelado', { usuario, nota: String(motivo || '').trim() || 'Envio cancelado pela equipe.' });
     return { painel: await Esteira.painel(db, tenant, id) };
+}
+
+/**
+ * "Editar contrato" em qualquer etapa antes de ficar Ativo.
+ * Enviado/Em assinatura: cancela o envio e as assinaturas abertas, avisa o cliente e deixa o contrato editável.
+ * Rascunho/Aguardando/Pronto: já são editáveis. Ativo: só por termo aditivo.
+ */
+async function reabrirParaEdicao(db, tenant, id, usuario = {}, motivo = '') {
+    const p = await Esteira.painel(db, tenant, id);
+    const c = p.contrato;
+    if ([ESTADOS.RASCUNHO, ESTADOS.AGUARDANDO, ESTADOS.PRONTO].includes(c.status)) return { painel: p, email: null, jaEditavel: true };
+    if (![ESTADOS.ENVIADO, ESTADOS.ASSINATURA].includes(c.status)) {
+        throw erro('ESTADO_INVALIDO', c.status === ESTADOS.ATIVO ? 'Contrato ativo é alterado por termo aditivo: o contrato assinado não é sobrescrito.' : `Contrato "${c.status}" não é editado por aqui.`, 409);
+    }
+    const m = String(motivo || '').trim();
+    if (m.length < 5) throw erro('MOTIVO_OBRIGATORIO', 'Conte o motivo da edição (mín. 5 letras): ele fica no histórico e vai no aviso ao cliente.', 422);
+    const r = await voltarParaPronto(db, tenant, c, 'edicao_reaberta', { usuario, nota: `Reaberto para edição. Motivo: ${m}` });
+    if (r.resultado === 'ignorado') throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
+    let mail = { mode: 'sem_email' };
+    const para = String(c.enviado_para || '').trim().toLowerCase();
+    if (EMAIL_RE.test(para)) {
+        const cliente = await db.dbGet(`SELECT nome FROM clientes WHERE id = ?`, [c.cliente_id]);
+        const nome = String((cliente && cliente.nome) || '').trim();
+        const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#12303f">
+<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
+<h2 style="margin:4px 0 12px">Estamos ajustando o seu contrato</h2>
+<p>Olá${nome ? `, ${esc(nome)}` : ''}.</p>
+<p>O contrato <b>${esc(c.id)}</b> foi reaberto para ajustes. O aceite e a assinatura que estavam em andamento <b>não valem mais</b>, e não é preciso fazer nada agora.</p>
+<p><b>Motivo:</b> ${esc(m)}</p>
+<p>Assim que o contrato estiver revisado, você recebe um novo e-mail para conferir e assinar.</p>
+</div>`;
+        const text = `Olá${nome ? ', ' + nome : ''}. O contrato ${c.id} foi reaberto para ajustes. O aceite e a assinatura em andamento não valem mais; não é preciso fazer nada agora.\nMotivo: ${m}\nAssim que estiver revisado, você recebe um novo e-mail para conferir e assinar.`;
+        mail = await enviarEmailSeguro({ to: para, subject: `Contrato ${c.id}: estamos fazendo ajustes`, html, text });
+        await Esteira.registrarEvento(db, tenant, id, 'cliente_avisado_edicao', { usuario, nota: `Aviso ao cliente (${para}): ${rotuloEmail(mail)}.` });
+    }
+    return { painel: await Esteira.painel(db, tenant, id), email: mail.mode };
 }
 
 /* ---------- portal: o cliente confere e aceita ---------- */
@@ -240,6 +277,7 @@ async function pdfParaCliente(db, clienteId, id) {
 async function aceitar(db, { portalUser, clienteId, id, ip = null, userAgent = null, agora = new Date() }) {
     let c = await contratoDoCliente(db, clienteId, id);
     const tenant = c.tenant_id || 'tnt_default';
+    if (c.status === ESTADOS.ASSINATURA && c.assinatura_modo === 'propria') return { modo: 'propria', status: c.status, repetido: true };
     if (c.status === ESTADOS.ASSINATURA && c.autentique_link_cliente) return { link: c.autentique_link_cliente, status: c.status, repetido: true };
     const travado = c.status === ESTADOS.ASSINATURA && !c.autentique_document_id && c.autentique_criado_em
         && (agora - new Date(c.autentique_criado_em)) > RESERVA_TRAVADA_MS;
@@ -250,6 +288,8 @@ async function aceitar(db, { portalUser, clienteId, id, ip = null, userAgent = n
     if (!EMAIL_RE.test(emailCliente)) throw erro('SEM_EMAIL', 'Seu cadastro está sem e-mail. Fale com a Renostter.', 422);
     const enviado = await documento(db, id, 'enviado');
     if (!enviado) throw erro('SEM_DOCUMENTO', 'O documento deste contrato não está disponível. Fale com a Renostter.', 409);
+    const rep = c.status === ESTADOS.ENVIADO ? await representantePropria(db) : null;
+    if (rep) return aceitarPropria(db, { c, tenant, portalUser, cliente, emailCliente, enviado, rep, ip, userAgent, agora });
     const at = autentique();
     if (at.isMock && process.env.NODE_ENV === 'production') throw erro('AUTENTIQUE_INDISPONIVEL', 'Assinatura digital indisponível no momento. Fale com a Renostter.', 503);
     const uso = await usoDoMes(db, agora);
@@ -334,19 +374,150 @@ async function concluir(db, { contrato, urlAssinado = null }) {
     if (primeiraVez) {
         await Esteira.registrarEvento(db, tenant, contrato.id, 'assinado', { de: ESTADOS.ASSINATURA, para: ESTADOS.ATIVO,
             nota: problemas.length ? `Assinado por todos. ${problemas.join(' ')}` : 'Assinado por todos na Autentique. Contrato ativo.' });
-        try {
-            const painel = await Esteira.painel(db, tenant, contrato.id);
-            await require('../../routes/contratos-esteira').previsaoNoCaixa(painel, tenant);
-        } catch (e) { console.warn('[contratos] previsão no caixa após assinatura falhou:', e.message); }
-        // fase 5a: liga a cobrança automática (Asaas/Cora) no padrão da empresa
-        await require('./cobranca').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
-        // fase 5b: agenda das visitas preventivas/PMOC e aviso ao CRM (negócio fica em "Fechou")
-        await require('./visitas').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
-        await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: 'assinado' });
-        // comercial integrado, fase E: passos da implantação (boas-vindas, portal, cobrança, equipamentos, vistoria, PMOC, 1ª visita)
-        await require('./onboarding').aoAtivarContrato(db, tenant, contrato.id, { nome: 'Assinatura digital' });
+        await efeitosDaAtivacao(db, tenant, contrato, 'Assinatura digital');
     }
     return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
+}
+
+/** O que acontece quando o contrato vira Ativo (vale para a Autentique e para a assinatura própria). */
+async function efeitosDaAtivacao(db, tenant, contrato, origem) {
+    try {
+        const painel = await Esteira.painel(db, tenant, contrato.id);
+        await require('../../routes/contratos-esteira').previsaoNoCaixa(painel, tenant);
+    } catch (e) { console.warn('[contratos] previsão no caixa após assinatura falhou:', e.message); }
+    // fase 5a: liga a cobrança automática (Asaas/Cora) no padrão da empresa
+    await require('./cobranca').aoAtivarContrato(db, tenant, contrato.id, { nome: origem });
+    // fase 5b: agenda das visitas preventivas/PMOC e aviso ao CRM (negócio fica em "Fechou")
+    await require('./visitas').aoAtivarContrato(db, tenant, contrato.id, { nome: origem });
+    await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: 'assinado' });
+    // comercial integrado, fase E: passos da implantação (boas-vindas, portal, cobrança, equipamentos, vistoria, PMOC, 1ª visita)
+    await require('./onboarding').aoAtivarContrato(db, tenant, contrato.id, { nome: origem });
+}
+
+/* ---------- assinatura própria (dentro do ERP) ---------- */
+
+const EMAILS_REP = () => String(process.env.CONTRATOS_REPRESENTANTE_EMAIL || process.env.RH_REPRESENTANTE_EMAIL || '')
+    .split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
+
+/** Usuário do ERP que assina pela Renostter, ou null (usa a Autentique). */
+async function representantePropria(db) {
+    if (String(process.env.CONTRATOS_ASSINATURA_PROPRIA || 'true').toLowerCase() === 'false') return null;
+    for (const email of EMAILS_REP()) {
+        const u = await db.dbGet(
+            `SELECT id, COALESCE(nome, name, username) AS nome, email FROM usuarios WHERE LOWER(email) = ? AND excluido_em IS NULL ORDER BY id LIMIT 1`, [email]);
+        if (u) return u;
+    }
+    return null;
+}
+
+const mailerDoContrato = () => ({ enviarEmail: (m) => carteiro(m) });
+const moeda = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+async function aceitarPropria(db, { c, tenant, portalUser, cliente, emailCliente, enviado, rep, ip, userAgent, agora }) {
+    const Assin = require('../assinaturas');
+    const id = c.id;
+    const aceite = {
+        portal_user_id: portalUser.id, nome: portalUser.nome || null, email: portalUser.email || null,
+        ip, user_agent: userAgent ? String(userAgent).slice(0, 300) : null, sha256_pdf: enviado.sha256, em: agora.toISOString(), modo: 'propria',
+    };
+    const r = await db.dbRun(
+        `UPDATE contratos SET status = ?, aceite_json = ?, assinatura_modo = 'propria', assinatura_erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+        [ESTADOS.ASSINATURA, JSON.stringify(aceite), id, ESTADOS.ENVIADO],
+    );
+    if (!r.changes) throw erro('EM_PROCESSAMENTO', 'Estamos preparando a assinatura. Aguarde alguns segundos e tente de novo.', 409);
+    await Esteira.registrarEvento(db, tenant, id, 'aceite', { de: ESTADOS.ENVIADO, para: ESTADOS.ASSINATURA, usuario: { nome: portalUser.nome || portalUser.email },
+        nota: `Aceite no portal por ${portalUser.email}${ip ? ` (IP ${ip})` : ''}. Assinatura própria do ERP.`, dados: aceite });
+    const nomeCliente = (cliente && cliente.nome) || portalUser.nome || emailCliente;
+    const resumo = [
+        `# Contrato ${id}`,
+        `Contratante: ${nomeCliente}`,
+        'Contratada: Renostter',
+        c.valor_mensal != null ? `Valor mensal: ${moeda(c.valor_mensal)}` : null,
+        `O texto completo do contrato é o PDF enviado ao cliente (SHA-256 ${enviado.sha256}). Esta assinatura vale para aquele PDF, sem alterações.`,
+    ].filter(Boolean).join('\n');
+    try {
+        const doc = await Assin.criar(db, {
+            tenant, titulo: `Contrato ${id} - ${nomeCliente}`, tipo: 'contrato', conteudo: resumo, hashFixo: enviado.sha256,
+            referencia: { tipo: 'contrato', id }, criadoPor: null,
+            signatarios: [
+                { usuario_id: `portal:${portalUser.id}`, nome: nomeCliente, email: emailCliente, papel: 'Contratante (cliente)' },
+                { usuario_id: rep.id, nome: rep.nome, email: rep.email, papel: 'Contratada (Renostter)' },
+            ],
+        });
+        await Assin.enviar(db, doc.id, tenant, { mailer: mailerDoContrato() });
+        await Assin.registrarLeitura(db, doc.id, tenant, `portal:${portalUser.id}`, { agora });
+        await db.dbRun(`UPDATE contratos SET assinatura_documento_id = ? WHERE id = ?`, [doc.id, id]);
+        await Esteira.registrarEvento(db, tenant, id, 'assinatura_propria_criada', { nota: `Aguardando a assinatura do cliente (código por e-mail) e depois de ${rep.nome || rep.email}.`, dados: { documento: doc.id } });
+        return { modo: 'propria', status: ESTADOS.ASSINATURA, documento_id: doc.id, repetido: false };
+    } catch (e) {
+        await db.dbRun(`UPDATE contratos SET status = ?, assinatura_modo = NULL, assinatura_erro = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+            [ESTADOS.ENVIADO, String(e.message || e).slice(0, 500), id, ESTADOS.ASSINATURA]);
+        console.warn('[contratos] assinatura própria não abriu para o contrato', id, e.message);
+        throw erro('ASSINATURA_FALHOU', 'Não conseguimos abrir a assinatura agora. Tente de novo em alguns minutos.', 502);
+    }
+}
+
+/** Documento de assinatura própria do contrato do cliente (confere que é dele). */
+async function documentoPropriaDoCliente(db, clienteId, id) {
+    const c = await contratoDoCliente(db, clienteId, id);
+    if (c.status !== ESTADOS.ASSINATURA || c.assinatura_modo !== 'propria' || !c.assinatura_documento_id) {
+        throw erro('SEM_ASSINATURA', 'Este contrato não está aguardando a sua assinatura.', 409);
+    }
+    return { c, tenant: c.tenant_id || 'tnt_default', docId: c.assinatura_documento_id };
+}
+
+/** Situação da assinatura própria para o portal. */
+async function situacaoPropria(db, clienteId, id) {
+    const { tenant, docId } = await documentoPropriaDoCliente(db, clienteId, id);
+    const { doc, sigs } = await require('../assinaturas').carregar(db, docId, tenant);
+    const cli = sigs.find((x) => require('../assinaturas').ehPortal(x.usuario_id));
+    const rep = sigs.find((x) => !require('../assinaturas').ehPortal(x.usuario_id));
+    return {
+        documento_id: doc.id, status: doc.status,
+        cliente_assinou: !!(cli && cli.status === 'assinado'), cliente_assinou_em: cli ? cli.assinado_em : null,
+        renostter_assinou: !!(rep && rep.status === 'assinado'),
+    };
+}
+
+async function pedirCodigoPropria(db, { portalUser, clienteId, id, mailer = mailerDoContrato() }) {
+    const { tenant, docId } = await documentoPropriaDoCliente(db, clienteId, id);
+    return require('../assinaturas').pedirCodigo(db, docId, tenant, `portal:${portalUser.id}`, { mailer });
+}
+
+async function assinarPropria(db, { portalUser, clienteId, id, codigo, nomeDigitado, concordo, ip, userAgent, mailer = mailerDoContrato() }) {
+    const { tenant, docId } = await documentoPropriaDoCliente(db, clienteId, id);
+    await require('../assinaturas').assinar(db, docId, tenant, `portal:${portalUser.id}`, { codigo, nomeDigitado, concordo, ip, userAgent, mailer });
+    return situacaoPropria(db, clienteId, id).catch(() => ({ cliente_assinou: true }));
+}
+
+/** O contrato foi assinado pelos dois lados no ERP: guarda o PDF assinado e ativa. Idempotente. */
+async function concluirPropria(db, { contratoId, pdf, documentoId }) {
+    const contrato = await db.dbGet(`SELECT * FROM contratos WHERE id = ?`, [contratoId]);
+    if (!contrato) return { resultado: 'sem_contrato' };
+    const tenant = contrato.tenant_id || 'tnt_default';
+    if (contrato.status !== ESTADOS.ASSINATURA) {
+        await Esteira.registrarEvento(db, tenant, contrato.id, 'assinado_fora_do_fluxo', { nota: `A assinatura própria terminou com o contrato em "${contrato.status}": confira com o cliente.` });
+        return { resultado: 'apos_encerrar' };
+    }
+    const u = await db.dbRun(`UPDATE contratos SET status = ?, assinado_em = CURRENT_TIMESTAMP, assinatura_erro = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+        [ESTADOS.ATIVO, contrato.id, ESTADOS.ASSINATURA]);
+    if (!u.changes) return { resultado: 'duplicado' };
+    const problemas = [];
+    try { await guardarDocumento(db, tenant, contrato.id, 'assinado', pdf, `contrato-${contrato.id}-assinado.pdf`); }
+    catch (e) { problemas.push('PDF assinado não foi salvo: ' + e.message); }
+    if (problemas.length) await db.dbRun(`UPDATE contratos SET assinatura_erro = ? WHERE id = ?`, [problemas.join(' | ').slice(0, 500), contrato.id]);
+    await Esteira.registrarEvento(db, tenant, contrato.id, 'assinado', { de: ESTADOS.ASSINATURA, para: ESTADOS.ATIVO,
+        nota: problemas.length ? `Assinado por todos. ${problemas.join(' ')}` : 'Assinado pelo cliente e pela Renostter no ERP. Contrato ativo.', dados: { documento: documentoId } });
+    await efeitosDaAtivacao(db, tenant, contrato, 'Assinatura digital');
+    return { resultado: 'assinado', problemas };
+}
+
+/** Cancela o documento de assinatura própria (envio cancelado, recusa, prazo). Não mexe em documento já concluído. */
+async function cancelarPropria(db, tenant, contrato) {
+    if (!contrato.assinatura_documento_id) return;
+    try {
+        await db.dbRun(`UPDATE documentos_assinatura SET status = 'cancelado' WHERE id = ? AND status IN ('rascunho', 'aguardando')`, [contrato.assinatura_documento_id]);
+    } catch (e) { console.warn('[contratos] não foi possível cancelar a assinatura própria:', contrato.assinatura_documento_id, e.message); }
 }
 
 async function recusado(db, { contrato }) {
@@ -394,6 +565,11 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
     let expirados = 0;
     for (const c of lista) {
         try {
+            // assinatura própria: se o cliente já assinou, só falta a Renostter — não expira
+            if (c.status === ESTADOS.ASSINATURA && c.assinatura_modo === 'propria' && c.assinatura_documento_id) {
+                const ja = await db.dbGet(`SELECT 1 AS ok FROM documento_signatarios WHERE documento_id = ? AND usuario_id LIKE 'portal:%' AND status = 'assinado'`, [c.assinatura_documento_id]);
+                if (ja) continue;
+            }
             // assinou e o webhook não chegou: conclui em vez de expirar
             if (c.status === ESTADOS.ASSINATURA && c.autentique_document_id) {
                 const r = await verificarNaAutentique(db, { contrato: c });
@@ -408,7 +584,7 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
 
 module.exports = {
     ESTADOS, PRAZO_DIAS,
-    enviarAoCliente, reenviarEmail, cancelarEnvio, garantirAcessoPortal, usoDoMes,
-    pdfParaCliente, aceitar, concluir, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
+    enviarAoCliente, reenviarEmail, cancelarEnvio, reabrirParaEdicao, garantirAcessoPortal, usoDoMes,
+    pdfParaCliente, aceitar, concluir, concluirPropria, representantePropria, situacaoPropria, pedirCodigoPropria, assinarPropria, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
     documento, _usarAutentique, _usarMailer,
 };
