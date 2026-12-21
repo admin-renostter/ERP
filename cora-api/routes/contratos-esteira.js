@@ -81,7 +81,7 @@ async function comAssinatura(p) {
     const docs = await db.dbAll('SELECT tipo, nome, tamanho, criado_em FROM contrato_documentos WHERE contrato_id = ? ORDER BY criado_em', [p.contrato.id]);
     let aceite = null;
     try { aceite = p.contrato.aceite_json ? JSON.parse(p.contrato.aceite_json) : null; } catch { aceite = null; }
-    return { ...p, assinatura: { documentos: docs || [], aceite, uso: await Assinatura.usoDoMes(db), prazoDias: Assinatura.PRAZO_DIAS } };
+    return { ...p, assinatura: { documentos: docs || [], aceite, uso: await Assinatura.usoDoMes(db), prazoDias: Assinatura.prazoDoContrato(p.contrato), prazoPadrao: Assinatura.prazoPadrao() } };
 }
 
 router.get('/:id/esteira', EQUIPE, rota(async (req, tenant) => comAssinatura(await Esteira.painel(db, tenant, req.params.id))));
@@ -100,7 +100,7 @@ router.post('/:id/ativar-papel', GESTAO, rota(async (req, tenant, usuario) => {
 }));
 
 router.post('/:id/enviar-cliente', EQUIPE, rota(async (req, tenant, usuario) => {
-    const r = await Assinatura.enviarAoCliente(db, tenant, req.params.id, usuario);
+    const r = await Assinatura.enviarAoCliente(db, tenant, req.params.id, usuario, { prazoDias: req.body && req.body.prazoDias });
     return { ...(await comAssinatura(r.painel)), email: r.email, acessoNovo: r.acessoNovo };
 }));
 router.post('/:id/reenviar-email', EQUIPE, rota(async (req, tenant, usuario) => {

@@ -80,6 +80,7 @@ async function criar(db, { tenant = 'tnt_default', titulo, tipo = 'interno', con
             [novoId('sig'), id, ordem, s.papel || null, s.usuario_id || null, nome || null, email ? String(email).trim().toLowerCase() : null],
         );
     }
+    await registrarEvento(db, id, criadoPor, 'criado', `${String(titulo).trim()} (${signatarios.length} signatário(s))`);
     return carregar(db, id, tenant).then(({ doc, sigs }) => publico(doc, sigs, null));
 }
 
@@ -108,15 +109,69 @@ async function editar(db, id, tenant, { titulo, conteudo }, { mailer } = {}) {
         );
         if (teveAssinatura) await avisarPrimeiro(db, id, tenant, mailer, `O texto de "${novoTitulo}" mudou; as assinaturas anteriores foram invalidadas e o documento voltou para assinar (versão ${versao}).`);
     }
+    await registrarEvento(db, id, null, 'editado', `Texto alterado${enviado ? `; nova versão ${versao}${teveAssinatura ? ' e assinaturas anteriores invalidadas' : ''}` : ''}`);
     const r = await carregar(db, id, tenant);
     return publico(r.doc, r.sigs, null);
 }
 
-async function registrarEvento(db, documentoId, usuarioId, evento, detalhe) {
-    await db.dbRun(
-        `INSERT INTO documento_eventos (id, documento_id, quando, usuario_id, evento, detalhe) VALUES (?, ?, ?, ?, ?, ?)`,
-        [novoId('evt'), documentoId, iso(), usuarioId || null, evento, detalhe || null],
+/** Hash de um evento: amarra o anterior, o documento, a posição, o momento, quem fez e o que foi feito. */
+function hashDoEvento({ hashAnterior, documentoId, seq, quando, usuarioId, evento, detalhe }) {
+    return sha256([hashAnterior || '', documentoId, seq, quando, usuarioId || '', evento, detalhe || ''].join('|'));
+}
+const conflitoUnico = (e) => e && (e.code === '23505' || /duplicate key|unique constraint/i.test(String(e.message)));
+
+/**
+ * Grava um evento na trilha do documento. Cada evento novo leva o hash do anterior (cadeia por documento):
+ * alterar, apagar ou reordenar uma linha depois quebra a cadeia e `verificarTrilha` aponta onde.
+ * Nunca registre código de assinatura nem dado desnecessário no `detalhe`.
+ */
+async function registrarEvento(db, documentoId, usuarioId, evento, detalhe, { agora } = {}) {
+    for (let tentativa = 0; tentativa < 5; tentativa++) {
+        const ultimo = await db.dbGet(
+            `SELECT seq, hash_evento FROM documento_eventos WHERE documento_id = ? AND seq IS NOT NULL ORDER BY seq DESC LIMIT 1`, [documentoId],
+        );
+        const seq = (ultimo ? Number(ultimo.seq) : 0) + 1;
+        const hashAnterior = ultimo ? ultimo.hash_evento : null;
+        const quando = iso(agora);
+        const detalheFinal = detalhe || null;
+        const hashEvento = hashDoEvento({ hashAnterior, documentoId, seq, quando, usuarioId, evento, detalhe: detalheFinal });
+        try {
+            await db.dbRun(
+                `INSERT INTO documento_eventos (id, documento_id, quando, usuario_id, evento, detalhe, seq, hash_anterior, hash_evento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [novoId('evt'), documentoId, quando, usuarioId || null, evento, detalheFinal, seq, hashAnterior, hashEvento],
+            );
+            return { seq, hash: hashEvento };
+        } catch (e) {
+            if (!conflitoUnico(e) || tentativa === 4) throw e; // outro evento ocupou esta posição: lê de novo e encadeia depois dele
+        }
+    }
+    return null;
+}
+
+/**
+ * Confere a cadeia de eventos do documento. Eventos anteriores à trilha (sem hash) não entram na conta.
+ * Devolve { ok, encadeados, anteriores, quebraEm, motivo, ultimoHash }.
+ */
+async function verificarTrilha(db, id, tenant) {
+    const { doc } = await carregar(db, id, tenant);
+    const todos = await db.dbAll(
+        `SELECT id, documento_id, quando, usuario_id, evento, detalhe, seq, hash_anterior, hash_evento FROM documento_eventos WHERE documento_id = ? ORDER BY seq ASC, quando ASC`, [id],
     );
+    const anteriores = todos.filter((e) => e.seq == null).length;
+    const cadeia = todos.filter((e) => e.seq != null);
+    const r = { ok: true, encadeados: cadeia.length, anteriores, quebraEm: null, motivo: null, ultimoHash: cadeia.length ? cadeia[cadeia.length - 1].hash_evento : null };
+    const quebrou = (seq, motivo) => { r.ok = false; r.quebraEm = seq; r.motivo = motivo; return r; };
+    let esperado = null; let posicao = 0;
+    for (const e of cadeia) {
+        posicao++;
+        if (Number(e.seq) !== posicao) return quebrou(posicao, 'evento ausente ou fora de ordem');
+        if ((e.hash_anterior || null) !== esperado) return quebrou(e.seq, 'elo anterior não confere');
+        const hash = hashDoEvento({ hashAnterior: e.hash_anterior, documentoId: e.documento_id, seq: e.seq, quando: e.quando, usuarioId: e.usuario_id, evento: e.evento, detalhe: e.detalhe });
+        if (hash !== e.hash_evento) return quebrou(e.seq, 'evento alterado');
+        esperado = e.hash_evento;
+    }
+    if (doc.trilha_hash && doc.trilha_hash !== esperado) return quebrou(cadeia.length + 1, 'eventos finais ausentes');
+    return r;
 }
 
 /**
@@ -184,6 +239,7 @@ async function enviar(db, id, tenant, { mailer } = {}) {
         if (!s.email) throw new ErroAssinatura(`O usuário ${s.nome || s.ordem} não tem e-mail confirmado: o código de assinatura vai por e-mail.`);
     }
     await db.dbRun(`UPDATE documentos_assinatura SET status = 'aguardando', enviado_em = ? WHERE id = ?`, [iso(), id]);
+    await registrarEvento(db, id, null, 'enviado', `Versão ${doc.versao} enviada para ${sigs.length} signatário(s)`);
     await avisarPrimeiro(db, id, tenant, mailer);
     const r = await carregar(db, id, tenant);
     return publico(r.doc, r.sigs, null);
@@ -193,6 +249,7 @@ async function cancelar(db, id, tenant) {
     const { doc } = await carregar(db, id, tenant);
     if (doc.status === 'concluido') throw new ErroAssinatura('Documento já assinado por todos.', 409);
     await db.dbRun(`UPDATE documentos_assinatura SET status = 'cancelado' WHERE id = ?`, [id]);
+    await registrarEvento(db, id, null, 'cancelado', `Versão ${doc.versao} cancelada`);
     const r = await carregar(db, id, tenant);
     return publico(r.doc, r.sigs, null);
 }
@@ -248,7 +305,10 @@ async function meuSignatarioDaVez(db, id, tenant, usuarioId) {
 
 async function registrarLeitura(db, id, tenant, usuarioId, { agora } = {}) {
     const { sig } = await meuSignatarioDaVez(db, id, tenant, usuarioId);
-    if (!sig.leu_ate_fim_em) await db.dbRun(`UPDATE documento_signatarios SET leu_ate_fim_em = ? WHERE id = ?`, [iso(agora), sig.id]);
+    if (!sig.leu_ate_fim_em) {
+        await db.dbRun(`UPDATE documento_signatarios SET leu_ate_fim_em = ? WHERE id = ?`, [iso(agora), sig.id]);
+        await registrarEvento(db, id, usuarioId, 'leitura', `${sig.papel || 'Signatário'} ${sig.ordem} leu até o fim`, { agora });
+    }
     return { ok: true };
 }
 
@@ -265,6 +325,7 @@ async function pedirCodigo(db, id, tenant, usuarioId, { mailer, agora, gerarCodi
         `UPDATE documento_signatarios SET codigo_hash = ?, codigo_enviado_em = ?, codigo_expira_em = ?, tentativas = 0 WHERE id = ?`,
         [codigoHash(sig.id, codigo), iso(t), iso(new Date(t.getTime() + CODIGO_VALIDADE_MIN * 60000)), sig.id],
     );
+    await registrarEvento(db, id, usuarioId, 'codigo_enviado', `Código enviado ao signatário ${sig.ordem}`, { agora: t });
     const m = mailer || mailerPadrao();
     const texto = `Seu código para assinar "${doc.titulo}" no ERP Renostter é ${codigo}. Vale por ${CODIGO_VALIDADE_MIN} minutos. Se não foi você, ignore este e-mail e avise o encarregado de dados.`;
     const envio = await m.enviarEmail({ to: sig.email, subject: 'Código para assinar documento', text: texto, html: `<p>${texto}</p>` });
@@ -283,6 +344,7 @@ async function assinar(db, id, tenant, usuarioId, { codigo, nomeDigitado, concor
     if ((sig.tentativas || 0) >= CODIGO_MAX_TENTATIVAS) throw new ErroAssinatura('Muitas tentativas. Peça um novo código.', 429);
     if (codigoHash(sig.id, String(codigo || '').trim()) !== sig.codigo_hash) {
         await db.dbRun(`UPDATE documento_signatarios SET tentativas = COALESCE(tentativas, 0) + 1 WHERE id = ?`, [sig.id]);
+        await registrarEvento(db, id, usuarioId, 'codigo_incorreto', `Tentativa ${(sig.tentativas || 0) + 1} do signatário ${sig.ordem}`, { agora: t });
         throw new ErroAssinatura('Código incorreto.', 401);
     }
     await db.dbRun(
@@ -290,6 +352,7 @@ async function assinar(db, id, tenant, usuarioId, { codigo, nomeDigitado, concor
                 versao_assinada = ?, codigo_hash = NULL WHERE id = ?`,
         [iso(t), ip || null, String(userAgent || '').slice(0, 300) || null, nome, doc.hash_conteudo, doc.versao, sig.id],
     );
+    await registrarEvento(db, id, usuarioId, 'assinado', `${sig.papel || 'Signatário'} ${sig.ordem} assinou a versão ${doc.versao} (SHA-256 ${doc.hash_conteudo.slice(0, 16)})`, { agora: t });
     const r = await carregar(db, id, tenant);
     if (r.sigs.every((s) => s.status === 'assinado')) {
         await concluir(db, id, tenant, { agora: t, mailer });
@@ -327,7 +390,7 @@ function codigoVerificacaoDe(doc, sigs) {
     return sha256(base).slice(0, 16).toUpperCase().replace(/(.{4})/g, '$1-').slice(0, 19);
 }
 
-async function gerarPdf(doc, sigs, codigoVerificacao, eventos = [], base = null) {
+async function gerarPdf(doc, sigs, codigoVerificacao, eventos = [], base = null, trilhaHash = null) {
     const pdf = base ? await PDFDocument.load(base) : await PDFDocument.create();
     const fonte = await pdf.embedFont(StandardFonts.Helvetica);
     const negrito = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -367,6 +430,7 @@ async function gerarPdf(doc, sigs, codigoVerificacao, eventos = [], base = null)
         y -= 8;
     }
     escrever(`Código de verificação: ${codigoVerificacao}`, { f: negrito });
+    if (trilhaHash) escrever(`Hash da trilha de auditoria até a última assinatura: ${trilhaHash}`, { tam: 8 });
     escrever('Assinatura eletrônica simples (Lei 14.063/2020), feita dentro do ERP Renostter. As partes reconhecem estes registros como prova da autoria e da integridade do documento.', { tam: 8.5 });
     if (!base) pdf.setTitle(limpar(doc.titulo));
     pdf.setProducer('ERP Renostter');
@@ -382,11 +446,14 @@ async function concluir(db, id, tenant, { agora, mailer } = {}) {
         const e = await db.dbGet(`SELECT conteudo_base64 FROM contrato_documentos WHERE contrato_id = ? AND tipo = 'enviado' ORDER BY criado_em DESC, id DESC LIMIT 1`, [doc.referencia_id]);
         if (e) base = Buffer.from(e.conteudo_base64, 'base64');
     }
-    const buf = await gerarPdf(doc, sigs, codigo, eventos, base);
+    const trilha = await verificarTrilha(db, id, tenant);
+    const buf = await gerarPdf(doc, sigs, codigo, eventos, base, trilha.ultimoHash);
     await db.dbRun(
         `UPDATE documentos_assinatura SET status = 'concluido', concluido_em = ?, pdf_base64 = ?, pdf_sha256 = ?, codigo_verificacao = ? WHERE id = ?`,
         [iso(agora), buf.toString('base64'), sha256(buf), codigo, id],
     );
+    const fechamento = await registrarEvento(db, id, null, 'concluido', `PDF assinado gerado (SHA-256 ${sha256(buf)})`, { agora });
+    if (fechamento) await db.dbRun(`UPDATE documentos_assinatura SET trilha_hash = ? WHERE id = ?`, [fechamento.hash, id]);
     if (doc.referencia_tipo === 'contrato') {
         // contrato de cliente: ativa o contrato (cobrança, visitas, CRM, implantação)
         await require('./contratos/assinatura').concluirPropria(db, { contratoId: doc.referencia_id, pdf: buf, documentoId: id });
@@ -422,6 +489,6 @@ async function baixarPdf(db, id, tenant) {
 module.exports = {
     ehPortal, carregar,
     ErroAssinatura, CODIGO_VALIDADE_MIN, CODIGO_MAX_TENTATIVAS, CODIGO_ESPERA_SEG,
-    hashConteudo, criar, editar, trocarSignatario, enviar, cancelar, listar, pendentesDoUsuario, abrir,
+    hashConteudo, registrarEvento, verificarTrilha, criar, editar, trocarSignatario, enviar, cancelar, listar, pendentesDoUsuario, abrir,
     registrarLeitura, pedirCodigo, assinar, baixarPdf, pdfDoContrato, gerarPdf,
 };

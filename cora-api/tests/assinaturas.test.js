@@ -166,7 +166,7 @@ test('trocar signatário: controlador, encarregado (texto acompanha), regras e h
     }
     const fim = await A.abrir(db, d.id, T, 'u_ren');
     assert.equal(fim.status, 'concluido');
-    const ev = await db.dbAll(`SELECT * FROM documento_eventos WHERE documento_id = ? ORDER BY quando`, [d.id]);
+    const ev = await db.dbAll(`SELECT * FROM documento_eventos WHERE documento_id = ? AND evento = 'troca_signatario' ORDER BY quando`, [d.id]);
     assert.equal(ev.length, 2);
     assert.match(ev[1].detalhe, /nome no texto atualizado/);
     await assert.rejects(A.trocarSignatario(db, d.id, T, enc.id, { usuarioId: 'u_kev' }, { mailer }), /já assinado por todos/);

@@ -183,3 +183,50 @@ T('contrato ativo não é reaberto: a alteração vai por termo aditivo', async 
     assert.ok(ativo, 'o primeiro teste deixou um contrato ativo');
     await assert.rejects(Assinatura.reabrirParaEdicao(db, TN, ativo.id, ANA, 'mudar valor'), { code: 'ESTADO_INVALIDO', message: /termo aditivo/ });
 });
+
+// ── prazo configurável de assinatura ─────────────────────────────────────────────────────────────────────
+async function pronto(clienteId) {
+    const r = await Esteira.criarRascunho(db, TN, { cliente_id: clienteId, tipo_contrato: 'pmoc', data_inicio: '2027-01-01',
+        itens: [{ servico: 'manutencao_preventiva', quantidade: 1, preco_unitario: 300 }] }, ANA);
+    await Esteira.submeter(db, TN, r.id, ANA);
+    return r.id;
+}
+const statusDe = async (id) => (await db.dbGet(`SELECT status, assinatura_prazo_dias FROM contratos WHERE id = ?`, [id]));
+
+T('prazo: o escolhido no envio vence no dia certo e o padrão de 10 dias continua valendo para os demais', async () => {
+    delete process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS;
+    const curto = await pronto('cli_a'); const padrao = await pronto('cli_b');
+    await Assinatura.enviarAoCliente(db, TN, curto, ANA, { prazoDias: 5 });
+    await Assinatura.enviarAoCliente(db, TN, padrao, ANA);
+    assert.equal((await statusDe(curto)).assinatura_prazo_dias, 5);
+    assert.equal((await statusDe(padrao)).assinatura_prazo_dias, null);
+    const enviadoHa = async (id, dias) => db.dbRun(`UPDATE contratos SET enviado_em = ? WHERE id = ?`, [new Date(Date.now() - dias * 86400000).toISOString(), id]);
+    await enviadoHa(curto, 4.9); await enviadoHa(padrao, 9);
+    await Assinatura.expirarVencidos(db);
+    assert.equal((await statusDe(curto)).status, Esteira.ESTADOS.ENVIADO, 'ainda dentro dos 5 dias');
+    await enviadoHa(curto, 5.1);
+    await Assinatura.expirarVencidos(db);
+    assert.equal((await statusDe(curto)).status, Esteira.ESTADOS.PRONTO, 'passou dos 5 dias');
+    assert.equal((await statusDe(padrao)).status, Esteira.ESTADOS.ENVIADO, 'o de prazo padrão ainda não passou de 10');
+    await enviadoHa(padrao, 10.1);
+    await Assinatura.expirarVencidos(db);
+    assert.equal((await statusDe(padrao)).status, Esteira.ESTADOS.PRONTO);
+});
+
+T('prazo: a chave de configuração muda o padrão e valores inválidos são recusados', async () => {
+    const id = await pronto('cli_a');
+    for (const ruim of [0, -3, 91, 2.5, 'abc']) {
+        await assert.rejects(Assinatura.enviarAoCliente(db, TN, id, ANA, { prazoDias: ruim }), { status: 400 });
+    }
+    assert.equal((await statusDe(id)).status, Esteira.ESTADOS.PRONTO, 'prazo inválido não envia o contrato');
+    process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS = '3';
+    assert.equal(Assinatura.prazoPadrao(), 3);
+    process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS = '999';
+    assert.equal(Assinatura.prazoPadrao(), 10, 'valor fora de 1 a 90 volta para 10');
+    delete process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS;
+    emails.length = 0;
+    await Assinatura.enviarAoCliente(db, TN, id, ANA, { prazoDias: 7 });
+    assert.match(emails.find((e) => /disponível para conferência/.test(e.subject)).html, /vence em 7 dias/);
+    const painel = await Esteira.painel(db, TN, id);
+    assert.equal(Assinatura.prazoDoContrato(painel.contrato), 7);
+});

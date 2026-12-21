@@ -15,7 +15,25 @@ const Modelos = require('./modelos');
 
 const { ESTADOS } = Esteira;
 
-const PRAZO_DIAS = 10;
+const PRAZO_DIAS = 10; // padrão de fábrica; a chave CONTRATOS_PRAZO_ASSINATURA_DIAS e o prazo do contrato têm prioridade
+const PRAZO_MAX_DIAS = 90;
+
+/** Prazo padrão (1 a 90 dias) vindo da configuração; inválido volta para 10. */
+function prazoPadrao() {
+    const n = Number(process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS);
+    return Number.isInteger(n) && n >= 1 && n <= PRAZO_MAX_DIAS ? n : PRAZO_DIAS;
+}
+/** Prazo deste contrato: o escolhido no envio, ou o padrão. */
+function prazoDoContrato(c) {
+    const n = Number(c && c.assinatura_prazo_dias);
+    return Number.isInteger(n) && n >= 1 && n <= PRAZO_MAX_DIAS ? n : prazoPadrao();
+}
+function lerPrazo(valor) {
+    if (valor === undefined || valor === null || valor === '') return null;
+    const n = Number(valor);
+    if (!Number.isInteger(n) || n < 1 || n > PRAZO_MAX_DIAS) throw erro('PRAZO_INVALIDO', `O prazo deve ser de 1 a ${PRAZO_MAX_DIAS} dias.`, 400);
+    return n;
+}
 const RESERVA_TRAVADA_MS = 5 * 60 * 1000;
 const CONVITE_DIAS = 7;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -117,7 +135,7 @@ async function garantirAcessoPortal(db, cliente) {
     return { usuario: u, novo, convite };
 }
 
-function emailDoEnvio({ contrato, cliente, acesso }) {
+function emailDoEnvio({ contrato, cliente, acesso, prazo = prazoPadrao() }) {
     const link = acesso.convite ? `${portalUrl()}#redefinir=${encodeURIComponent(acesso.convite)}` : portalUrl();
     const nome = String(cliente.nome || '').trim();
     const subject = `Seu contrato ${contrato.id} está disponível para conferência`;
@@ -131,7 +149,7 @@ function emailDoEnvio({ contrato, cliente, acesso }) {
 <p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b> para fazer a assinatura digital.</p>
 <p>${passo}</p>
 <p style="margin:24px 0"><a href="${esc(link)}" style="background:#0088cc;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">${acesso.convite ? 'Criar senha e ver o contrato' : 'Abrir o portal'}</a></p>
-<p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${PRAZO_DIAS} dias.</p>
+<p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${prazo} dias.</p>
 </div>`;
     const text = `Seu contrato ${contrato.id} está disponível no Portal do Cliente Renostter.\n\n`
         + `${acesso.convite ? `Crie sua senha (vale por ${CONVITE_DIAS} dias): ${link}` : `Entre no portal: ${link}`}\nLogin: ${acesso.usuario.email}\n\n`
@@ -142,7 +160,8 @@ function emailDoEnvio({ contrato, cliente, acesso }) {
 /* ---------- equipe: enviar, reenviar e-mail, cancelar ---------- */
 
 /** "Enviar ao cliente": guarda o PDF desta versão, garante o acesso ao portal e manda o e-mail. */
-async function enviarAoCliente(db, tenant, id, usuario = {}) {
+async function enviarAoCliente(db, tenant, id, usuario = {}, { prazoDias } = {}) {
+    const prazoEscolhido = lerPrazo(prazoDias);
     const p = await Esteira.painel(db, tenant, id);
     if (p.contrato.status !== ESTADOS.PRONTO) throw erro('ESTADO_INVALIDO', `Só contrato "Pronto para envio" pode ser enviado (este está "${p.contrato.status}").`, 409);
     if (p.validacao.bloqueios.length) {
@@ -156,15 +175,15 @@ async function enviarAoCliente(db, tenant, id, usuario = {}) {
     // reserva: dois cliques não mandam dois e-mails
     const u = await db.dbRun(
         `UPDATE contratos SET status = ?, enviado_em = CURRENT_TIMESTAMP, enviado_para = ?, aceite_json = NULL, autentique_document_id = NULL,
-         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, assinatura_modo = NULL, assinatura_documento_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
-        [ESTADOS.ENVIADO, acesso.usuario.email, id, ESTADOS.PRONTO],
+         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, assinatura_modo = NULL, assinatura_documento_id = NULL, assinatura_prazo_dias = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+        [ESTADOS.ENVIADO, acesso.usuario.email, prazoEscolhido, id, ESTADOS.PRONTO],
     );
     if (!u.changes) throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
     const doc = await guardarDocumento(db, tenant, id, 'enviado', pdf, nomeArquivo);
-    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso }));
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso, prazo: prazoEscolhido || prazoPadrao() }));
     await Esteira.registrarEvento(db, tenant, id, 'enviado', {
         de: ESTADOS.PRONTO, para: ESTADOS.ENVIADO, usuario,
-        nota: `Disponível no portal para ${acesso.usuario.email}${acesso.novo ? ' (acesso criado)' : ''}. E-mail: ${rotuloEmail(mail)}.`,
+        nota: `Disponível no portal para ${acesso.usuario.email}${acesso.novo ? ' (acesso criado)' : ''}. Prazo de ${prazoEscolhido || prazoPadrao()} dias para assinar. E-mail: ${rotuloEmail(mail)}.`,
         dados: { sha256: doc.sha256, email: mail.mode },
     });
     return { painel: await Esteira.painel(db, tenant, id), email: mail.mode, acessoNovo: acesso.novo };
@@ -181,7 +200,7 @@ async function reenviarEmail(db, tenant, id, usuario = {}) {
     const p = await Esteira.painel(db, tenant, id);
     if (p.contrato.status !== ESTADOS.ENVIADO) throw erro('ESTADO_INVALIDO', 'Só dá para reenviar o e-mail de contrato enviado aguardando o aceite.', 409);
     const acesso = await garantirAcessoPortal(db, p.cliente);
-    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso }));
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso, prazo: prazoDoContrato(p.contrato) }));
     await Esteira.registrarEvento(db, tenant, id, 'email_reenviado', { usuario, nota: `Para ${acesso.usuario.email}: ${rotuloEmail(mail)}.` });
     return { painel: await Esteira.painel(db, tenant, id), email: mail.mode };
 }
@@ -558,10 +577,10 @@ async function verificarEmAssinatura(db, { limite = 30 } = {}) {
     return out;
 }
 
-/** Rotina diária: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio". */
+/** Rotina diária: enviado/em assinatura além do prazo do contrato (padrão 10 dias) volta para "Pronto para envio". */
 async function expirarVencidos(db, { agora = new Date() } = {}) {
-    const limite = new Date(agora.getTime() - PRAZO_DIAS * 86400000);
-    const lista = await db.dbAll(`SELECT * FROM contratos WHERE status IN (?, ?) AND enviado_em < ?`, [ESTADOS.ENVIADO, ESTADOS.ASSINATURA, limite]);
+    const candidatos = await db.dbAll(`SELECT * FROM contratos WHERE status IN (?, ?) AND enviado_em IS NOT NULL`, [ESTADOS.ENVIADO, ESTADOS.ASSINATURA]);
+    const lista = candidatos.filter((c) => new Date(c.enviado_em).getTime() < agora.getTime() - prazoDoContrato(c) * 86400000);
     let expirados = 0;
     for (const c of lista) {
         try {
@@ -575,7 +594,7 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
                 const r = await verificarNaAutentique(db, { contrato: c });
                 if (r.resultado !== 'pendente') continue;
             }
-            const r = await voltarParaPronto(db, c.tenant_id || 'tnt_default', c, 'expirado', { nota: `Sem assinatura em ${PRAZO_DIAS} dias. Envie de novo se o cliente ainda quiser.` });
+            const r = await voltarParaPronto(db, c.tenant_id || 'tnt_default', c, 'expirado', { nota: `Sem assinatura em ${prazoDoContrato(c)} dias. Envie de novo se o cliente ainda quiser.` });
             if (r.resultado === 'expirado') expirados++;
         } catch (e) { console.warn('[contratos] expiração do contrato', c.id, 'falhou:', e.message); }
     }
@@ -583,7 +602,7 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
 }
 
 module.exports = {
-    ESTADOS, PRAZO_DIAS,
+    ESTADOS, PRAZO_DIAS, PRAZO_MAX_DIAS, prazoPadrao, prazoDoContrato,
     enviarAoCliente, reenviarEmail, cancelarEnvio, reabrirParaEdicao, garantirAcessoPortal, usoDoMes,
     pdfParaCliente, aceitar, concluir, concluirPropria, representantePropria, situacaoPropria, pedirCodigoPropria, assinarPropria, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
     documento, _usarAutentique, _usarMailer,
