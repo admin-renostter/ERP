@@ -405,6 +405,7 @@ const STATEMENTS = [
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_erro TEXT`,
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_modo TEXT`,
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_documento_id TEXT`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_prazo_dias INTEGER`,
     `CREATE INDEX IF NOT EXISTS idx_contratos_autentique ON contratos(autentique_document_id)`,
     `CREATE TABLE IF NOT EXISTS contrato_documentos (
         id TEXT PRIMARY KEY,
@@ -901,6 +902,17 @@ const STATEMENTS = [
         detalhe TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS idx_docevt_doc ON documento_eventos (documento_id)`,
+    // Trilha encadeada: cada evento novo guarda o hash do anterior; os antigos (seq nulo) ficam fora da cadeia.
+    `ALTER TABLE documento_eventos ADD COLUMN IF NOT EXISTS seq INTEGER`,
+    `ALTER TABLE documento_eventos ADD COLUMN IF NOT EXISTS hash_anterior TEXT`,
+    `ALTER TABLE documento_eventos ADD COLUMN IF NOT EXISTS hash_evento TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_docevt_seq ON documento_eventos (documento_id, seq) WHERE seq IS NOT NULL`,
+    `ALTER TABLE documentos_assinatura ADD COLUMN IF NOT EXISTS trilha_hash TEXT`,
+    // Lembretes de assinatura (dias 3, 6 e 9 do prazo) e recusa com motivo
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_lembretes INTEGER DEFAULT 0`,
+    `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_ultimo_lembrete_em TEXT`,
+    `ALTER TABLE documentos_assinatura ADD COLUMN IF NOT EXISTS lembretes_enviados INTEGER DEFAULT 0`,
+    `ALTER TABLE documentos_assinatura ADD COLUMN IF NOT EXISTS ultimo_lembrete_em TEXT`,
 ];
 
 async function ensureSchema(dbRun) {

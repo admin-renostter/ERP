@@ -230,6 +230,14 @@ router.post('/contracts/:id/assinatura/assinar', portalAuthMiddleware, asyncHand
         return res.json({ success: true, data: r });
     } catch (e) { return respostaAssinaturaPropria(res, e); }
 }));
+router.post('/contracts/:id/assinatura/recusar', portalAuthMiddleware, asyncHandler(async (req, res) => {
+    try {
+        const r = await Assinatura.recusarPropria(require('../database'), {
+            portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id, motivo: (req.body || {}).motivo, ip: getClientIp(req),
+        });
+        return res.json({ success: true, data: r });
+    } catch (e) { return respostaAssinaturaPropria(res, e); }
+}));
 
 /* ---------- Contratos fase 4: termos aditivos, renovação, reajuste e pedidos de serviço ---------- */
 const Alteracoes = require('../services/contratos/alteracoes');

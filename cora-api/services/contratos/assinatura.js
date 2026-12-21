@@ -15,7 +15,25 @@ const Modelos = require('./modelos');
 
 const { ESTADOS } = Esteira;
 
-const PRAZO_DIAS = 10;
+const PRAZO_DIAS = 10; // padrão de fábrica; a chave CONTRATOS_PRAZO_ASSINATURA_DIAS e o prazo do contrato têm prioridade
+const PRAZO_MAX_DIAS = 90;
+
+/** Prazo padrão (1 a 90 dias) vindo da configuração; inválido volta para 10. */
+function prazoPadrao() {
+    const n = Number(process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS);
+    return Number.isInteger(n) && n >= 1 && n <= PRAZO_MAX_DIAS ? n : PRAZO_DIAS;
+}
+/** Prazo deste contrato: o escolhido no envio, ou o padrão. */
+function prazoDoContrato(c) {
+    const n = Number(c && c.assinatura_prazo_dias);
+    return Number.isInteger(n) && n >= 1 && n <= PRAZO_MAX_DIAS ? n : prazoPadrao();
+}
+function lerPrazo(valor) {
+    if (valor === undefined || valor === null || valor === '') return null;
+    const n = Number(valor);
+    if (!Number.isInteger(n) || n < 1 || n > PRAZO_MAX_DIAS) throw erro('PRAZO_INVALIDO', `O prazo deve ser de 1 a ${PRAZO_MAX_DIAS} dias.`, 400);
+    return n;
+}
 const RESERVA_TRAVADA_MS = 5 * 60 * 1000;
 const CONVITE_DIAS = 7;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -117,7 +135,7 @@ async function garantirAcessoPortal(db, cliente) {
     return { usuario: u, novo, convite };
 }
 
-function emailDoEnvio({ contrato, cliente, acesso }) {
+function emailDoEnvio({ contrato, cliente, acesso, prazo = prazoPadrao() }) {
     const link = acesso.convite ? `${portalUrl()}#redefinir=${encodeURIComponent(acesso.convite)}` : portalUrl();
     const nome = String(cliente.nome || '').trim();
     const subject = `Seu contrato ${contrato.id} está disponível para conferência`;
@@ -131,7 +149,7 @@ function emailDoEnvio({ contrato, cliente, acesso }) {
 <p>O contrato <b>${esc(contrato.id)}</b> está disponível no Portal do Cliente. Confira o documento e, se estiver de acordo, clique em <b>Aceitar e assinar</b> para fazer a assinatura digital.</p>
 <p>${passo}</p>
 <p style="margin:24px 0"><a href="${esc(link)}" style="background:#0088cc;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">${acesso.convite ? 'Criar senha e ver o contrato' : 'Abrir o portal'}</a></p>
-<p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${PRAZO_DIAS} dias.</p>
+<p style="font-size:13px;color:#56707d">Depois de assinado, o contrato fica disponível para download na área de contratos do portal. O convite vence em ${prazo} dias.</p>
 </div>`;
     const text = `Seu contrato ${contrato.id} está disponível no Portal do Cliente Renostter.\n\n`
         + `${acesso.convite ? `Crie sua senha (vale por ${CONVITE_DIAS} dias): ${link}` : `Entre no portal: ${link}`}\nLogin: ${acesso.usuario.email}\n\n`
@@ -142,7 +160,8 @@ function emailDoEnvio({ contrato, cliente, acesso }) {
 /* ---------- equipe: enviar, reenviar e-mail, cancelar ---------- */
 
 /** "Enviar ao cliente": guarda o PDF desta versão, garante o acesso ao portal e manda o e-mail. */
-async function enviarAoCliente(db, tenant, id, usuario = {}) {
+async function enviarAoCliente(db, tenant, id, usuario = {}, { prazoDias } = {}) {
+    const prazoEscolhido = lerPrazo(prazoDias);
     const p = await Esteira.painel(db, tenant, id);
     if (p.contrato.status !== ESTADOS.PRONTO) throw erro('ESTADO_INVALIDO', `Só contrato "Pronto para envio" pode ser enviado (este está "${p.contrato.status}").`, 409);
     if (p.validacao.bloqueios.length) {
@@ -156,15 +175,15 @@ async function enviarAoCliente(db, tenant, id, usuario = {}) {
     // reserva: dois cliques não mandam dois e-mails
     const u = await db.dbRun(
         `UPDATE contratos SET status = ?, enviado_em = CURRENT_TIMESTAMP, enviado_para = ?, aceite_json = NULL, autentique_document_id = NULL,
-         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, assinatura_modo = NULL, assinatura_documento_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
-        [ESTADOS.ENVIADO, acesso.usuario.email, id, ESTADOS.PRONTO],
+         autentique_link_cliente = NULL, autentique_criado_em = NULL, assinatura_erro = NULL, assinatura_modo = NULL, assinatura_documento_id = NULL, assinatura_prazo_dias = ?, assinatura_lembretes = 0, assinatura_ultimo_lembrete_em = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+        [ESTADOS.ENVIADO, acesso.usuario.email, prazoEscolhido, id, ESTADOS.PRONTO],
     );
     if (!u.changes) throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você agia. Recarregue a página.', 409);
     const doc = await guardarDocumento(db, tenant, id, 'enviado', pdf, nomeArquivo);
-    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso }));
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso, prazo: prazoEscolhido || prazoPadrao() }));
     await Esteira.registrarEvento(db, tenant, id, 'enviado', {
         de: ESTADOS.PRONTO, para: ESTADOS.ENVIADO, usuario,
-        nota: `Disponível no portal para ${acesso.usuario.email}${acesso.novo ? ' (acesso criado)' : ''}. E-mail: ${rotuloEmail(mail)}.`,
+        nota: `Disponível no portal para ${acesso.usuario.email}${acesso.novo ? ' (acesso criado)' : ''}. Prazo de ${prazoEscolhido || prazoPadrao()} dias para assinar. E-mail: ${rotuloEmail(mail)}.`,
         dados: { sha256: doc.sha256, email: mail.mode },
     });
     return { painel: await Esteira.painel(db, tenant, id), email: mail.mode, acessoNovo: acesso.novo };
@@ -181,7 +200,7 @@ async function reenviarEmail(db, tenant, id, usuario = {}) {
     const p = await Esteira.painel(db, tenant, id);
     if (p.contrato.status !== ESTADOS.ENVIADO) throw erro('ESTADO_INVALIDO', 'Só dá para reenviar o e-mail de contrato enviado aguardando o aceite.', 409);
     const acesso = await garantirAcessoPortal(db, p.cliente);
-    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso }));
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: p.contrato, cliente: p.cliente, acesso, prazo: prazoDoContrato(p.contrato) }));
     await Esteira.registrarEvento(db, tenant, id, 'email_reenviado', { usuario, nota: `Para ${acesso.usuario.email}: ${rotuloEmail(mail)}.` });
     return { painel: await Esteira.painel(db, tenant, id), email: mail.mode };
 }
@@ -490,6 +509,13 @@ async function assinarPropria(db, { portalUser, clienteId, id, codigo, nomeDigit
     return situacaoPropria(db, clienteId, id).catch(() => ({ cliente_assinou: true }));
 }
 
+/** O cliente recusa assinar no portal (sempre com motivo). */
+async function recusarPropria(db, { portalUser, clienteId, id, motivo, ip, mailer = mailerDoContrato() }) {
+    const { tenant, docId } = await documentoPropriaDoCliente(db, clienteId, id);
+    await require('../assinaturas').recusar(db, docId, tenant, `portal:${portalUser.id}`, { motivo, ip, mailer });
+    return { resultado: 'recusado' };
+}
+
 /** O contrato foi assinado pelos dois lados no ERP: guarda o PDF assinado e ativa. Idempotente. */
 async function concluirPropria(db, { contratoId, pdf, documentoId }) {
     const contrato = await db.dbGet(`SELECT * FROM contratos WHERE id = ?`, [contratoId]);
@@ -516,8 +542,25 @@ async function concluirPropria(db, { contratoId, pdf, documentoId }) {
 async function cancelarPropria(db, tenant, contrato) {
     if (!contrato.assinatura_documento_id) return;
     try {
-        await db.dbRun(`UPDATE documentos_assinatura SET status = 'cancelado' WHERE id = ? AND status IN ('rascunho', 'aguardando')`, [contrato.assinatura_documento_id]);
+        const r = await db.dbRun(`UPDATE documentos_assinatura SET status = 'cancelado' WHERE id = ? AND status IN ('rascunho', 'aguardando')`, [contrato.assinatura_documento_id]);
+        if (r && r.changes) await require('../assinaturas').registrarEvento(db, contrato.assinatura_documento_id, null, 'cancelado', 'Assinatura cancelada: o contrato voltou para "Pronto para envio"');
     } catch (e) { console.warn('[contratos] não foi possível cancelar a assinatura própria:', contrato.assinatura_documento_id, e.message); }
+}
+
+/** O cliente (ou a Renostter) recusou assinar no ERP. O contrato volta a "Pronto para envio", o CRM e a equipe são avisados. */
+async function recusadoPropria(db, { contratoId, quem, motivo, mailer } = {}) {
+    const contrato = await db.dbGet(`SELECT * FROM contratos WHERE id = ?`, [contratoId]);
+    if (!contrato || contrato.status !== ESTADOS.ASSINATURA) return { resultado: 'ignorado' };
+    const tenant = contrato.tenant_id || 'tnt_default';
+    const r = await voltarParaPronto(db, tenant, contrato, 'recusado', { usuario: { nome: quem }, nota: `Recusado por ${quem}. Motivo: ${motivo}` });
+    try {
+        const para = require('../alertas').destinatarios();
+        if (r.resultado === 'recusado' && para.length) {
+            const texto = `${quem} recusou assinar o contrato ${contrato.id}.\nMotivo: ${motivo}\n\nO contrato voltou para "Pronto para envio". Converse com o cliente, ajuste e envie de novo.`;
+            await (mailer ? mailer.enviarEmail.bind(mailer) : carteiro)({ to: para.join(','), subject: `Contrato ${contrato.id} recusado`, text: texto, html: `<p>${esc(texto).replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br>')}</p>` });
+        }
+    } catch (e) { console.warn('[contratos] aviso de recusa à equipe falhou:', e.message); }
+    return r;
 }
 
 async function recusado(db, { contrato }) {
@@ -558,10 +601,10 @@ async function verificarEmAssinatura(db, { limite = 30 } = {}) {
     return out;
 }
 
-/** Rotina diária: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio". */
+/** Rotina diária: enviado/em assinatura além do prazo do contrato (padrão 10 dias) volta para "Pronto para envio". */
 async function expirarVencidos(db, { agora = new Date() } = {}) {
-    const limite = new Date(agora.getTime() - PRAZO_DIAS * 86400000);
-    const lista = await db.dbAll(`SELECT * FROM contratos WHERE status IN (?, ?) AND enviado_em < ?`, [ESTADOS.ENVIADO, ESTADOS.ASSINATURA, limite]);
+    const candidatos = await db.dbAll(`SELECT * FROM contratos WHERE status IN (?, ?) AND enviado_em IS NOT NULL`, [ESTADOS.ENVIADO, ESTADOS.ASSINATURA]);
+    const lista = candidatos.filter((c) => new Date(c.enviado_em).getTime() < agora.getTime() - prazoDoContrato(c) * 86400000);
     let expirados = 0;
     for (const c of lista) {
         try {
@@ -575,16 +618,107 @@ async function expirarVencidos(db, { agora = new Date() } = {}) {
                 const r = await verificarNaAutentique(db, { contrato: c });
                 if (r.resultado !== 'pendente') continue;
             }
-            const r = await voltarParaPronto(db, c.tenant_id || 'tnt_default', c, 'expirado', { nota: `Sem assinatura em ${PRAZO_DIAS} dias. Envie de novo se o cliente ainda quiser.` });
+            const r = await voltarParaPronto(db, c.tenant_id || 'tnt_default', c, 'expirado', { nota: `Sem assinatura em ${prazoDoContrato(c)} dias. Envie de novo se o cliente ainda quiser.` });
             if (r.resultado === 'expirado') expirados++;
         } catch (e) { console.warn('[contratos] expiração do contrato', c.id, 'falhou:', e.message); }
     }
     return { avaliados: lista.length, expirados };
 }
 
+/* ---------- corrigir o e-mail do cliente e lembretes ---------- */
+
+/** E-mail digitado errado: troca o e-mail do acesso ao portal enquanto o cliente nunca entrou, gera novo convite e reenvia. */
+async function corrigirEmailCliente(db, tenant, id, novoEmail, usuario = {}) {
+    const p = await Esteira.painel(db, tenant, id);
+    const c = p.contrato;
+    if (c.status !== ESTADOS.ENVIADO) throw erro('ESTADO_INVALIDO', 'O e-mail só pode ser corrigido enquanto o contrato está "Enviado" e o cliente ainda não aceitou.', 409);
+    const email = String(novoEmail || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw erro('EMAIL_INVALIDO', 'Digite um e-mail válido.', 422);
+    const antigo = String(c.enviado_para || '').trim().toLowerCase();
+    if (email === antigo) throw erro('EMAIL_IGUAL', 'Este já é o e-mail do envio.', 422);
+    const pu = await db.dbGet(`SELECT id, nome, ativo, ultimo_login_at FROM portal_users WHERE cliente_id = ? AND LOWER(email) = ?`, [c.cliente_id, antigo]);
+    if (!pu) throw erro('SEM_ACESSO_PORTAL', 'Não achei o acesso do portal que recebeu este contrato.', 409);
+    if (pu.ultimo_login_at) throw erro('PORTAL_JA_ACESSOU', 'Este e-mail já entrou no portal. Peça ao cliente para trocar o e-mail pelo próprio portal ou cancele o envio e envie de novo.', 409);
+    const emUso = await db.dbGet(`SELECT id FROM portal_users WHERE LOWER(email) = ? AND id <> ?`, [email, pu.id]);
+    if (emUso) throw erro('PORTAL_EMAIL_EM_USO', 'Este e-mail já dá acesso ao portal de outro cliente.', 409);
+    const convite = crypto.randomBytes(32).toString('hex');
+    const expira = new Date(Date.now() + CONVITE_DIAS * 86400000).toISOString();
+    await db.dbRun(`UPDATE portal_users SET email = ?, email_verificado = 0, password_reset_token = ?, password_reset_expira_em = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [email, convite, expira, pu.id]);
+    await db.dbRun(`UPDATE contratos SET enviado_para = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [email, id]);
+    const acesso = { usuario: { id: pu.id, email, nome: pu.nome, ativo: 1 }, novo: false, convite };
+    const mail = await enviarEmailSeguro(emailDoEnvio({ contrato: c, cliente: p.cliente || {}, acesso, prazo: prazoDoContrato(c) }));
+    await Esteira.registrarEvento(db, tenant, id, 'email_corrigido', { usuario, nota: `E-mail do envio corrigido de ${antigo || '(vazio)'} para ${email}. Novo convite enviado: ${rotuloEmail(mail)}.` });
+    return { painel: await Esteira.painel(db, tenant, id), email: mail.mode };
+}
+
+function emailDeLembrete({ contrato, cliente, para, link, vence }) {
+    const nome = String((cliente && cliente.nome) || '').trim();
+    const subject = `Lembrete: o contrato ${contrato.id} aguarda a sua assinatura`;
+    const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#12303f">
+<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
+<h2 style="margin:4px 0 12px">Seu contrato aguarda a assinatura</h2>
+<p>Olá${nome ? `, ${esc(nome)}` : ''}.</p>
+<p>O contrato <b>${esc(contrato.id)}</b> ainda não foi assinado. Entre no Portal do Cliente, confira o documento e conclua a assinatura.</p>
+<p style="margin:24px 0"><a href="${esc(link)}" style="background:#0088cc;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">Abrir o portal</a></p>
+<p style="font-size:13px;color:#56707d">O prazo para assinar termina em ${vence}. Depois disso, o contrato precisa ser enviado de novo.</p>
+</div>`;
+    const text = `Lembrete: o contrato ${contrato.id} ainda aguarda a sua assinatura.\nEntre no portal: ${link}\nO prazo termina em ${vence}.`;
+    return { to: para, subject, html, text };
+}
+
+/** Rotina diária: lembra o cliente (e a Renostter) nos dias 3, 6 e 9 do prazo. Nunca duas vezes no mesmo dia, nunca depois de assinar. */
+async function lembrarAssinaturas(db, { agora = new Date(), mailer } = {}) {
+    const enviar = mailer ? (m) => mailer.enviarEmail(m) : enviarEmailSeguro;
+    const Assin = require('../assinaturas');
+    const lista = await db.dbAll(
+        `SELECT * FROM contratos WHERE enviado_em IS NOT NULL AND (status = ? OR (status = ? AND assinatura_modo = 'propria'))`, [ESTADOS.ENVIADO, ESTADOS.ASSINATURA]);
+    let enviados = 0;
+    for (const c of lista) {
+        try {
+            const tenant = c.tenant_id || 'tnt_default';
+            const prazo = prazoDoContrato(c);
+            const dias = (agora.getTime() - new Date(c.enviado_em).getTime()) / 86400000;
+            const devidos = Assin.DIAS_LEMBRETE.filter((d) => d < prazo && dias >= d).length;
+            if (devidos <= Number(c.assinatura_lembretes || 0)) continue;
+            await db.dbRun(`UPDATE contratos SET assinatura_lembretes = ?, assinatura_ultimo_lembrete_em = ? WHERE id = ?`, [devidos, agora.toISOString(), c.id]);
+            const vence = new Date(new Date(c.enviado_em).getTime() + prazo * 86400000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+            const cliente = await db.dbGet(`SELECT id, nome, email FROM clientes WHERE id = ?`, [c.cliente_id]);
+            let para = null; let link = portalUrl(); let quem = 'cliente';
+            if (c.status === ESTADOS.ENVIADO) {
+                para = String(c.enviado_para || '').trim().toLowerCase();
+                const pu = await db.dbGet(`SELECT id, ultimo_login_at FROM portal_users WHERE cliente_id = ? AND LOWER(email) = ?`, [c.cliente_id, para]);
+                if (pu && !pu.ultimo_login_at) {
+                    const convite = crypto.randomBytes(32).toString('hex');
+                    await db.dbRun(`UPDATE portal_users SET password_reset_token = ?, password_reset_expira_em = ? WHERE id = ?`, [convite, new Date(Date.now() + CONVITE_DIAS * 86400000).toISOString(), pu.id]);
+                    link = `${portalUrl()}#redefinir=${encodeURIComponent(convite)}`;
+                }
+            } else if (c.assinatura_documento_id) {
+                const { sigs } = await Assin.carregar(db, c.assinatura_documento_id, tenant);
+                const proximo = sigs.find((x) => x.status !== 'assinado');
+                if (!proximo) continue;
+                para = String(proximo.email || '').trim().toLowerCase();
+                if (!Assin.ehPortal(proximo.usuario_id)) { quem = 'Renostter'; link = `${appUrl()}/crm/`; }
+            }
+            if (!EMAIL_RE.test(para || '')) { await Esteira.registrarEvento(db, tenant, c.id, 'lembrete_assinatura', { nota: `Lembrete ${devidos} não enviado: sem e-mail válido.` }); continue; }
+            const m = emailDeLembrete({ contrato: c, cliente, para, link, vence });
+            if (quem === 'Renostter') {
+                m.html = `<p>O contrato <b>${esc(c.id)}</b> já foi assinado pelo cliente e aguarda a assinatura da Renostter no ERP (aviso "Documentos para assinar").</p>`;
+                m.text = `O contrato ${c.id} já foi assinado pelo cliente e aguarda a assinatura da Renostter no ERP (aviso "Documentos para assinar").`;
+                m.subject = `Lembrete: contrato ${c.id} aguarda a assinatura da Renostter`;
+            }
+            const r = await enviar(m);
+            await Esteira.registrarEvento(db, tenant, c.id, 'lembrete_assinatura', { nota: `Lembrete ${devidos} para ${para} (${quem}): ${rotuloEmail(r || { mode: 'log' })}.` });
+            if (c.assinatura_documento_id) await Assin.registrarEvento(db, c.assinatura_documento_id, null, 'lembrete', `Lembrete ${devidos} enviado a ${quem}`, { agora });
+            enviados++;
+        } catch (e) { console.warn('[contratos] lembrete do contrato', c.id, 'falhou:', e.message); }
+    }
+    return { avaliados: lista.length, enviados };
+}
+
 module.exports = {
-    ESTADOS, PRAZO_DIAS,
+    ESTADOS, PRAZO_DIAS, PRAZO_MAX_DIAS, prazoPadrao, prazoDoContrato,
     enviarAoCliente, reenviarEmail, cancelarEnvio, reabrirParaEdicao, garantirAcessoPortal, usoDoMes,
-    pdfParaCliente, aceitar, concluir, concluirPropria, representantePropria, situacaoPropria, pedirCodigoPropria, assinarPropria, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
+    pdfParaCliente, aceitar, concluir, concluirPropria, representantePropria, situacaoPropria, pedirCodigoPropria, assinarPropria, recusarPropria, recusado, verificarNaAutentique, verificar, verificarEmAssinatura, expirarVencidos,
+    recusadoPropria, corrigirEmailCliente, lembrarAssinaturas,
     documento, _usarAutentique, _usarMailer,
 };

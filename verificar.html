@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Conferir documento assinado - Renostter</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+    <style>
+        :root { --azul: #0088cc; --tinta: #12303f; --suave: #5b7083; --linha: #d7e3ea; --fundo: #f3f7f9; --cartao: #fff; --verde: #1a7f37; --vermelho: #b42318; }
+        @media (prefers-color-scheme: dark) { :root { --tinta: #e6edf3; --suave: #9fb1bf; --linha: #2b3a45; --fundo: #0e171d; --cartao: #15222b; --verde: #3fb950; --vermelho: #f97066; } }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--fundo); color: var(--tinta); font: 16px/1.5 Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; padding: 24px 16px 48px; }
+        main { max-width: 560px; margin: 0 auto; }
+        .marca { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--azul); font-weight: 700; margin: 0 0 18px; }
+        .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 14px; padding: 24px 20px; }
+        h1 { font-size: 1.45rem; line-height: 1.25; margin: 0 0 6px; text-wrap: balance; }
+        .sub { color: var(--suave); margin: 0 0 20px; }
+        label { display: block; font-weight: 600; margin: 0 0 6px; }
+        input[type=text] { width: 100%; height: 48px; border: 1px solid var(--linha); border-radius: 10px; padding: 0 14px; font: 600 1.1rem ui-monospace, Consolas, monospace; letter-spacing: .06em; text-transform: uppercase; color: inherit; background: transparent; }
+        input[type=file] { width: 100%; padding: 10px 0; color: var(--suave); }
+        .ou { text-align: center; color: var(--suave); margin: 16px 0; font-size: .9rem; }
+        button { width: 100%; height: 48px; border: 0; border-radius: 10px; background: var(--azul); color: #fff; font: 600 1rem Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; cursor: pointer; margin-top: 18px; }
+        button:disabled { opacity: .6; cursor: wait; }
+        input:focus-visible, button:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+        .erro { color: var(--vermelho); font-size: .9rem; min-height: 1.3em; margin: 10px 0 0; }
+        .resultado { margin-top: 20px; border-radius: 12px; padding: 16px; border: 1px solid var(--linha); }
+        .resultado.ok { border-color: var(--verde); }
+        .resultado.nao { border-color: var(--vermelho); }
+        .resultado h2 { margin: 0 0 8px; font-size: 1.15rem; }
+        .resultado.ok h2 { color: var(--verde); }
+        .resultado.nao h2 { color: var(--vermelho); }
+        .resultado dl { margin: 10px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: .95rem; }
+        .resultado dt { color: var(--suave); }
+        .resultado dd { margin: 0; font-weight: 600; }
+        .rodape { color: var(--suave); font-size: .82rem; text-align: center; margin-top: 18px; }
+    </style>
+</head>
+
+<body>
+    <main>
+        <p class="marca">Renostter</p>
+        <div class="cartao">
+            <h1>Conferir documento assinado</h1>
+            <p class="sub">Digite o código que está no fim do PDF assinado, ou escolha o arquivo PDF para conferirmos se é o mesmo documento guardado no ERP. O arquivo não sai do seu computador.</p>
+            <form id="form" novalidate>
+                <label for="codigo">Código de verificação</label>
+                <input type="text" id="codigo" maxlength="19" placeholder="0000-0000-0000-0000" autocomplete="off" spellcheck="false" />
+                <p class="ou">e, se quiser, também</p>
+                <label for="arquivo">Arquivo PDF (opcional)</label>
+                <input type="file" id="arquivo" accept="application/pdf,.pdf" />
+                <button type="submit" id="enviar">Conferir</button>
+                <p class="erro" id="erro" role="alert"></p>
+            </form>
+            <div class="resultado" id="resultado" hidden aria-live="polite"></div>
+        </div>
+        <p class="rodape">Esta conferência mostra só se o documento é autêntico, quando foi concluído e quantas assinaturas ele tem. Nomes e dados das pessoas não aparecem aqui.</p>
+    </main>
+    <script src="js/pages/verificar.js"></script>
+</body>
+
+</html>

@@ -34,6 +34,14 @@ router.post('/', admin, rota((req) => A.criar(db, { ...req.body, tenant: tenantD
 router.post('/modelo/:chave', admin, rota((req) => Modelos.criarDoModelo(db, A, req.params.chave, { tenant: tenantDe(req), criadoPor: usuarioId(req), ...req.body })));
 
 router.get('/:id', rota((req) => A.abrir(db, req.params.id, tenantDe(req), usuarioId(req))));
+router.get('/:id/trilha', admin, rota(async (req) => {
+    const tenant = tenantDe(req);
+    await A.carregar(db, req.params.id, tenant); // 404 se o documento não for deste tenant
+    const eventos = await db.dbAll(
+        `SELECT seq, quando, usuario_id, evento, detalhe, hash_evento FROM documento_eventos WHERE documento_id = ? ORDER BY seq ASC, quando ASC`, [req.params.id],
+    );
+    return { verificacao: await A.verificarTrilha(db, req.params.id, tenant), eventos };
+}));
 router.put('/:id', admin, rota((req) => A.editar(db, req.params.id, tenantDe(req), req.body || {})));
 router.post('/:id/signatarios/:sigId/trocar', admin, rota((req) => A.trocarSignatario(db, req.params.id, tenantDe(req), req.params.sigId,
     { usuarioId: req.body?.usuario_id, nome: req.body?.nome, feitoPor: usuarioId(req) })));
@@ -41,6 +49,7 @@ router.post('/:id/enviar', admin, rota((req) => A.enviar(db, req.params.id, tena
 router.post('/:id/cancelar', admin, rota((req) => A.cancelar(db, req.params.id, tenantDe(req))));
 router.post('/:id/leitura', rota((req) => A.registrarLeitura(db, req.params.id, tenantDe(req), usuarioId(req))));
 router.post('/:id/codigo', rota((req) => A.pedirCodigo(db, req.params.id, tenantDe(req), usuarioId(req))));
+router.post('/:id/recusar', rota((req) => A.recusar(db, req.params.id, tenantDe(req), usuarioId(req), { motivo: req.body?.motivo, ip: ipDe(req) })));
 router.post('/:id/assinar', rota((req) => A.assinar(db, req.params.id, tenantDe(req), usuarioId(req), {
     codigo: req.body?.codigo, nomeDigitado: req.body?.nome, concordo: req.body?.concordo === true,
     ip: ipDe(req), userAgent: req.headers['user-agent'],
