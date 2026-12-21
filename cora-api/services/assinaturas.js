@@ -480,6 +480,7 @@ async function gerarPdf(doc, sigs, codigoVerificacao, eventos = [], base = null,
         y -= 8;
     }
     escrever(`Código de verificação: ${codigoVerificacao}`, { f: negrito });
+    escrever(`Confira este documento em: ${urlDeVerificacao(codigoVerificacao)}`, { tam: 8.5 });
     if (trilhaHash) escrever(`Hash da trilha de auditoria até a última assinatura: ${trilhaHash}`, { tam: 8 });
     escrever('Assinatura eletrônica simples (Lei 14.063/2020), feita dentro do ERP Renostter. As partes reconhecem estes registros como prova da autoria e da integridade do documento.', { tam: 8.5 });
     if (!base) pdf.setTitle(limpar(doc.titulo));
@@ -514,11 +515,40 @@ async function concluir(db, id, tenant, { agora, mailer } = {}) {
         if (!s.email) continue;
         await m.enviarEmail({
             to: s.email, subject: `Documento assinado: ${doc.titulo}`,
-            text: `Todas as assinaturas de "${doc.titulo}" foram feitas. A cópia assinada está em anexo e fica guardada no ERP. Código de verificação: ${codigo}.`,
-            html: `<p>Todas as assinaturas de "${doc.titulo.replace(/&/g, '&amp;').replace(/</g, '&lt;')}" foram feitas. A cópia assinada está em anexo e fica guardada no ERP.</p><p>Código de verificação: <b>${codigo}</b></p>`,
+            text: `Todas as assinaturas de "${doc.titulo}" foram feitas. A cópia assinada está em anexo e fica guardada no ERP. Código de verificação: ${codigo}. Confira em ${urlDeVerificacao(codigo)}`,
+            html: `<p>Todas as assinaturas de "${doc.titulo.replace(/&/g, '&amp;').replace(/</g, '&lt;')}" foram feitas. A cópia assinada está em anexo e fica guardada no ERP.</p><p>Código de verificação: <b>${codigo}</b><br><a href="${urlDeVerificacao(codigo)}">Conferir este documento</a></p>`,
             attachments: [{ filename: nomeArq, content: buf, contentType: 'application/pdf' }],
         });
     }
+}
+
+/** Endereço público da página de verificação (o código vai no link, mas a página também aceita digitar). */
+function urlDeVerificacao(codigo) {
+    const base = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+    return `${base}/crm/verificar.html${codigo ? `?c=${encodeURIComponent(codigo)}` : ''}`;
+}
+
+/**
+ * Verificação pública (sem login): confere um código de verificação e/ou o SHA-256 de um PDF.
+ * Resposta mínima de propósito: autêntico, data da conclusão e nº de assinaturas. Sem nomes, e-mails, IPs ou título.
+ * Código inexistente e hash desconhecido dão a mesma resposta (nada de pista para quem tenta adivinhar).
+ */
+async function verificarPublico(db, { codigo, sha256: hashPdf } = {}) {
+    const cod = String(codigo || '').trim().toUpperCase().replace(/[^0-9A-F]/g, '');
+    const hash = String(hashPdf || '').trim().toLowerCase();
+    if (!cod && !hash) throw new ErroAssinatura('Informe o código de verificação ou envie o PDF para conferir.', 400);
+    if (cod && cod.length !== 16) throw new ErroAssinatura('O código de verificação tem 16 letras e números (ex.: 1A2B-3C4D-5E6F-7A8B).', 400);
+    if (hash && !/^[0-9a-f]{64}$/.test(hash)) throw new ErroAssinatura('Hash do PDF inválido.', 400);
+    const formatado = cod.replace(/(.{4})/g, '$1-').slice(0, 19);
+    const doc = cod
+        ? await db.dbGet(`SELECT id, tenant_id, status, concluido_em, pdf_sha256 FROM documentos_assinatura WHERE codigo_verificacao = ? AND status = 'concluido'`, [formatado])
+        : await db.dbGet(`SELECT id, tenant_id, status, concluido_em, pdf_sha256 FROM documentos_assinatura WHERE pdf_sha256 = ? AND status = 'concluido'`, [hash]);
+    if (!doc) return { autentico: false };
+    const n = await db.dbGet(`SELECT COUNT(*) AS n FROM documento_signatarios WHERE documento_id = ? AND status = 'assinado'`, [doc.id]);
+    const trilha = await verificarTrilha(db, doc.id, doc.tenant_id);
+    const r = { autentico: true, concluido_em: doc.concluido_em, assinaturas: Number(n.n), trilha_integra: !!trilha.ok };
+    if (cod && hash) r.arquivo_confere = hash === doc.pdf_sha256;
+    return r;
 }
 
 /** PDF do contrato que está sendo assinado (o mesmo que o cliente aceitou). */
@@ -540,5 +570,5 @@ module.exports = {
     ehPortal, carregar,
     ErroAssinatura, CODIGO_VALIDADE_MIN, CODIGO_MAX_TENTATIVAS, CODIGO_ESPERA_SEG,
     hashConteudo, registrarEvento, verificarTrilha, criar, editar, trocarSignatario, enviar, cancelar, listar, pendentesDoUsuario, abrir,
-    registrarLeitura, pedirCodigo, assinar, recusar, lembrarPendentes, DIAS_LEMBRETE, baixarPdf, pdfDoContrato, gerarPdf,
+    registrarLeitura, pedirCodigo, assinar, recusar, lembrarPendentes, DIAS_LEMBRETE, verificarPublico, urlDeVerificacao, baixarPdf, pdfDoContrato, gerarPdf,
 };

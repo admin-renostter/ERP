@@ -478,6 +478,7 @@ app.use('/api/contratos', require('./routes/contratos-alteracoes')); // fase 4: 
 app.use('/api/contratos', require('./routes/contratos-cobranca')); // fase 5a: cobrança automática (Asaas/Cora)
 app.use('/api/contratos', require('./routes/contratos-visitas')); // fase 5b: visitas preventivas/PMOC
 app.use('/api/sla', require('./routes/sla')); // fase 5b: SLA dos chamados
+app.use('/api/verificar', require('./routes/verificar')); // Verificação pública de documento assinado (código ou hash do PDF, sem login)
 app.use('/api/avaliar', require('./routes/nps').publico); // Onda 2: NPS (link do e-mail, sem login)
 app.use('/api/nps', require('./routes/nps').equipe);
 app.use('/api/colecoes', require('./routes/colecoes')); // Onda 1: dados que eram só do navegador
