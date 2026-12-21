@@ -447,6 +447,8 @@ app.use('/api/rh/integracao', require('./routes/rh-integracao'));
 app.use('/api/rh', require('./routes/rh'));
 // Consultas de CPF (CPFHub), CNPJ e CEP (BrasilAPI) feitas pelo servidor
 app.use('/api/consulta', require('./routes/consulta'));
+// Auditoria do servidor: leitura e exportação CSV (admin e superadmin)
+app.use('/api/auditoria', require('./routes/auditoria'));
 
 // ── Router: Auth (Sprint 0 — login, refresh, me, logout) ──
 app.use('/api/auth/2fa', require('./routes/auth-2fa')); // Onda 1: 2FA no servidor
