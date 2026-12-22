@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Etiquetas de Equipamentos | Renostter CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../css/global.css" />
+<script src="../js/tema.js"></script>
+<style>
+.et-wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+.et-top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.et-top h1 { font-size: 1.3rem; margin: 0; flex: 1 1 240px; }
+.et-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.et-bar input[type=search] { flex: 1 1 260px; }
+.et-tab { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.et-tab th, .et-tab td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.et-tab th { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
+.et-badge { font-size: .72rem; padding: 2px 8px; border-radius: 999px; background: var(--orange-dim); color: var(--orange); font-weight: 700; }
+.et-badge.ok { background: var(--green-dim); color: var(--green); }
+.et-msg { margin: 10px 0; color: var(--text-secondary); }
+.et-msg.erro { color: var(--red); }
+#folha { display: none; }
+@media print {
+  @page { margin: 8mm; }
+  body * { visibility: hidden; }
+  #folha, #folha * { visibility: visible; }
+  #folha { display: grid; position: absolute; left: 0; top: 0; width: 100%; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+  .et-etq { border: 1px solid #000; border-radius: 2mm; padding: 3mm; display: flex; gap: 3mm; align-items: center; break-inside: avoid; color: #000; background: #fff; }
+  .et-etq img { width: 26mm; height: 26mm; }
+  .et-etq .cod { font-weight: 700; font-size: 11pt; letter-spacing: .04em; }
+  .et-etq .info { font-size: 8pt; line-height: 1.25; }
+}
+.et-etq { display: flex; gap: 12px; align-items: center; }
+</style>
+<script src="../js/api-auth.js"></script>
+<script src="../js/csp-events.js"></script>
+</head>
+<body>
+<div class="et-wrap">
+  <div class="et-top no-print">
+    <h1>Etiquetas QR dos equipamentos</h1>
+    <a class="btn btn-ghost btn-sm" href="inventory.html" style="text-decoration:none">Voltar ao estoque</a>
+  </div>
+  <p class="et-msg no-print">Escolha os equipamentos, gere as etiquetas e imprima. O técnico lê o QR com o app Renostter Técnico e abre o histórico do equipamento. Quem ainda não tem etiqueta aparece primeiro.</p>
+  <div class="et-bar no-print">
+    <input type="search" id="busca" class="form-input" placeholder="Buscar por cliente, marca, modelo, série ou etiqueta" aria-label="Buscar equipamento" />
+    <button class="btn btn-ghost btn-sm" id="btnSemEtiqueta">Marcar os sem etiqueta</button>
+    <button class="btn btn-primary btn-sm" id="btnGerar" disabled>Gerar e imprimir</button>
+  </div>
+  <div class="et-msg no-print" id="msg" role="status"></div>
+  <div class="no-print" style="overflow-x:auto">
+    <table class="et-tab">
+      <thead><tr><th><input type="checkbox" id="todos" aria-label="Marcar todos" /></th><th>Cliente</th><th>Equipamento</th><th>Série</th><th>Etiqueta</th></tr></thead>
+      <tbody id="lista"></tbody>
+    </table>
+  </div>
+  <div id="folha" aria-hidden="true"></div>
+</div>
+<script src="../js/pages/admin__etiquetas-equipamentos.js"></script>
+</body>
+</html>
