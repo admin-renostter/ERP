@@ -394,6 +394,15 @@ async function diasGarantia() {
     } catch (_) { return 90; }
 }
 
+const Push = require('../services/PushService');
+/** Aviso no navegador ao técnico; nunca atrasa nem derruba a resposta. */
+function avisarTecnico(tecnicoId, ch, titulo) {
+    if (!tecnicoId) return;
+    Push.avisarSemErro({ dbAll, dbGet, dbRun }, tecnicoId, {
+        titulo, texto: [ch.numero, ch.titulo].filter(Boolean).join(' · ').slice(0, 160), url: 'tech/tickets.html', tag: 'chamado-' + (ch.id || ''),
+    });
+}
+
 router.post('/chamados', ESCREVER, async (req, res) => {
     try {
         const b = req.body || {};
@@ -408,6 +417,7 @@ router.post('/chamados', ESCREVER, async (req, res) => {
              c.categoria || 'Manutenção Corretiva', c.prioridade || 'Média', c.status || 'Aberto', c.dados_json || null, tenantOf(req)]
         );
         await audit(req, 'criar_chamado', 'chamado', id, { titulo: c.titulo, clienteId: c.cliente_id });
+        avisarTecnico(c.tecnico_id, { id, numero: c.numero, titulo: c.titulo }, 'Novo chamado para você');
         res.status(201).json({ success: true, data: await dbGet('SELECT * FROM chamados WHERE id = ?', [id]) });
     } catch (e) { fail(res, e); }
 });
@@ -438,6 +448,7 @@ router.patch('/chamados/:id', ESCREVER, async (req, res) => {
         sets.push('updated_at = CURRENT_TIMESTAMP');
         await dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
         if (c.status && c.status !== atual.status) await audit(req, 'status_chamado', 'chamado', id, { de: atual.status, para: c.status });
+        if (c.tecnico_id && c.tecnico_id !== atual.tecnico_id) avisarTecnico(c.tecnico_id, { id, numero: atual.numero, titulo: atual.titulo }, 'Chamado atribuído a você');
         res.json({ success: true, data: await dbGet('SELECT * FROM chamados WHERE id = ?', [id]) });
     } catch (e) { fail(res, e); }
 });

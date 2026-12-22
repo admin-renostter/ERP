@@ -170,6 +170,14 @@ async function rotina(db, { agora = new Date() } = {}) {
         if (novos.length) {
             novos.forEach((f) => flags.add(f));
             await db.dbRun('UPDATE chamados SET sla_alertas = ? WHERE id = ?', [[...flags].join(','), ch.id]);
+            if (ch.tecnico_id) {
+                const estourou = novos.some((f) => f === 'r100' || f === 's100');
+                await require('../PushService').avisarSemErro(db, ch.tecnico_id, {
+                    titulo: estourou ? 'Prazo do chamado estourou' : 'Prazo do chamado vencendo',
+                    texto: `${ch.numero || ch.id} · ${String(ch.titulo || '').slice(0, 60)} (${ch.cliente_nome || 'sem cliente'})`,
+                    url: 'tech/tickets.html', tag: 'sla-' + ch.id,
+                });
+            }
             out.alertas++;
         }
     }
