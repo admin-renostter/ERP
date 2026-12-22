@@ -3,11 +3,12 @@
  *  - telas e arquivos estáticos do técnico: rede primeiro, cópia em cache para abrir sem internet;
  *  - GET /api/agenda/minha, /api/pmoc-visitas/...: rede primeiro, última resposta em cache como reserva.
  * POST/PATCH nunca passam pelo cache (a fila offline cuida deles em js/offline-tecnico.js).
+ *  - avisos push (js/push-tecnico.js): mostra a notificação e abre a tela certa ao tocar.
  */
-const VERSAO = 'tecnico-v4';
+const VERSAO = 'tecnico-v5';
 // tech/pergunte.html abre sem internet só para avisar que precisa de conexão (as respostas não ficam em cache)
 const BASICOS = ['tech/agenda.html', 'tech/tickets.html', 'tech/pmoc-visita.html', 'tech/pergunte.html', 'css/global.css', 'js/tema.js', 'js/api-auth.js', 'js/csp-events.js',
-    'js/offline-tecnico.js', 'js/pages/tech-agenda.js', 'js/pages/pmoc-visita.js', 'js/pages/tech-pergunte.js', 'manifest-tecnico.webmanifest', 'assets/icone-tecnico.svg'];
+    'js/offline-tecnico.js', 'js/push-tecnico.js', 'js/pages/tech-agenda.js', 'js/pages/pmoc-visita.js', 'js/pages/tech-pergunte.js', 'manifest-tecnico.webmanifest', 'assets/icone-tecnico.svg'];
 
 self.addEventListener('install', (ev) => {
     const base = self.registration.scope;
@@ -32,4 +33,24 @@ self.addEventListener('fetch', (ev) => {
         if (r && r.ok) { const copia = r.clone(); caches.open(VERSAO).then((c) => c.put(req, copia)).catch(() => {}); }
         return r;
     }).catch(() => caches.match(req, { ignoreVary: true }).then((c) => c || (req.mode === 'navigate' ? caches.match(self.registration.scope + 'tech/agenda.html') : Response.error()))));
+});
+
+self.addEventListener('push', (ev) => {
+    let d = {};
+    try { d = ev.data ? ev.data.json() : {}; } catch (_) { d = { texto: ev.data ? ev.data.text() : '' }; }
+    const icone = self.registration.scope + 'assets/icone-tecnico.svg';
+    ev.waitUntil(self.registration.showNotification(d.titulo || 'Renostter', {
+        body: d.texto || '', tag: d.tag || undefined, renotify: !!d.tag, icon: icone, badge: icone,
+        data: { url: d.url || 'tech/dashboard.html' },
+    }));
+});
+
+self.addEventListener('notificationclick', (ev) => {
+    ev.notification.close();
+    const alvo = new URL((ev.notification.data && ev.notification.data.url) || 'tech/dashboard.html', self.registration.scope).href;
+    ev.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lista) => {
+        const aberta = lista.find((w) => w.url.indexOf(self.registration.scope) === 0 && 'focus' in w);
+        if (aberta) return aberta.focus().then((w) => (w && 'navigate' in w ? w.navigate(alvo) : null));
+        return self.clients.openWindow(alvo);
+    }));
 });

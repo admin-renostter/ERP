@@ -23,6 +23,20 @@ const STATEMENTS = [
     // CRM comercial (DeskcommCRM): vínculo do cliente com o contato do CRM e entregas do webhook já processadas
     `ALTER TABLE clientes ADD COLUMN IF NOT EXISTS crm_contato_id TEXT`,
     `CREATE INDEX IF NOT EXISTS idx_clientes_crm_contato ON clientes(tenant_id, crm_contato_id)`,
+    // Avisos push no navegador: um registro por aparelho (endpoint) do usuário
+    `CREATE TABLE IF NOT EXISTS push_inscricoes (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        usuario_id TEXT NOT NULL,
+        endpoint TEXT NOT NULL,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT,
+        falhas INTEGER DEFAULT 0,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        ultimo_envio_em TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_push_usuario ON push_inscricoes(usuario_id)`,
     `CREATE TABLE IF NOT EXISTS crm_webhook_entregas (
         delivery_id TEXT PRIMARY KEY,
         evento TEXT,
