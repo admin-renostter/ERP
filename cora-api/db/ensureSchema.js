@@ -985,6 +985,20 @@ const STATEMENTS = [
     `ALTER TABLE contratos ADD COLUMN IF NOT EXISTS assinatura_ultimo_lembrete_em TEXT`,
     `ALTER TABLE documentos_assinatura ADD COLUMN IF NOT EXISTS lembretes_enviados INTEGER DEFAULT 0`,
     `ALTER TABLE documentos_assinatura ADD COLUMN IF NOT EXISTS ultimo_lembrete_em TEXT`,
+    // App do técnico: etiqueta (QR) do equipamento e rota do deslocamento até o cliente
+    `ALTER TABLE equipamentos ADD COLUMN IF NOT EXISTS etiqueta TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ux_equipamentos_etiqueta ON equipamentos(tenant_id, etiqueta) WHERE etiqueta IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS rotas_tecnico (
+        id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', tecnico_id TEXT NOT NULL, chamado_id TEXT,
+        status TEXT DEFAULT 'ativa', inicio_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, fim_em TIMESTAMP,
+        distancia_km REAL DEFAULT 0, pontos INTEGER DEFAULT 0, consentimento_em TIMESTAMP, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_rotas_tecnico ON rotas_tecnico(tenant_id, tecnico_id, inicio_em)`,
+    `CREATE TABLE IF NOT EXISTS rota_pontos (
+        id BIGSERIAL PRIMARY KEY, rota_id TEXT NOT NULL, uid TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL,
+        precisao REAL, velocidade REAL, registrado_em TIMESTAMP NOT NULL, UNIQUE (rota_id, uid)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_rota_pontos_data ON rota_pontos(registrado_em)`,
 ];
 
 async function ensureSchema(dbRun) {

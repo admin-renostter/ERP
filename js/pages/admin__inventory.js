@@ -464,6 +464,7 @@
                     const p = db.find('inventory', id);
                     if (!p) return;
                     document.getElementById('pSku').value = p.sku || '';
+                    document.getElementById('pBarcode').value = p.barcode || '';
                     document.getElementById('pName').value = p.name || '';
                     document.getElementById('pCategory').value = p.categoryId || '';
                     document.getElementById('pSupplier').value = p.supplierId || '';
@@ -491,7 +492,7 @@
                         imgPre.style.display = 'none';
                     }
                 } else {
-                    ['pSku', 'pName', 'pCategory', 'pSupplier', 'pLocation', 'pDesc', 'pNotes'].forEach(f => {
+                    ['pSku', 'pBarcode', 'pName', 'pCategory', 'pSupplier', 'pLocation', 'pDesc', 'pNotes'].forEach(f => {
                         const el = document.getElementById(f);
                         if (el) el.value = '';
                     });
@@ -537,6 +538,12 @@
             const existing = db.get('inventory').find(it => it.sku.toLowerCase() === sku.toLowerCase() && it.id !== currentProductId);
             if (existing) { toast('SKU Duplicado', `O código ${sku} já pertence ao produto: ${existing.name}`, 'error'); return; }
 
+            const barcode = (document.getElementById('pBarcode').value || '').replace(/\s+/g, '');
+            if (barcode) {
+                const igual = db.get('inventory').find(it => it.id !== currentProductId && ((it.barcode || '') === barcode || (it.sku || '').toLowerCase() === barcode.toLowerCase()));
+                if (igual) { toast('Código de barras repetido', `O código ${barcode} já pertence ao produto: ${igual.name}`, 'error'); return; }
+            }
+
             const catId = document.getElementById('pCategory').value;
             const supId = document.getElementById('pSupplier').value;
             const sup = supId ? db.find('suppliers', supId) : null;
@@ -544,7 +551,7 @@
             const imgB64 = (imgEl.style.display !== 'none' && imgEl.src && imgEl.src.startsWith('data:')) ? imgEl.src : '';
 
             const data = {
-                sku, name,
+                sku, name, barcode,
                 categoryId: catId || 'others',
                 supplierId: supId || null,
                 supplierName: sup?.name || null,
@@ -586,7 +593,7 @@
             }
 
             if (keepOpen) {
-                ['pSku', 'pName', 'pLocation', 'pDesc', 'pNotes'].forEach(i => document.getElementById(i).value = '');
+                ['pSku', 'pBarcode', 'pName', 'pLocation', 'pDesc', 'pNotes'].forEach(i => document.getElementById(i).value = '');
                 document.getElementById('pCost').value = 0;
                 document.getElementById('pSale').value = 0;
                 document.getElementById('pCurrentStock').value = 0;
