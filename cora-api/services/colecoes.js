@@ -18,6 +18,7 @@ const COLECOES = {
     stock_movements:      { rotulo: 'movimentação de estoque', ler: STAFF, gravar: STAFF, excluir: ADMIN, limite: 20000 },
     suppliers:            { rotulo: 'fornecedor', ler: STAFF, gravar: GESTAO, excluir: GESTAO },
     inventory_categories: { rotulo: 'categoria de estoque', ler: STAFF, gravar: GESTAO, excluir: GESTAO },
+    purchase_orders:      { rotulo: 'pedido de compra', ler: GESTAO, gravar: GESTAO, excluir: ADMIN, limite: 5000 },
     product_history:      { rotulo: 'histórico do produto', ler: STAFF, gravar: STAFF, excluir: ADMIN, limite: 5000 },
     import_history:       { rotulo: 'histórico de importação', ler: GESTAO, gravar: GESTAO, excluir: ADMIN, limite: 500 },
     import_logs:          { rotulo: 'registro de importação', ler: GESTAO, gravar: GESTAO, excluir: ADMIN, limite: 500 },

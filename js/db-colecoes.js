@@ -21,7 +21,7 @@
 
   var COLECOES = ['inventory', 'stock_movements', 'suppliers', 'inventory_categories', 'product_history',
     'import_history', 'import_logs', 'transfers', 'history', 'csat', 'documents', 'knowledge_base',
-    'notifications', 'auditlog', 'proposals', 'financial_categories'];
+    'notifications', 'auditlog', 'proposals', 'financial_categories', 'purchase_orders'];
   var GEN = {}; COLECOES.forEach(function (c) { GEN[c] = 1; });
   var NOME = {
     inventory: 'o produto', stock_movements: 'a movimentação de estoque', suppliers: 'o fornecedor',
@@ -29,7 +29,7 @@
     import_logs: 'o registro de importação', transfers: 'a transferência', history: 'o histórico',
     csat: 'a avaliação', documents: 'o documento', knowledge_base: 'o artigo', notifications: 'a notificação',
     auditlog: 'o registro de auditoria', proposals: 'a proposta', financial_categories: 'a categoria financeira',
-    financial_transactions: 'o lançamento financeiro'
+    financial_transactions: 'o lançamento financeiro', purchase_orders: 'o pedido de compra'
   };
   // Onda 2: coleções com API própria (livro único de contas a pagar/receber)
   var ADAPT = {
