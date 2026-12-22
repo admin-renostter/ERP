@@ -4,6 +4,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'rea
 import { Botao, Etiqueta, Faixa, formatarData, tomDoStatus } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { useCampo, type Chamado } from '@/lib/campo';
+import { useRota } from '@/lib/rota';
 import { rotuloAtualizacao, useAgora } from '@/lib/tempo';
 import { espaco, raio, useTema } from '@/theme';
 
@@ -11,6 +12,7 @@ export default function MeusChamados() {
   const t = useTema();
   const { usuario, sair } = useAuth();
   const { chamados, geradoEm, fila, avisos, online, sincronizando, atualizando, atualizar, limparAvisos } = useCampo();
+  const { ativa, pendentes } = useRota();
 
   // a lista é baixada sozinha ao entrar, ao voltar o sinal, ao reabrir o app e a cada 5 minutos (ver lib/campo.tsx)
   const agora = useAgora();
@@ -30,6 +32,21 @@ export default function MeusChamados() {
       {!online && atualizacao.velho && geradoEm ? (
         <Faixa tom="aviso" texto="Esses dados têm mais de 2 horas e podem estar desatualizados. Confirme com o escritório se algo mudou." />
       ) : null}
+      {ativa ? (
+        <Faixa
+          tom="ok"
+          texto={
+            ativa.fimEm
+              ? `Rota encerrada: ${pendentes} ponto(s) aguardando envio.`
+              : `Rota ativa${pendentes ? ` - ${pendentes} ponto(s) aguardando envio` : ''}. Para encerrar, abra o chamado e toque em "Cheguei ao cliente".`
+          }
+        />
+      ) : null}
+      <Link href="/rota-dia" asChild>
+        <Pressable accessibilityRole="button" style={[s.leitor, { borderColor: t.primaria }]}>
+          <Text style={{ color: t.primaria, fontWeight: '600', fontSize: 16 }}>Rota do dia</Text>
+        </Pressable>
+      </Link>
       <Link href="/leitor" asChild>
         <Pressable accessibilityRole="button" style={[s.leitor, { borderColor: t.primaria }]}>
           <Text style={{ color: t.primaria, fontWeight: '600', fontSize: 16 }}>Ler código de barras ou QR</Text>

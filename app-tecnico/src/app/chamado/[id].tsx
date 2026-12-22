@@ -2,6 +2,7 @@ import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Deslocamento } from '@/components/deslocamento';
 import { Botao, Campo, Etiqueta, Faixa, formatarData, tomDoStatus } from '@/components/ui';
 import { STATUS_TECNICO } from '@/config';
 import { useCampo } from '@/lib/campo';
@@ -81,6 +82,8 @@ export default function ChamadoTela() {
             {rotuloAtualizacao(geradoEm, agora).texto}
           </Text>
         </View>
+
+        <Deslocamento chamadoId={c.id} />
 
         <Link href={{ pathname: '/leitor', params: { chamadoId: c.id } }} asChild>
           <Pressable accessibilityRole="button" style={[s.lerPeca, { borderColor: t.primaria }]}>

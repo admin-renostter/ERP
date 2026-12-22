@@ -43,6 +43,15 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "O app registra o trajeto at\u00e9 o cliente, mesmo com a tela apagada, somente entre \"Iniciar deslocamento\" e \"Cheguei ao cliente\".",
+          "locationWhenInUsePermission": "O app registra o trajeto at\u00e9 o cliente somente entre \"Iniciar deslocamento\" e \"Cheguei ao cliente\".",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
       "expo-sqlite",
       [
         "expo-camera",

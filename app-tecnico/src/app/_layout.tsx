@@ -5,6 +5,8 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { CampoProvider } from '@/lib/campo';
+import { RotaProvider } from '@/lib/rota';
+import '@/lib/rota-tarefa'; // define a tarefa de localizacao ja no carregamento do app
 import { useTema } from '@/theme';
 
 // Sem sessão, só a tela de login; com sessão, vai direto para os chamados.
@@ -40,6 +42,8 @@ function Porteiro() {
       <Stack.Screen name="leitor" options={{ title: 'Ler código' }} />
       <Stack.Screen name="entrada" options={{ title: 'Entrada de estoque' }} />
       <Stack.Screen name="chamado/[id]" options={{ title: 'Chamado' }} />
+      <Stack.Screen name="rota-ciencia" options={{ title: 'Registro do deslocamento' }} />
+      <Stack.Screen name="rota-dia" options={{ title: 'Rota do dia' }} />
     </Stack>
   );
 }
@@ -48,8 +52,10 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <CampoProvider>
+        <RotaProvider>
         <StatusBar style="light" />
         <Porteiro />
+      </RotaProvider>
       </CampoProvider>
     </AuthProvider>
   );
