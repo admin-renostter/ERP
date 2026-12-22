@@ -79,7 +79,8 @@ const Proposals = {
             // Mark all pending items as expired
             const parts = db.get('stock_movements').filter(m => m.ticketId === ticket.id && m.status === 'pendente');
             parts.forEach(p => {
-                db.update('stock_movements', p.id, { status: 'expirado' });
+                if (window.EstoqueChamado) EstoqueChamado.mudar(db, p.id, 'expirado');
+                else db.update('stock_movements', p.id, { status: 'expirado' });
             });
 
             // Revert ticket status
@@ -160,7 +161,9 @@ const Proposals = {
         const item = db.find('stock_movements', itemId);
         if (!item) return;
 
-        db.update('stock_movements', itemId, { status: 'reprovado', rejectReason: reason, rejectedAt: new Date().toISOString() });
+        const extra = { rejectReason: reason, rejectedAt: new Date().toISOString() };
+        if (window.EstoqueChamado) EstoqueChamado.mudar(db, itemId, 'reprovado', extra);
+        else db.update('stock_movements', itemId, Object.assign({ status: 'reprovado' }, extra));
         
         this.logMovement(item.ticketId, session, `❌ Item reprovado: ${item.productName}. Motivo: ${reason}`);
         this.checkConclusion(item.ticketId, session);
