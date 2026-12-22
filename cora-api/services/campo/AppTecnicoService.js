@@ -203,7 +203,7 @@ async function rotasDoDia(db, ctx, dia, tecnicoId) {
     const alvo = ehAdmin(ctx) && tecnicoId ? String(tecnicoId) : ctx.usuarioId;
     const rotas = await db.dbAll(
         `SELECT id, chamado_id, status, inicio_em, fim_em, distancia_km, pontos FROM rotas_tecnico
-          WHERE tenant_id = ? AND tecnico_id = ? AND (inicio_em AT TIME ZONE 'America/Sao_Paulo')::date = ?::date ORDER BY inicio_em`,
+          WHERE tenant_id = ? AND tecnico_id = ? AND ((inicio_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo')::date = ?::date ORDER BY inicio_em`,
         [ctx.tenantId, alvo, dia]);
     for (const r of rotas) {
         r.trajeto = await db.dbAll('SELECT latitude, longitude, registrado_em FROM rota_pontos WHERE rota_id = ? ORDER BY registrado_em, id LIMIT 2000', [r.id]);
