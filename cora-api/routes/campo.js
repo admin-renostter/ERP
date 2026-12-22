@@ -1,9 +1,13 @@
 /**
  * /api/campo — Modo campo do técnico (funciona sem sinal e sincroniza depois).
  *   GET  /meus          chamados abertos do técnico, para guardar no aparelho
- *   POST /sincronizar   { acoes: [{ uid, tipo: comentario|foto|status, chamadoId, ... }] }
+ *   POST /sincronizar   { acoes: [{ uid, tipo: comentario|foto|status|peca, chamadoId, ... }] }
  *   GET  /peca?codigo=            peça do estoque pelo SKU ou código de barras
+ *   POST /estoque/entrada         { uid, codigo, quantidade, pedidoId?, nota? } (admin)
+ *   GET  /pedidos                 pedidos de compra abertos (admin)
  *   GET  /equipamento?codigo=     equipamento pelo código da etiqueta (QR "RENO:EQ:<código>")
+ *   GET  /equipamentos?busca=     lista para imprimir etiquetas (admin)
+ *   POST /equipamentos/etiquetas  { ids } gera etiquetas e QR em PNG (admin)
  *   POST /equipamentos/:id/etiqueta   gera (ou devolve) a etiqueta do equipamento
  *   POST /rota/iniciar            { chamadoId?, consentimento: true }
  *   POST /rota/:id/pontos         { pontos: [{ uid, latitude, longitude, precisao?, velocidade?, em }] }
@@ -39,7 +43,11 @@ const rota = (fn) => async (req, res) => {
     try { res.json({ success: true, data: await fn(req, ctxDe(req)) }); } catch (e) { falha(res, e); }
 };
 router.get('/peca', rota((req, ctx) => App.buscarPeca(db, ctx, req.query.codigo)));
+router.get('/pedidos', rota((req, ctx) => App.pedidosAbertos(db, ctx)));
+router.post('/estoque/entrada', rota((req, ctx) => App.registrarEntrada(db, ctx, req.body || {})));
 router.get('/equipamento', rota((req, ctx) => App.buscarEquipamento(db, ctx, req.query.codigo)));
+router.get('/equipamentos', rota((req, ctx) => App.listarEquipamentos(db, ctx, req.query.busca)));
+router.post('/equipamentos/etiquetas', rota((req, ctx) => App.gerarEtiquetas(db, ctx, req.body && req.body.ids)));
 router.post('/equipamentos/:id/etiqueta', rota((req, ctx) => App.etiquetarEquipamento(db, ctx, req.params.id)));
 router.post('/rota/iniciar', rota((req, ctx) => App.iniciarRota(db, ctx, req.body || {})));
 router.post('/rota/:id/pontos', rota((req, ctx) => App.enviarPontos(db, ctx, req.params.id, req.body && req.body.pontos)));

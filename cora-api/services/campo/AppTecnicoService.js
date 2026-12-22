@@ -4,6 +4,7 @@
  *  - buscarPeca(): acha a peça do estoque pelo SKU ou pelo código de barras (EAN).
  *  - etiquetarEquipamento() / buscarEquipamento(): código de etiqueta do equipamento (QR "RENO:EQ:<código>").
  *  - iniciarRota() / enviarPontos() / finalizarRota() / rotasDoDia(): trajeto até o cliente, só com ciência do técnico.
+ *  - baixarPeca() / registrarEntrada() / pedidosAbertos(): estoque pelo app (baixa no chamado e entrada por leitura);
  *  - limparPontosAntigos(): apaga os pontos brutos após o prazo e mantém o resumo (data, km, duração).
  *
  * Regras:
@@ -202,7 +203,7 @@ async function rotasDoDia(db, ctx, dia, tecnicoId) {
     const alvo = ehAdmin(ctx) && tecnicoId ? String(tecnicoId) : ctx.usuarioId;
     const rotas = await db.dbAll(
         `SELECT id, chamado_id, status, inicio_em, fim_em, distancia_km, pontos FROM rotas_tecnico
-          WHERE tenant_id = ? AND tecnico_id = ? AND (inicio_em AT TIME ZONE 'America/Sao_Paulo')::date = ?::date ORDER BY inicio_em`,
+          WHERE tenant_id = ? AND tecnico_id = ? AND ((inicio_em AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo')::date = ?::date ORDER BY inicio_em`,
         [ctx.tenantId, alvo, dia]);
     for (const r of rotas) {
         r.trajeto = await db.dbAll('SELECT latitude, longitude, registrado_em FROM rota_pontos WHERE rota_id = ? ORDER BY registrado_em, id LIMIT 2000', [r.id]);
@@ -217,8 +218,191 @@ async function limparPontosAntigos(db, dias) {
     return { pontosApagados: (r && r.changes) || 0, dias: n };
 }
 
+// ── Estoque pelo app: baixa de peça no chamado e entrada por leitura de código ──────────────
+// O saldo mora em erp_colecoes (coleção "inventory", JSON). A baixa e o lançamento do movimento
+// acontecem num único comando SQL (CTE), então nunca fica saldo baixado sem movimento, nem o contrário.
+const QTD_MAX = 1000;
+const quantidadeInteira = (v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n <= 0 || n > QTD_MAX) throw erro(`Quantidade inválida (use um número inteiro de 1 a ${QTD_MAX}).`);
+    return n;
+};
+const idMovimento = (ctx, uid) => 'sm_app_' + crypto.createHash('sha256').update(ctx.usuarioId + ':' + uid).digest('hex').slice(0, 16);
+const dadosDe = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+
+async function produtoPorId(db, ctx, id) {
+    if (!ID_RE.test(String(id || ''))) throw erro('Peça inválida.');
+    const row = await db.dbGet(
+        `SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND id = ? AND excluido_em IS NULL`, [ctx.tenantId, id]);
+    if (!row) throw erro('Peça não encontrada no estoque.', 404);
+    return dadosDe(row.dados);
+}
+
+/** Lança a peça no chamado do técnico: baixa o saldo e registra a saída "pendente" (o cliente decide depois). */
+async function baixarPeca(db, ctx, ch, a, em) {
+    const qtd = quantidadeInteira(a.quantidade);
+    const p = await produtoPorId(db, ctx, a.produtoId);
+    const saldo = Number(p.currentStock) || 0;
+    if (saldo < qtd) throw erro(`Saldo insuficiente de ${p.name || p.sku}: há ${saldo} e você pediu ${qtd}.`, 409);
+    const movId = idMovimento(ctx, a.uid);
+    const preco = Number(p.salePrice || p.sellPrice) || 0;
+    const mov = {
+        id: movId, productId: p.id, productName: p.name || p.sku, productSku: p.sku || null,
+        type: 'saida', quantity: -qtd, status: 'pendente', unitPrice: preco,
+        ticketId: ch.id, ticketNum: ch.numero || null, technicianId: ctx.usuarioId, technicianName: ctx.nome || '',
+        notes: `Adicionado pelo app no chamado ${ch.numero || ch.id}`, origem: 'app-tecnico', createdAt: em, createdBy: ctx.usuarioId, createdByName: ctx.nome || '',
+    };
+    const quem = ctx.nome || ctx.usuarioId;
+    const rows = await db.dbAll(
+        `WITH baixa AS (
+            UPDATE erp_colecoes
+               SET dados = jsonb_set(dados, '{currentStock}', to_jsonb(COALESCE((dados->>'currentStock')::numeric, 0) - ?::numeric)),
+                   atualizado_por = ?, atualizado_em = NOW()
+             WHERE tenant_id = ? AND colecao = 'inventory' AND id = ? AND excluido_em IS NULL
+               AND COALESCE((dados->>'currentStock')::numeric, 0) >= ?::numeric
+         RETURNING dados)
+         INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por, criado_em, atualizado_em)
+         SELECT ?, 'stock_movements', ?, ?::jsonb || jsonb_build_object('balanceAfter', (baixa.dados->>'currentStock')::numeric), ?, ?, NOW(), NOW() FROM baixa
+         ON CONFLICT (tenant_id, colecao, id) DO NOTHING
+         RETURNING (dados->>'balanceAfter')::numeric AS saldo`,
+        [qtd, quem, ctx.tenantId, p.id, qtd, ctx.tenantId, movId, JSON.stringify(mov), quem, quem]);
+    if (!rows || !rows.length) throw erro(`Saldo insuficiente de ${p.name || p.sku}. Atualize o estoque e tente de novo.`, 409);
+    return { movimentoId: movId, produto: p.name || p.sku, sku: p.sku || null, quantidade: qtd, saldoApos: Number(rows[0].saldo) };
+}
+
+/**
+ * Entrada de estoque por leitura (conferência/recebimento). Só admin e superadmin.
+ * Com "pedidoId", confere contra o pedido de compra (não passa do que falta receber) e atualiza o pedido.
+ */
+async function registrarEntrada(db, ctx, body) {
+    if (!ehAdmin(ctx)) throw erro('Só administrador registra entrada de estoque pelo app.', 403);
+    const b = body || {};
+    const uid = String(b.uid || '');
+    if (!UID_RE.test(uid)) throw erro('Identificador da ação inválido.');
+    const ja = await db.dbGet('SELECT resultado FROM campo_acoes WHERE uid = ? AND usuario_id = ?', [uid, ctx.usuarioId]);
+    if (ja) return Object.assign({ repetida: true }, JSON.parse(ja.resultado || '{}'));
+
+    const qtd = quantidadeInteira(b.quantidade);
+    const peca = await buscarPeca(db, ctx, b.codigo);
+    const p = await produtoPorId(db, ctx, peca.id);
+    const nota = b.nota ? String(b.nota).slice(0, 60) : null;
+    const em = new Date().toISOString();
+    const quem = ctx.nome || ctx.usuarioId;
+    let pedido = null, itens = null, indice = -1, antigo = null;
+
+    if (b.pedidoId) {
+        if (!ID_RE.test(String(b.pedidoId))) throw erro('Pedido inválido.');
+        const row = await db.dbGet(
+            `SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'purchase_orders' AND id = ? AND excluido_em IS NULL`, [ctx.tenantId, b.pedidoId]);
+        if (!row) throw erro('Pedido de compra não encontrado.', 404);
+        antigo = dadosDe(row.dados);
+        pedido = antigo;
+        if (pedido.status !== 'aberto' && pedido.status !== 'parcial') throw erro(`O pedido ${pedido.number || ''} já está ${pedido.status}.`, 409);
+        itens = (pedido.items || []).map((i) => Object.assign({}, i));
+        indice = itens.findIndex((i) => i.productId === p.id);
+        if (indice < 0) throw erro(`${p.name || p.sku} não faz parte do pedido ${pedido.number || ''}.`, 409);
+        const falta = Math.max(0, (Number(itens[indice].qty) || 0) - (Number(itens[indice].recebido) || 0));
+        if (qtd > falta) throw erro(`O pedido espera mais ${falta} un. de ${p.name || p.sku}; você leu ${qtd}.`, 409);
+    }
+
+    const movId = idMovimento(ctx, uid);
+    const mov = {
+        id: movId, productId: p.id, productName: p.name || p.sku, productSku: p.sku || null, type: 'entrada', quantity: qtd,
+        supplierId: pedido ? pedido.supplierId || null : null, supplierName: pedido ? pedido.supplierName || null : null, invoiceNumber: nota,
+        unitCost: (indice >= 0 && Number(itens[indice].unitCost)) || Number(p.costPrice) || 0, ticketId: null, ticketNum: null,
+        technicianId: ctx.usuarioId, technicianName: quem, notes: pedido ? `Recebimento do pedido ${pedido.number} (app)` : 'Entrada conferida pelo app',
+        purchaseOrderId: pedido ? pedido.id : null, origem: 'app-tecnico', createdAt: em, createdBy: ctx.usuarioId, createdByName: quem,
+    };
+
+    // se o pedido mudou desde a leitura (outra pessoa recebeu ao mesmo tempo), nada é gravado
+    if (pedido) {
+        itens[indice].recebido = (Number(itens[indice].recebido) || 0) + qtd;
+        const tudo = itens.every((i) => (Number(i.recebido) || 0) >= (Number(i.qty) || 0));
+        const novo = Object.assign({}, pedido, { items: itens, status: tudo ? 'recebido' : 'parcial', ultimoRecebimentoEm: em });
+        const r = await db.dbAll(
+            `UPDATE erp_colecoes SET dados = ?::jsonb, atualizado_por = ?, atualizado_em = NOW()
+              WHERE tenant_id = ? AND colecao = 'purchase_orders' AND id = ? AND dados = ?::jsonb RETURNING id`,
+            [JSON.stringify(novo), quem, ctx.tenantId, pedido.id, JSON.stringify(antigo)]);
+        if (!r || !r.length) throw erro('O pedido mudou enquanto você lia. Abra o pedido de novo e repita a leitura.', 409);
+    }
+    const rows = await db.dbAll(
+        `WITH entrada AS (
+            UPDATE erp_colecoes
+               SET dados = jsonb_set(dados, '{currentStock}', to_jsonb(COALESCE((dados->>'currentStock')::numeric, 0) + ?::numeric)),
+                   atualizado_por = ?, atualizado_em = NOW()
+             WHERE tenant_id = ? AND colecao = 'inventory' AND id = ? AND excluido_em IS NULL
+         RETURNING dados)
+         INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por, criado_em, atualizado_em)
+         SELECT ?, 'stock_movements', ?, ?::jsonb || jsonb_build_object('balanceAfter', (entrada.dados->>'currentStock')::numeric), ?, ?, NOW(), NOW() FROM entrada
+         ON CONFLICT (tenant_id, colecao, id) DO NOTHING
+         RETURNING (dados->>'balanceAfter')::numeric AS saldo`,
+        [qtd, quem, ctx.tenantId, p.id, ctx.tenantId, movId, JSON.stringify(mov), quem, quem]);
+    if (!rows || !rows.length) throw erro('Não foi possível dar entrada nessa peça agora.', 500);
+    const resultado = { ok: true, produto: p.name || p.sku, sku: p.sku || null, quantidade: qtd, saldoApos: Number(rows[0].saldo), pedido: pedido ? pedido.number || pedido.id : null };
+    await db.dbRun(`INSERT INTO campo_acoes (uid, tenant_id, usuario_id, tipo, chamado_id, resultado) VALUES (?, ?, ?, 'entrada', NULL, ?)`,
+        [uid, ctx.tenantId, ctx.usuarioId, JSON.stringify(resultado)]).catch(() => {});
+    return resultado;
+}
+
+/** Pedidos de compra abertos ou parciais, para escolher no recebimento. Só admin e superadmin. */
+async function pedidosAbertos(db, ctx) {
+    if (!ehAdmin(ctx)) throw erro('Só administrador vê os pedidos de compra pelo app.', 403);
+    const rows = await db.dbAll(
+        `SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'purchase_orders' AND excluido_em IS NULL
+            AND dados->>'status' IN ('aberto', 'parcial') ORDER BY atualizado_em DESC LIMIT 50`, [ctx.tenantId]);
+    return rows.map((r) => {
+        const o = dadosDe(r.dados);
+        return {
+            id: o.id, numero: o.number || o.id, fornecedor: o.supplierName || '', status: o.status,
+            itens: (o.items || []).map((i) => ({ produtoId: i.productId, nome: i.name, sku: i.sku || null,
+                pedido: Number(i.qty) || 0, recebido: Number(i.recebido) || 0 })),
+        };
+    });
+}
+
+// ── Etiquetas QR dos equipamentos (página de impressão do ERP; só admin e superadmin) ───────
+async function listarEquipamentos(db, ctx, busca) {
+    if (!ehAdmin(ctx)) throw erro('Só administrador imprime etiquetas de equipamento.', 403);
+    const q = String(busca || '').trim().slice(0, 60);
+    const like = '%' + q.replace(/[\\%_]/g, (m) => '\\' + m) + '%';
+    const rows = await db.dbAll(
+        `SELECT e.id, e.etiqueta, e.marca, e.modelo, e.numero_serie, c.nome AS cliente_nome, c.fantasia AS cliente_fantasia
+           FROM equipamentos e LEFT JOIN clientes c ON c.id = e.cliente_id
+          WHERE e.tenant_id = ?
+            AND (? = '' OR e.marca ILIKE ? OR e.modelo ILIKE ? OR e.numero_serie ILIKE ? OR e.etiqueta ILIKE ? OR c.nome ILIKE ? OR c.fantasia ILIKE ?)
+          ORDER BY (e.etiqueta IS NULL) DESC, c.nome, e.modelo LIMIT 200`,
+        [ctx.tenantId, q, like, like, like, like, like, like]);
+    return rows.map((r) => ({
+        id: r.id, etiqueta: r.etiqueta || null, marca: r.marca || '', modelo: r.modelo || '', numeroSerie: r.numero_serie || '',
+        cliente: r.cliente_fantasia || r.cliente_nome || '',
+    }));
+}
+
+/** Gera (ou devolve) a etiqueta de cada equipamento e o QR em PNG, prontos para imprimir. */
+async function gerarEtiquetas(db, ctx, ids) {
+    if (!ehAdmin(ctx)) throw erro('Só administrador imprime etiquetas de equipamento.', 403);
+    if (!Array.isArray(ids) || !ids.length) throw erro('Escolha ao menos um equipamento.');
+    if (ids.length > 100) throw erro('Imprima no máximo 100 etiquetas por vez.', 413);
+    const QRCode = require('qrcode');
+    const saida = [];
+    for (const id of [...new Set(ids.map(String))]) {
+        const e = await etiquetarEquipamento(db, ctx, id);
+        const d = await db.dbGet(
+            `SELECT e.marca, e.modelo, e.numero_serie, c.nome AS cliente_nome, c.fantasia AS cliente_fantasia
+               FROM equipamentos e LEFT JOIN clientes c ON c.id = e.cliente_id WHERE e.id = ? AND e.tenant_id = ?`, [id, ctx.tenantId]);
+        saida.push({
+            id, etiqueta: e.etiqueta, qr: e.qr, nova: e.nova,
+            png: await QRCode.toDataURL(e.qr, { errorCorrectionLevel: 'M', margin: 1, width: 360 }),
+            cliente: d ? d.cliente_fantasia || d.cliente_nome || '' : '', marca: d ? d.marca || '' : '', modelo: d ? d.modelo || '' : '',
+            numeroSerie: d ? d.numero_serie || '' : '',
+        });
+    }
+    return saida;
+}
+
 module.exports = {
-    buscarPeca, etiquetarEquipamento, buscarEquipamento,
+    buscarPeca, etiquetarEquipamento, buscarEquipamento, baixarPeca, registrarEntrada, pedidosAbertos,
+    listarEquipamentos, gerarEtiquetas,
     iniciarRota, enviarPontos, finalizarRota, rotasDoDia, limparPontosAntigos,
     _internos: { distanciaKm, haversineM, limpaCodigo, RETENCAO_DIAS },
 };

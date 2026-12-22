@@ -1,7 +1,7 @@
 /**
  * Modo campo: o técnico trabalha sem sinal e o aparelho manda tudo de uma vez quando volta.
  *  - meus(): chamados abertos do técnico, com os últimos comentários, para guardar no aparelho.
- *  - sincronizar(): aplica as ações da fila (comentário, foto, status) sem duplicar se o aparelho reenviar.
+ *  - sincronizar(): aplica as ações da fila (comentário, foto, status, peça) sem duplicar se o aparelho reenviar.
  *
  * Regras:
  *  - comentário e foto sempre entram, com o horário em que foram feitos no aparelho;
@@ -11,6 +11,7 @@
  *  - cada ação tem um "uid" gerado no aparelho: reenviar o mesmo uid devolve o resultado já gravado.
  */
 const crypto = require('crypto');
+const App = require('./AppTecnicoService');
 
 const ABERTOS_FORA = ['Fechado', 'Cancelado'];
 const STATUS_TECNICO = ['Em Andamento', 'Aguardando Peça', 'Resolvido'];
@@ -84,13 +85,20 @@ async function comentar(db, ctx, ch, texto, extra, interno, a) {
 }
 
 async function aplicar(db, ctx, a) {
-    if (!['comentario', 'foto', 'status'].includes(a.tipo)) throw erro('Tipo de ação desconhecido.');
+    if (!['comentario', 'foto', 'status', 'peca'].includes(a.tipo)) throw erro('Tipo de ação desconhecido.');
     if (!ID_RE.test(String(a.chamadoId || ''))) throw erro('Chamado inválido.');
     const ch = await db.dbGet('SELECT * FROM chamados WHERE id = ? AND tenant_id = ? AND COALESCE(deleted, 0) = 0', [a.chamadoId, ctx.tenantId]);
     if (!ch) throw erro('Chamado não encontrado.', 404);
     if (!pode(ctx, ch)) throw erro('Este chamado não está atribuído a você.', 403);
     const em = quando(a.em);
     const marca = { offlineEm: em, origem: 'modo-campo' };
+
+    if (a.tipo === 'peca') {
+        if (ABERTOS_FORA.includes(ch.status)) throw erro(`O chamado está ${ch.status}: não dá para lançar peça.`, 409);
+        const r = await App.baixarPeca(db, ctx, ch, a, em);
+        await comentar(db, ctx, ch, `📦 Insumo adicionado pelo app: ${r.quantidade}x ${r.produto}${r.sku ? ` (SKU: ${r.sku})` : ''}.`, marca, true, a);
+        return Object.assign({ ok: true }, r);
+    }
 
     if (a.tipo === 'comentario' || a.tipo === 'foto') {
         const texto = txt(a.texto, 5000).trim();
