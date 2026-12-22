@@ -84,3 +84,14 @@ T('contratos para as telas antigas: vêm da tabela contratos; técnico não vê 
     const t = (await C.contratosResumo(db, TN, TEC)).find(x => x.id === 'CT-X1');
     assert.equal(t.value, undefined);
 });
+
+T('pedido de compra: gestão grava e lê, técnico não grava nem lê, só admin exclui', async () => {
+    const pc = { id: 'pc_x1', number: 'PC-2026-001', status: 'aberto', items: [{ productId: 'p_a1x', qty: 4, recebido: 0 }] };
+    await C.gravarLote(db, TN, ADM, 'purchase_orders', { upserts: [pc] });
+    await assert.rejects(C.gravarLote(db, TN, TEC, 'purchase_orders', { upserts: [{ ...pc, status: 'recebido' }] }), /não pode alterar/);
+    const t = await C.carregar(db, TN, TEC, ['purchase_orders']);
+    assert.equal(t.purchase_orders, undefined, 'técnico não recebe pedidos de compra');
+    const a = await C.carregar(db, TN, ADM, ['purchase_orders']);
+    assert.equal(a.purchase_orders.length, 1);
+    await assert.rejects(C.gravarLote(db, TN, TEC, 'purchase_orders', { deletes: ['pc_x1'] }), /não pode excluir/);
+});
