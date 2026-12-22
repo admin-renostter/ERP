@@ -172,6 +172,9 @@
     return { ok: ok, status: x.status, data: data && data.data, error: (data && data.error) || ('Erro ' + x.status) };
   }
   function avisar(titulo, msg) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && /\/tech\//.test(location.pathname)) {
+      msg = 'Sem internet. No celular, use o Modo campo (menu) para trabalhar sem sinal.';
+    }
     if (typeof toast === 'function') toast(titulo, msg, 'error');
     else setTimeout(function () { if (typeof toast === 'function') toast(titulo, msg, 'error'); }, 500);
     console.error('[db-remote]', titulo, msg);
