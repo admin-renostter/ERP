@@ -450,6 +450,7 @@ app.use('/api/consulta', require('./routes/consulta'));
 // Auditoria do servidor: leitura e exportação CSV (admin e superadmin)
 app.use('/api/auditoria', require('./routes/auditoria'));
 app.use('/api/push', require('./routes/push'));
+app.use('/api/campo', require('./routes/campo'));
 
 // ── Router: Auth (Sprint 0 — login, refresh, me, logout) ──
 app.use('/api/auth/2fa', require('./routes/auth-2fa')); // Onda 1: 2FA no servidor

@@ -5,10 +5,10 @@
  * POST/PATCH nunca passam pelo cache (a fila offline cuida deles em js/offline-tecnico.js).
  *  - avisos push (js/push-tecnico.js): mostra a notificação e abre a tela certa ao tocar.
  */
-const VERSAO = 'tecnico-v5';
+const VERSAO = 'tecnico-v6';
 // tech/pergunte.html abre sem internet só para avisar que precisa de conexão (as respostas não ficam em cache)
-const BASICOS = ['tech/agenda.html', 'tech/tickets.html', 'tech/pmoc-visita.html', 'tech/pergunte.html', 'css/global.css', 'js/tema.js', 'js/api-auth.js', 'js/csp-events.js',
-    'js/offline-tecnico.js', 'js/push-tecnico.js', 'js/pages/tech-agenda.js', 'js/pages/pmoc-visita.js', 'js/pages/tech-pergunte.js', 'manifest-tecnico.webmanifest', 'assets/icone-tecnico.svg'];
+const BASICOS = ['tech/agenda.html', 'tech/campo.html', 'tech/tickets.html', 'tech/pmoc-visita.html', 'tech/pergunte.html', 'css/global.css', 'js/tema.js', 'js/api-auth.js', 'js/csp-events.js',
+    'js/offline-tecnico.js', 'js/push-tecnico.js', 'js/pages/tech-agenda.js', 'js/pages/tech-campo.js', 'js/pages/pmoc-visita.js', 'js/pages/tech-pergunte.js', 'manifest-tecnico.webmanifest', 'assets/icone-tecnico.svg'];
 
 self.addEventListener('install', (ev) => {
     const base = self.registration.scope;

@@ -160,3 +160,25 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
 })();
+
+/* Modo campo - atalho no menu do app do técnico (chamados que funcionam sem sinal). */
+(function () {
+  'use strict';
+  function colocar() {
+    var nav = document.querySelector('.sidebar-nav');
+    if (!nav || !/\/tech\//.test(location.pathname) || nav.querySelector('a[href="campo.html"]')) return;
+    var s = null;
+    try { s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null'); } catch (e) { s = null; }
+    if (!s || ['tech', 'tecnico'].indexOf(s.role) < 0) return;
+    var a = document.createElement('a');
+    a.className = 'nav-item' + (/campo\.html$/.test(location.pathname) ? ' active' : '');
+    a.href = 'campo.html';
+    a.title = 'Seus chamados, mesmo sem sinal: status, comentário e foto';
+    a.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
+      + '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>'
+      + '<span>Modo campo</span>';
+    var ag = nav.querySelector('a[href="agenda.html"]');
+    if (ag && ag.nextSibling) nav.insertBefore(a, ag.nextSibling); else nav.appendChild(a);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();
+})();

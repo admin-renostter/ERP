@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#0d1117" />
+    <title>Modo campo - Renostter</title>
+    <link rel="manifest" href="../manifest-tecnico.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../css/global.css" />
+    <script src="../js/tema.js"></script>
+    <style>
+        body { background: var(--bg-primary, #0d1117); }
+        .mc-wrap { max-width: 720px; margin: 0 auto; padding: 16px 16px 70px; display: grid; gap: 14px; }
+        .mc-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .mc-topo h1 { font-size: 1.25rem; margin: 0; }
+        .mc-topo a { color: var(--primary, #38bdf8); text-decoration: none; font-size: .88rem; }
+        .mc-barra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: .85rem; color: var(--text-secondary, #8b949e); }
+        .mc-pill { font-size: .74rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(56, 189, 248, .12); color: #58a6ff; }
+        .mc-pill.off { background: rgba(210, 153, 34, .15); color: var(--warning, #d29922); }
+        .mc-pill.ok { background: rgba(46, 160, 67, .15); color: #3fb950; }
+        .mc-card { background: var(--bg-card, #161b22); border: 1px solid var(--border-color, #30363d); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+        .mc-card.tocavel { cursor: pointer; }
+        .mc-card.tocavel:focus-visible, .mc-card.tocavel:hover { border-color: var(--primary, #38bdf8); outline: none; }
+        .mc-sub { color: var(--text-secondary, #8b949e); font-size: .86rem; }
+        .mc-linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .mc-linha .btn { min-height: 42px; }
+        .mc-com { border-left: 3px solid var(--border-color, #30363d); padding: 4px 10px; font-size: .88rem; display: grid; gap: 2px; }
+        .mc-com.interno { border-left-color: var(--warning, #d29922); }
+        .mc-com.pend { border-left-color: #58a6ff; opacity: .85; }
+        .mc-com img { max-width: 100%; max-height: 220px; border-radius: 8px; }
+        .mc-aviso { border-left: 3px solid var(--warning, #d29922); padding: 8px 12px; background: rgba(210, 153, 34, .08); border-radius: 0 8px 8px 0; font-size: .85rem; }
+        .mc-aviso.erro { border-left-color: var(--red, #f85149); background: rgba(248, 81, 73, .08); }
+        .mc-fotos { display: flex; gap: 8px; flex-wrap: wrap; }
+        .mc-fotos img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-color, #30363d); }
+        textarea, select { width: 100%; box-sizing: border-box; }
+        [hidden] { display: none !important; }
+    </style>
+    <script src="../js/api-auth.js"></script>
+    <script src="../js/csp-events.js"></script>
+</head>
+
+<body>
+    <div class="mc-wrap">
+        <div class="mc-topo">
+            <h1 id="mcTitulo">Modo campo</h1>
+            <span style="display:flex;gap:14px;flex-wrap:wrap"><a href="agenda.html">Minha agenda</a><a href="tickets.html">Tela completa →</a></span>
+        </div>
+        <div class="mc-barra">
+            <span class="mc-pill" id="mcRede">Verificando…</span>
+            <span id="mcFila"></span>
+            <span id="mcQuando"></span>
+            <button class="btn btn-ghost btn-sm" type="button" id="mcSync">Sincronizar agora</button>
+        </div>
+        <div id="mcAvisos"></div>
+        <div id="mcLista"><p class="mc-sub">Carregando…</p></div>
+        <div id="mcDetalhe" hidden></div>
+    </div>
+    <script src="../js/offline-tecnico.js"></script>
+    <script src="../js/pages/tech-campo.js"></script>
+</body>
+
+</html>
