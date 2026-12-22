@@ -442,7 +442,12 @@
                     logAudit('ticket_resolved', `Chamado ${t.num} marcado como ${newStatus} por ${session.name}`);
                 }
             }
+            const fechando = ['resolvido', 'fechado'].includes(newStatus) && t && !['resolvido', 'fechado'].includes(t.status);
+            if (fechando && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) {
+                document.getElementById('detailStatusSelect').value = t.status; return;
+            }
             db.update('tickets', currentDetailId, update);
+            if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
             toast('Status atualizado', '', 'success'); renderTable();
         }
         function addComment() {
@@ -451,6 +456,8 @@
             const status = document.getElementById('detailStatusSelect').value;
             const t = db.find('tickets', currentDetailId);
             const update = { status };
+            const fechandoC = ['resolvido', 'fechado'].includes(status) && t && !['resolvido', 'fechado'].includes(t.status);
+            if (fechandoC && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) return;
             if (['resolvido', 'fechado'].includes(status)) {
                 if (t && !t.closedAt) update.closedAt = new Date().toISOString();
                 // Fire CSAT notification to client (only once)
@@ -474,6 +481,7 @@
             }
             db.update('tickets', currentDetailId, update);
             db.insert('comments', { ticketId: currentDetailId, authorId: session.userId, authorName: session.name, authorRole: session.role, text, internal: isInternal, attachment: pendingAttachment });
+            if (fechandoC && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
             toast('Resposta adicionada', '', 'success');
             document.getElementById('commentText').value = '';
             clearAttachment();
@@ -643,7 +651,8 @@
 
             // Como as peças inseridas pelos técnicos afetam o estoque automaticamente (status 'aprovado'),
             // o estorno precisa repor essa quantia fisicamente na base.
-            if (m.status === 'aprovado' || m.status === 'pendente') {
+            if (window.EstoqueChamado) EstoqueChamado.devolverNaRemocao(db, m);
+            else if (m.status === 'aprovado' || m.status === 'pendente') {
                 const p = db.find('inventory', m.productId);
                 if (p) {
                     db.update('inventory', p.id, { currentStock: p.currentStock + Math.abs(m.quantity) });

@@ -467,7 +467,12 @@
                 });
                 logAudit('ticket_resolved', `Chamado ${t.num} marcado como ${newStatus} por ${session.name}`);
             }
+            const fechando = ['resolvido', 'fechado'].includes(newStatus) && !['resolvido', 'fechado'].includes(t.status);
+            if (fechando && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) {
+                document.getElementById('detailStatusSelect').value = t.status; return;
+            }
             db.update('tickets', currentDetailId, update);
+            if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
             toast('Status atualizado', TICKET_STATUS[newStatus]?.label, 'success');
             loadKpis(); renderTable();
             if (window.updateTicketBadge) window.updateTicketBadge();
@@ -478,11 +483,13 @@
             if (!item) return;
             const labels = { pendente: 'Pendente', aprovado: 'Aprovado', reprovado: 'Reprovado', expirado: 'Expirado' };
             const oldStatus = item.status || 'pendente';
-            db.update('stock_movements', partId, {
-                status: newStatus,
-                updatedBy: session.userId,
-                updatedAt: new Date().toISOString()
-            });
+            const extraPeca = { updatedBy: session.userId, updatedAt: new Date().toISOString() };
+            if (window.EstoqueChamado) {
+                const r = EstoqueChamado.mudar(db, partId, newStatus, extraPeca);
+                if (!r.ok) { toast('Saldo', r.erro, 'error'); viewTicket(currentDetailId); return; }
+            } else {
+                db.update('stock_movements', partId, Object.assign({ status: newStatus }, extraPeca));
+            }
             db.insert('comments', {
                 ticketId: currentDetailId,
                 authorId: session.userId,
@@ -514,6 +521,8 @@
             const status = document.getElementById('commentStatus').value;
             const t = db.find('tickets', currentDetailId);
             const update = { status };
+            const fechandoC = ['resolvido', 'fechado'].includes(status) && t && !['resolvido', 'fechado'].includes(t.status);
+            if (fechandoC && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) return;
 
             // Check for @mentions
             const mentions = text.match(/@(\w+)/g);
@@ -556,6 +565,7 @@
             }
             db.update('tickets', currentDetailId, update);
             db.insert('comments', { ticketId: currentDetailId, authorId: session.userId, authorName: session.name, authorRole: session.role, text, internal: isInternal, attachment: pendingAttachment });
+            if (fechandoC && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
             toast('Resposta adicionada', '', 'success');
             document.getElementById('commentText').value = '';
             clearAttachment();
@@ -1025,19 +1035,15 @@
 
         function approvePart(mid) {
             const m = db.find('stock_movements', mid);
-            const p = db.find('inventory', m.productId);
-            const qty = Math.abs(m.quantity);
-            if (p.currentStock < qty) return toast('Erro', 'Saldo insuficiente', 'error');
-
-            db.update('stock_movements', mid, { status: 'aprovado' });
-            db.update('inventory', p.id, { currentStock: p.currentStock - qty });
-            toast('Aprovado!', 'A peça foi baixada do estoque.', 'success');
+            const r = EstoqueChamado.mudar(db, mid, 'aprovado');
+            if (!r.ok) return toast('Erro', r.erro, 'error');
+            toast('Aprovado!', 'O saldo da peça já estava reservado no chamado.', 'success');
             viewTicket(currentDetailId);
         }
 
         function rejectPart(mid) {
-            db.update('stock_movements', mid, { status: 'rejeitado' });
-            toast('Rejeitado', 'A solicitação foi cancelada.', 'info');
+            EstoqueChamado.mudar(db, mid, 'rejeitado');
+            toast('Rejeitado', 'A solicitação foi cancelada e o saldo voltou ao estoque.', 'info');
             viewTicket(currentDetailId);
         }
 
@@ -1057,13 +1063,8 @@
             const m = db.find('stock_movements', mid);
             if (!m) return false;
 
-            // Se a peça já foi baixada do estoque, estornar o valor
-            if (m.status === 'aprovado') {
-                const p = db.find('inventory', m.productId);
-                if (p) {
-                    db.update('inventory', p.id, { currentStock: p.currentStock + Math.abs(m.quantity) });
-                }
-            }
+            // Se a peça ainda está baixada do estoque (pendente ou aprovada), devolve o saldo
+            EstoqueChamado.devolverNaRemocao(db, m);
 
             // Registrar log no ticket
             if (!isSilentSwap) {
