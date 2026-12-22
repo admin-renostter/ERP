@@ -6,7 +6,7 @@
  * - o segredo TOTP fica criptografado em usuarios.twofa_secret (AES-256-GCM);
  * - com 2FA ativo, o login exige o código do aplicativo autenticador (ou um código
  *   de recuperação, que só vale uma vez);
- * - papéis em TWOFA_OBRIGATORIO_PAPEIS (padrão: superadmin,admin) são levados à tela
+ * - papéis em TWOFA_OBRIGATORIO_PAPEIS (padrão: superadmin,admin,financeiro) são levados à tela
  *   de Segurança até ativarem.
  */
 const speakeasy = require('speakeasy');
@@ -18,7 +18,7 @@ const EMISSOR = process.env.TWOFA_EMISSOR || 'Renostter ERP';
 
 function papeisObrigatorios() {
     const v = process.env.TWOFA_OBRIGATORIO_PAPEIS;
-    return (v === undefined ? 'superadmin,admin' : v).split(',').map(s => s.trim()).filter(Boolean);
+    return (v === undefined ? 'superadmin,admin,financeiro' : v).split(',').map(s => s.trim()).filter(Boolean);
 }
 function obrigatorio(role) { return papeisObrigatorios().includes(String(role || '')); }
 
