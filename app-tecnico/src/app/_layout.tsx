@@ -38,6 +38,7 @@ function Porteiro() {
       <Stack.Screen name="index" options={{ title: 'Meus chamados' }} />
       <Stack.Screen name="login" options={{ title: 'Renostter', headerShown: false }} />
       <Stack.Screen name="leitor" options={{ title: 'Ler código' }} />
+      <Stack.Screen name="entrada" options={{ title: 'Entrada de estoque' }} />
       <Stack.Screen name="chamado/[id]" options={{ title: 'Chamado' }} />
     </Stack>
   );

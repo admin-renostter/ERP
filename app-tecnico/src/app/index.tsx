@@ -35,6 +35,13 @@ export default function MeusChamados() {
           <Text style={{ color: t.primaria, fontWeight: '600', fontSize: 16 }}>Ler código de barras ou QR</Text>
         </Pressable>
       </Link>
+      {usuario && (usuario.role === 'admin' || usuario.role === 'superadmin') ? (
+        <Link href="/entrada" asChild>
+          <Pressable accessibilityRole="button" style={[s.leitor, { borderColor: t.primaria }]}>
+            <Text style={{ color: t.primaria, fontWeight: '600', fontSize: 16 }}>Entrada de estoque</Text>
+          </Pressable>
+        </Link>
+      ) : null}
       {fila.length ? (
         <Faixa tom="aviso" texto={`${fila.length} ação(ões) aguardando envio${sincronizando ? ' — enviando…' : ''}.`} />
       ) : null}

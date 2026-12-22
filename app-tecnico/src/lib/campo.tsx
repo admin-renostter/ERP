@@ -35,11 +35,14 @@ export type Chamado = {
 };
 export type Acao = {
   uid: string;
-  tipo: 'comentario' | 'foto' | 'status';
+  tipo: 'comentario' | 'foto' | 'status' | 'peca';
   chamadoId: string;
   em: string;
   texto?: string;
   fotos?: string[];
+  produtoId?: string; // peça lançada no chamado (baixa de estoque no servidor)
+  produtoNome?: string; // só para mostrar na fila; o servidor ignora
+  quantidade?: number;
   statusVisto?: string;
   statusNovo?: string;
 };
@@ -190,9 +193,10 @@ export function CampoProvider({ children }: { children: ReactNode }) {
           const x = por[a.uid];
           if (!x) manter.push(a);
           else if (x.ok) {
+            if (a.tipo === 'peca') avisar(`Peça lançada: ${x.quantidade}x ${x.produto} (saldo agora ${x.saldoApos}).`);
             if (x.conflito) avisar(`O chamado já estava "${x.statusAtual}" no escritório; seu status não foi aplicado (ficou um comentário interno).`, true);
           } else if (x.permanente) {
-            avisar(`Ação recusada (${a.tipo === 'status' ? 'status ' + a.statusNovo : a.tipo}): ${x.erro}`, true);
+            avisar(`Ação recusada (${a.tipo === 'status' ? 'status ' + a.statusNovo : a.tipo === 'peca' ? 'peça ' + (a.produtoNome ?? '') : a.tipo}): ${x.erro}`, true);
           } else manter.push(a);
         }
         const resto = manter.concat(filaRef.current.slice(lote.length));

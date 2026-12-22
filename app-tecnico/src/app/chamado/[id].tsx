@@ -1,6 +1,6 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Botao, Campo, Etiqueta, Faixa, formatarData, tomDoStatus } from '@/components/ui';
 import { STATUS_TECNICO } from '@/config';
@@ -82,6 +82,12 @@ export default function ChamadoTela() {
           </Text>
         </View>
 
+        <Link href={{ pathname: '/leitor', params: { chamadoId: c.id } }} asChild>
+          <Pressable accessibilityRole="button" style={[s.lerPeca, { borderColor: t.primaria }]}>
+            <Text style={{ color: t.primaria, fontWeight: '600', fontSize: 16 }}>Lançar peça (ler código de barras)</Text>
+          </Pressable>
+        </Link>
+
         <View style={{ gap: 8 }}>
           <Text style={[s.titulo, { color: t.texto }]}>Mudar status</Text>
           <View style={s.linhaQuebra}>
@@ -126,7 +132,7 @@ export default function ChamadoTela() {
             .map((a) => (
               <View key={a.uid} style={[s.balao, { backgroundColor: t.avisoFundo, borderColor: t.borda }]}>
                 <Text style={{ color: t.aviso, fontSize: 12 }}>Aguardando envio · {formatarData(a.em)}</Text>
-                <Text style={{ color: t.texto }}>{a.texto || (a.fotos?.length ? `${a.fotos.length} foto(s)` : '')}</Text>
+                <Text style={{ color: t.texto }}>{a.tipo === 'peca' ? `Peça: ${a.quantidade}x ${a.produtoNome ?? ''}` : a.texto || (a.fotos?.length ? `${a.fotos.length} foto(s)` : '')}</Text>
               </View>
             ))}
           {[...c.comentarios].reverse().map((m) => (
@@ -149,5 +155,6 @@ export default function ChamadoTela() {
 const s = StyleSheet.create({
   titulo: { fontSize: 16, fontWeight: '700' },
   linhaQuebra: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  lerPeca: { minHeight: 48, borderWidth: 1, borderRadius: raio, alignItems: 'center', justifyContent: 'center' },
   balao: { borderWidth: 1, borderRadius: raio, padding: 10, gap: 2 },
 });

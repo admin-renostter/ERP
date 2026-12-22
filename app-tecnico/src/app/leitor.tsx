@@ -1,7 +1,7 @@
 // Leitor de código de barras (peça) e QR (etiqueta do equipamento).
 // Consulta o servidor em /api/campo/peca e /api/campo/equipamento, que exigem internet.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Stack } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -18,7 +18,11 @@ type Resultado = { tipo: 'peca'; codigo: string; dado: Peca } | { tipo: 'equipam
 
 export default function Leitor() {
   const t = useTema();
-  const { online } = useCampo();
+  const { online, chamados, enfileirar } = useCampo();
+  const { chamadoId } = useLocalSearchParams<{ chamadoId?: string }>();
+  const [chamadoSel, setChamadoSel] = useState<string | null>(chamadoId ?? null);
+  const [qtd, setQtd] = useState(1);
+  const [lancada, setLancada] = useState('');
   const [permissao, pedirPermissao] = useCameraPermissions();
   const [lendo, setLendo] = useState(true);
   const [carregando, setCarregando] = useState(false);
@@ -58,8 +62,26 @@ export default function Leitor() {
     }
   }
 
-  function novaLeitura() {
+  async function lancar() {
+    if (resultado?.tipo !== 'peca' || !chamadoSel) return;
+    const p = resultado.dado;
+    if (qtd > p.saldo) {
+      setErro(`Saldo insuficiente: há ${p.saldo} un. de ${p.nome}.`);
+      return;
+    }
+    setErro('');
+    const ok = await enfileirar({ tipo: 'peca', chamadoId: chamadoSel, produtoId: p.id, produtoNome: p.nome, quantidade: qtd });
+    if (ok) {
+      const c = chamados.find((x) => x.id === chamadoSel);
+      setLancada(`${qtd}x ${p.nome} lançada no chamado #${c?.numero ?? ''}${online ? '' : ' (vai ao estoque quando o sinal voltar)'}.`);
+      novaLeitura(true);
+    }
+  }
+
+  function novaLeitura(manter = false) {
     trava.current = false;
+    if (!manter) setLancada('');
+    setQtd(1);
     setResultado(null);
     setErro('');
     setManual('');
@@ -94,10 +116,31 @@ export default function Leitor() {
       {erro ? <Faixa tom="erro" texto={erro} /> : null}
       {carregando ? <Text style={{ color: t.suave }}>Consultando…</Text> : null}
 
-      {resultado?.tipo === 'peca' ? <CartaoPeca p={resultado.dado} /> : null}
+      {lancada ? <Faixa tom="ok" texto={lancada} /> : null}
+      {resultado?.tipo === 'peca' ? (
+        <>
+          <CartaoPeca p={resultado.dado} />
+          <View style={[s.cartao, { backgroundColor: t.cartao, borderColor: t.borda }]}>
+            <Text style={{ color: t.texto, fontWeight: '700' }}>Lançar em um chamado</Text>
+            {chamados.length ? (
+              chamados.map((c) => (
+                <Botao key={c.id} titulo={`#${c.numero} · ${c.cliente || c.titulo}`} variante={c.id === chamadoSel ? 'primario' : 'contorno'} onPress={() => setChamadoSel(c.id)} />
+              ))
+            ) : (
+              <Text style={{ color: t.suave }}>Você não tem chamado aberto para lançar a peça.</Text>
+            )}
+            <View style={s.qtd}>
+              <Botao titulo="−" variante="contorno" onPress={() => setQtd((q) => Math.max(1, q - 1))} desabilitado={qtd <= 1} />
+              <Text style={{ color: t.texto, fontSize: 22, fontWeight: '700', minWidth: 48, textAlign: 'center' }}>{qtd}</Text>
+              <Botao titulo="+" variante="contorno" onPress={() => setQtd((q) => Math.min(resultado.dado.saldo, q + 1))} desabilitado={qtd >= resultado.dado.saldo} />
+            </View>
+            <Botao titulo={chamadoSel ? `Lançar ${qtd} no chamado` : 'Escolha um chamado'} onPress={lancar} desabilitado={!chamadoSel || resultado.dado.saldo < 1} />
+          </View>
+        </>
+      ) : null}
       {resultado?.tipo === 'equipamento' ? <CartaoEquipamento e={resultado.dado} /> : null}
 
-      {!lendo ? <Botao titulo="Ler outro código" onPress={novaLeitura} /> : null}
+      {!lendo ? <Botao titulo="Ler outro código" variante="contorno" onPress={() => novaLeitura()} /> : null}
 
       <View style={{ gap: 8 }}>
         <Campo rotulo="Digitar o código" value={manual} onChangeText={setManual} autoCapitalize="characters" autoCorrect={false} placeholder="SKU, código de barras ou etiqueta EQ-…" />
@@ -150,5 +193,6 @@ function CartaoEquipamento({ e }: { e: Equip }) {
 
 const s = StyleSheet.create({
   camera: { height: 320, borderRadius: raio, borderWidth: 1, overflow: 'hidden' },
-  cartao: { borderWidth: 1, borderRadius: raio, padding: 14, gap: 6 },
+  cartao: { borderWidth: 1, borderRadius: raio, padding: 14, gap: 8 },
+  qtd: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
 });
