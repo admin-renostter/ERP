@@ -32,6 +32,9 @@ function registrar(cron) {
     // IA-3: resumo financeiro da semana (segunda 07:40) — vai para FINANCEIRO_RESUMO_EMAIL
     Rotinas.agendar(cron, '40 7 * * 1', 'ia.resumo_financeiro', (db) => require('./ia/financeiro').rotinaSemanal(db), TZ);
 
+    // App do técnico: apaga os pontos brutos da rota após 90 dias (o resumo — dia, km, duração — fica)
+    Rotinas.agendar(cron, '30 3 * * *', 'campo.limpar_pontos_rota', (db) => require('./campo/AppTecnicoService').limparPontosAntigos(db), { ...TZ, diaria: true, silenciosa: quieta });
+
     // Contratos fase 3: rede de segurança do webhook (contratos de clientes em assinatura)
     Rotinas.agendar(cron, '47 * * * *', 'contratos.verificar_assinatura', (db) => require('./contratos/assinatura').verificarEmAssinatura(db), { silenciosa: quieta });
     // Contratos fase 3: enviado/em assinatura há mais de 10 dias volta para "Pronto para envio"

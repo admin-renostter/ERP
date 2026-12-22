@@ -2,11 +2,19 @@
  * /api/campo — Modo campo do técnico (funciona sem sinal e sincroniza depois).
  *   GET  /meus          chamados abertos do técnico, para guardar no aparelho
  *   POST /sincronizar   { acoes: [{ uid, tipo: comentario|foto|status, chamadoId, ... }] }
+ *   GET  /peca?codigo=            peça do estoque pelo SKU ou código de barras
+ *   GET  /equipamento?codigo=     equipamento pelo código da etiqueta (QR "RENO:EQ:<código>")
+ *   POST /equipamentos/:id/etiqueta   gera (ou devolve) a etiqueta do equipamento
+ *   POST /rota/iniciar            { chamadoId?, consentimento: true }
+ *   POST /rota/:id/pontos         { pontos: [{ uid, latitude, longitude, precisao?, velocidade?, em }] }
+ *   POST /rota/:id/finalizar      { em? }
+ *   GET  /rotas?dia=AAAA-MM-DD    rotas do dia (admin pode passar &tecnico=)
  */
 const express = require('express');
 const db = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const Campo = require('../services/campo/CampoService');
+const App = require('../services/campo/AppTecnicoService');
 
 const router = express.Router();
 router.use(requireRole('admin', 'superadmin', 'tech'));
@@ -26,5 +34,16 @@ router.get('/meus', async (req, res) => {
 router.post('/sincronizar', async (req, res) => {
     try { res.json({ success: true, data: { resultados: await Campo.sincronizar(db, ctxDe(req), req.body && req.body.acoes) } }); } catch (e) { falha(res, e); }
 });
+
+const rota = (fn) => async (req, res) => {
+    try { res.json({ success: true, data: await fn(req, ctxDe(req)) }); } catch (e) { falha(res, e); }
+};
+router.get('/peca', rota((req, ctx) => App.buscarPeca(db, ctx, req.query.codigo)));
+router.get('/equipamento', rota((req, ctx) => App.buscarEquipamento(db, ctx, req.query.codigo)));
+router.post('/equipamentos/:id/etiqueta', rota((req, ctx) => App.etiquetarEquipamento(db, ctx, req.params.id)));
+router.post('/rota/iniciar', rota((req, ctx) => App.iniciarRota(db, ctx, req.body || {})));
+router.post('/rota/:id/pontos', rota((req, ctx) => App.enviarPontos(db, ctx, req.params.id, req.body && req.body.pontos)));
+router.post('/rota/:id/finalizar', rota((req, ctx) => App.finalizarRota(db, ctx, req.params.id, req.body || {})));
+router.get('/rotas', rota((req, ctx) => App.rotasDoDia(db, ctx, req.query.dia, req.query.tecnico)));
 
 module.exports = router;
