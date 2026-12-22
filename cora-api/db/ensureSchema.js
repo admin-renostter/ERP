@@ -37,6 +37,17 @@ const STATEMENTS = [
         ultimo_envio_em TIMESTAMP
     )`,
     `CREATE INDEX IF NOT EXISTS idx_push_usuario ON push_inscricoes(usuario_id)`,
+    // Modo campo: ações feitas sem sinal chegam em lote; o uid evita gravar duas vezes se o aparelho reenviar
+    `CREATE TABLE IF NOT EXISTS campo_acoes (
+        uid TEXT NOT NULL,
+        usuario_id TEXT NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT 'tnt_default',
+        tipo TEXT,
+        chamado_id TEXT,
+        resultado TEXT,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (usuario_id, uid)
+    )`,
     `CREATE TABLE IF NOT EXISTS crm_webhook_entregas (
         delivery_id TEXT PRIMARY KEY,
         evento TEXT,
