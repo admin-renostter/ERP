@@ -16,11 +16,20 @@ const { requireRole } = require('../middleware/authJWT');
 const ReminderService = require('../services/ReminderService');
 const dailyRemindersCron = require('../jobs/dailyReminders');
 
+// As 4 rotas abaixo (run-daily, signature, renewals, boletos) disparam o
+// ReminderService para TODAS as empresas de uma vez só (o serviço não é
+// tenant-aware — foi escrito para ser a varredura global do cron). Por isso
+// são restritas a 'superadmin' (da plataforma), não 'admin' (de uma empresa):
+// com self-signup, todo dono de conta vira 'admin' da própria empresa, e
+// deixar 'admin' aqui permitiria que qualquer cliente disparasse manualmente
+// um job que manda lembrete/renovação/aviso de assinatura para os clientes de
+// TODAS as outras empresas da plataforma.
+
 /**
  * POST /api/reminders/run-daily
  * Roda a rotina completa. Útil pra teste ou execução forçada.
  */
-router.post('/run-daily', requireRole('admin', 'superadmin'), async (req, res) => {
+router.post('/run-daily', requireRole('superadmin'), async (req, res) => {
     try {
         const result = await ReminderService.runDaily();
         res.json({ success: true, ...result });
@@ -32,7 +41,7 @@ router.post('/run-daily', requireRole('admin', 'superadmin'), async (req, res) =
 /**
  * POST /api/reminders/signature
  */
-router.post('/signature', requireRole('admin', 'superadmin'), async (req, res) => {
+router.post('/signature', requireRole('superadmin'), async (req, res) => {
     try {
         const result = await ReminderService.processSignatureReminders();
         res.json({ success: true, ...result });
@@ -44,7 +53,7 @@ router.post('/signature', requireRole('admin', 'superadmin'), async (req, res) =
 /**
  * POST /api/reminders/renewals
  */
-router.post('/renewals', requireRole('admin', 'superadmin'), async (req, res) => {
+router.post('/renewals', requireRole('superadmin'), async (req, res) => {
     try {
         const result = await ReminderService.processContractRenewals();
         res.json({ success: true, ...result });
@@ -56,7 +65,7 @@ router.post('/renewals', requireRole('admin', 'superadmin'), async (req, res) =>
 /**
  * POST /api/reminders/boletos
  */
-router.post('/boletos', requireRole('admin', 'superadmin'), async (req, res) => {
+router.post('/boletos', requireRole('superadmin'), async (req, res) => {
     try {
         const result = await ReminderService.processBoletoReminders();
         res.json({ success: true, ...result });
