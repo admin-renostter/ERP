@@ -1,10 +1,13 @@
 import { Link, Stack } from 'expo-router';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect } from 'react';
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { Botao, Etiqueta, Faixa, formatarData, tomDoStatus } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useBiometria } from '@/lib/biometria';
 import { useCampo, type Chamado } from '@/lib/campo';
 import { useRota } from '@/lib/rota';
+import { sairComConfirmacao } from '@/lib/saida';
 import { rotuloAtualizacao, useAgora } from '@/lib/tempo';
 import { espaco, raio, useTema } from '@/theme';
 
@@ -13,6 +16,29 @@ export default function MeusChamados() {
   const { usuario, sair } = useAuth();
   const { chamados, geradoEm, fila, avisos, online, sincronizando, atualizando, atualizar, limparAvisos } = useCampo();
   const { ativa, pendentes } = useRota();
+  const { pronta, suportada, decidido, ativa: bioAtiva, ativar, desativar, dispensarConvite } = useBiometria();
+
+  const ativarBiometria = useCallback(async () => {
+    const r = await ativar();
+    if (r === 'sem-biometria') {
+      Alert.alert('Digital ou rosto não cadastrados', 'Cadastre uma digital ou o rosto nas configurações do celular e tente de novo.');
+    } else if (r === 'ok') {
+      Alert.alert('Pronto', 'Da próxima vez, o app pede sua digital ou seu rosto ao abrir.');
+    }
+  }, [ativar]);
+
+  // convite único, na primeira vez em que o celular tem digital ou rosto cadastrados
+  useEffect(() => {
+    if (!pronta || !suportada || decidido || bioAtiva) return;
+    Alert.alert(
+      'Abrir o app com digital ou rosto?',
+      'Assim você abre o app sem digitar a senha. A digital e o rosto ficam só no celular: o app não recebe nem guarda nenhuma imagem.',
+      [
+        { text: 'Agora não', style: 'cancel', onPress: () => void dispensarConvite() },
+        { text: 'Ativar', onPress: () => void ativarBiometria() },
+      ],
+    );
+  }, [pronta, suportada, decidido, bioAtiva, dispensarConvite, ativarBiometria]);
 
   // a lista é baixada sozinha ao entrar, ao voltar o sinal, ao reabrir o app e a cada 5 minutos (ver lib/campo.tsx)
   const agora = useAgora();
@@ -66,6 +92,13 @@ export default function MeusChamados() {
         <Faixa key={a.t} tom={a.erro ? 'erro' : 'ok'} texto={a.texto} />
       ))}
       {avisos.length ? <Botao titulo="Limpar avisos" variante="contorno" onPress={limparAvisos} /> : null}
+      {suportada || bioAtiva ? (
+        <Botao
+          titulo={bioAtiva ? 'Desativar digital ou rosto para abrir o app' : 'Abrir o app com digital ou rosto'}
+          variante="contorno"
+          onPress={bioAtiva ? () => void desativar() : () => void ativarBiometria()}
+        />
+      ) : null}
     </View>
   );
 
@@ -74,7 +107,7 @@ export default function MeusChamados() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <Pressable onPress={sair} accessibilityRole="button" hitSlop={12}>
+            <Pressable onPress={() => sairComConfirmacao(fila.length + pendentes, sair)} accessibilityRole="button" hitSlop={12}>
               <Text style={{ color: t.sobrePrimaria, fontWeight: '600' }}>Sair</Text>
             </Pressable>
           ),

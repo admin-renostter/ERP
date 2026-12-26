@@ -25,7 +25,9 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.CAMERA",
+        "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ]
     },
@@ -46,8 +48,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "O app registra o trajeto at\u00e9 o cliente, mesmo com a tela apagada, somente entre \"Iniciar deslocamento\" e \"Cheguei ao cliente\".",
-          "locationWhenInUsePermission": "O app registra o trajeto at\u00e9 o cliente somente entre \"Iniciar deslocamento\" e \"Cheguei ao cliente\".",
+          "locationAlwaysAndWhenInUsePermission": "O app registra o trajeto até o cliente, mesmo com a tela apagada, somente entre \"Iniciar deslocamento\" e \"Cheguei ao cliente\".",
+          "locationWhenInUsePermission": "O app registra o trajeto até o cliente somente entre \"Iniciar deslocamento\" e \"Cheguei ao cliente\".",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }
@@ -64,7 +66,14 @@
         "expo-image-picker",
         {
           "photosPermission": "Permite anexar ao chamado uma foto já salva no aparelho.",
-          "cameraPermission": "A câmera é usada para fotografar o serviço no chamado."
+          "cameraPermission": "A câmera é usada para fotografar o serviço no chamado.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Permite abrir o app com o rosto. O rosto fica so no celular; o app nao recebe nem guarda a imagem."
         }
       ]
     ],

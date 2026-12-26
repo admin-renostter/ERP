@@ -1,9 +1,10 @@
 // Sessão do técnico: entra com e-mail e senha (e código 2FA quando o usuário tem), guarda os tokens no cofre
 // do aparelho e mantém o usuário mesmo sem internet.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { PAPEIS_PERMITIDOS } from '@/config';
 import { ApiError, api, aoSessaoExpirar, tokens } from '@/lib/api';
+import { K_LOGIN_EM, limparDadosLocais } from '@/lib/dados-locais';
 import { apagar, gravarJson, lerJson } from '@/lib/kv';
 
 export type Usuario = { id: string; name: string; email: string; role: string; tenantId?: string };
@@ -26,8 +27,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [carregando, setCarregando] = useState(true);
 
+  const usuarioRef = useRef<Usuario | null>(null);
+  useEffect(() => {
+    usuarioRef.current = usuario;
+  }, [usuario]);
+
+  // sair de verdade: apaga a sessão e tudo que ficou no aparelho (chamados, fila, trajeto e biometria)
   const limpar = useCallback(async () => {
     await tokens.limpar();
+    await limparDadosLocais(usuarioRef.current?.id);
     await apagar(K_USUARIO);
     setUsuario(null);
   }, []);
@@ -66,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       await tokens.guardar(r.accessToken, r.refreshToken, r.deviceToken);
       const u: Usuario = { id: r.user.id, name: r.user.name, email: r.user.email, role: r.user.role, tenantId: r.user.tenantId };
+      await gravarJson(K_LOGIN_EM, Date.now());
       await gravarJson(K_USUARIO, u);
       setUsuario(u);
       return { ok: true };

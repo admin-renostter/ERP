@@ -110,6 +110,14 @@ export function RotaProvider({ children }: { children: ReactNode }) {
   const onlineRef = useRef(online);
   const enviandoRef = useRef(false);
 
+  // ao sair da conta esta árvore é recriada: para a captura de localização que ainda estiver ligada
+  useEffect(
+    () => () => {
+      void pararCaptura();
+    },
+    [],
+  );
+
   const definirAtiva = useCallback(async (e: EstadoRota | null) => {
     ativaRef.current = e;
     setAtiva(e);
