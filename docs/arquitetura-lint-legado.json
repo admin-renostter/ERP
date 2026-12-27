@@ -1,0 +1,162 @@
+{
+  "regras": {
+    "importa-database": "rota importa database.js. Peca o dado a um servico (services/) que receba o banco como argumento.",
+    "insert-auditoria": "rota escreve INSERT INTO logs_auditoria. Use o servico unico de auditoria (auditoria.registrar) em vez de uma copia."
+  },
+  "arquivos": {
+    "cora-api/routes/agenda.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/approvals.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/asaas-webhook.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/assinaturas.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/auditoria.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/autentique-webhook.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/auth-2fa.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/auth.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/campo.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/colecoes.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/config-sistema.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/consulta.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/contract-templates.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos-alteracoes.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos-autentique-webhook.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos-cobranca.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos-config.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos-esteira.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos-visitas.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/contratos.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/crm-webhook.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/crm.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/executivo.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/ficha.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/financeiro-lancamentos.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/health.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/ia.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/legado/chamados.js": [
+      "insert-auditoria"
+    ],
+    "cora-api/routes/legado/cobrancas.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/legado/cotacoes.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/mensagens.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/nfse.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/nps.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/pmoc-visitas.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/portal.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/problemas.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/push.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/reminders.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/reunioes.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/rh-autentique-webhook.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/rh-integracao.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/rh.js": [
+      "importa-database",
+      "insert-auditoria"
+    ],
+    "cora-api/routes/saude.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/sla.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/tenants.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/verificar.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/webhooks-signature.js": [
+      "importa-database"
+    ],
+    "cora-api/routes/whatsapp-webhook.js": [
+      "importa-database"
+    ]
+  }
+}

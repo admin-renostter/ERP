@@ -48,9 +48,15 @@ jobs:
         run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
       - name: Indicadores de arquitetura (so informa, nao bloqueia)
         # Fase 0 do plano de melhoria continua: mostra se o PR piorou algum
-        # indicador. Passa a bloquear na Fase 0.3, depois de uma semana de dados.
+        # indicador. Passa a bloquear depois de uma semana de dados (basta tirar o
+        # continue-on-error abaixo); o lint da Fase 0.3, mais abaixo, tambem so avisa.
         continue-on-error: true
         run: npm run arquitetura:medir -- --verificar
+      - name: Lint de arquitetura das rotas (so avisa, nao bloqueia)
+        # Fase 0.3: rota nova que importa database.js ou copia o INSERT de auditoria
+        # vira anotacao amarela no PR. O legado esta congelado em
+        # docs/arquitetura-lint-legado.json e so encolhe.
+        run: npm run arquitetura:lint
       - name: Testes (login, senha, SQL Postgres, módulo de RH)
         run: node --test tests/*.test.js
 
