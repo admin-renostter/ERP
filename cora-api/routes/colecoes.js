@@ -9,6 +9,7 @@ const express = require('express');
 const db = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const Colecoes = require('../services/colecoes');
+const Auditoria = require('../services/auditoria');
 
 const router = express.Router();
 const EQUIPE = requireRole('admin', 'superadmin', 'financeiro', 'tech');
@@ -29,8 +30,11 @@ router.get('/contagem', ADMIN, rota((req, t) => Colecoes.contagem(db, t)));
 router.get('/contratos', EQUIPE, rota((req, t, u) => Colecoes.contratosResumo(db, t, u)));
 router.post('/importar', EQUIPE, rota(async (req, t, u) => {
     const r = await Colecoes.importar(db, t, u, (req.body && req.body.colecoes) || {});
-    db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, 'importacao_navegador', 'erp_colecoes', ?, ?)`,
-        [u.userId || 'desconhecido', u.userName || '', t, JSON.stringify(r)]).catch(() => {});
+    // sem await de proposito (como antes): auditar nao atrasa nem derruba a importacao; o servico ja engole a falha
+    Auditoria.registrar(db, {
+        usuarioId: u.userId || 'desconhecido', usuarioNome: u.userName || '', acao: 'importacao_navegador',
+        entidade: 'erp_colecoes', entidadeId: t, detalhes: r,
+    });
     return r;
 }));
 router.post('/:colecao/lote', EQUIPE, rota((req, t, u) => Colecoes.gravarLote(db, t, u, req.params.colecao, req.body || {})));
