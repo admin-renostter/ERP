@@ -132,8 +132,7 @@
       "importa-database"
     ],
     "cora-api/routes/rh.js": [
-      "importa-database",
-      "insert-auditoria"
+      "importa-database"
     ],
     "cora-api/routes/saude.js": [
       "importa-database"
