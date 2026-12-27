@@ -13,15 +13,17 @@
  * O salário nunca sai daqui: só o custo/hora calculado (usado na margem e na tela do Super Admin).
  */
 const { decrypt } = require('../crypto');
+const Config = require('../config');
 
+// numero finito ou o padrao (dados da ficha do RH; as variaveis de ambiente vao por Config.numero)
 const num = (v, padrao) => { const n = Number(v); return Number.isFinite(n) ? n : padrao; };
 const parametros = () => ({
-    encargosClt: num(process.env.ENCARGOS_CLT_PCT, 80),
-    encargosOutros: num(process.env.ENCARGOS_OUTROS_PCT, 0),
-    horasMes: num(process.env.HORAS_MES_TECNICO, 220) || 220,
-    extraPadrao: num(process.env.CUSTO_EXTRA_MENSAL_PADRAO, 0),
-    padrao: num(process.env.CUSTO_HORA_TECNICO, 0),
-    jornadaPadrao: num(process.env.AGENDA_HORAS_DIA, 8),
+    encargosClt: Config.numero('ENCARGOS_CLT_PCT'),
+    encargosOutros: Config.numero('ENCARGOS_OUTROS_PCT'),
+    horasMes: Config.numero('HORAS_MES_TECNICO') || Config.padrao('HORAS_MES_TECNICO'),
+    extraPadrao: Config.numero('CUSTO_EXTRA_MENSAL_PADRAO'),
+    padrao: Config.numero('CUSTO_HORA_TECNICO'),
+    jornadaPadrao: Config.numero('AGENDA_HORAS_DIA'),
 });
 
 /** "R$ 3.500,00", "3500", "3.500", "3500.50 + comissão" → 3500 / 3500.5; sem número → null. */
