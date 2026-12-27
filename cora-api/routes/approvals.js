@@ -26,6 +26,7 @@ const { dbAll, dbGet, dbRun } = require('../database');
 const { dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareDb');
 const { encrypt, decrypt } = require('../crypto');
 const { requireRole } = require('../middleware/authJWT');
+const Auditoria = require('../services/auditoria');
 const router = express.Router();
 
 // Valores aceitos pelos enums approval_status / approval_tier do Postgres.
@@ -194,11 +195,16 @@ router.post('/:id/approve', authorizeAdmin, async (req, res) => {
             [audit.userId, req.body.reason || null, req.params.id]
         );
         // Audit log (dbRunTenant: sem parênteses aninhados no VALUES, seguro aqui)
-        await dbRunTenant(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address)
-             VALUES (?, '', 'aprovar_pendencia', 'pending_approval', ?, ?, ?)`,
-            [audit.userId, pa.id, JSON.stringify({ value: pa.request_value, tier: pa.tier, role: audit.role }), audit.ip]
-        );
+        // estrito: a falha da auditoria continua devolvendo erro, como antes da migracao.
+        await Auditoria.registrar({ dbRun: dbRunTenant }, {
+            usuarioId: audit.userId,
+            usuarioNome: '',
+            acao: 'aprovar_pendencia',
+            entidade: 'pending_approval',
+            entidadeId: pa.id,
+            detalhes: { value: pa.request_value, tier: pa.tier, role: audit.role },
+            ip: audit.ip,
+        }, { estrito: true });
         res.json({ success: true, status: 'APPROVED', next: 'Liberar geração de boleto no CobrancaManager' });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -243,11 +249,15 @@ router.post('/:id/edit', authorizeAdmin, async (req, res) => {
              WHERE id = ?`,
             [audit.userId, reason, newValue, req.params.id]
         );
-        await dbRunTenant(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address)
-             VALUES (?, '', 'editar_valor_pendencia', 'pending_approval', ?, ?, ?)`,
-            [audit.userId, pa.id, JSON.stringify({ original: pa.request_value, novo: newValue, motivo: reason }), audit.ip]
-        );
+        await Auditoria.registrar({ dbRun: dbRunTenant }, {
+            usuarioId: audit.userId,
+            usuarioNome: '',
+            acao: 'editar_valor_pendencia',
+            entidade: 'pending_approval',
+            entidadeId: pa.id,
+            detalhes: { original: pa.request_value, novo: newValue, motivo: reason },
+            ip: audit.ip,
+        }, { estrito: true });
         res.json({ success: true, status: 'APPROVED', oldValue: pa.request_value, newValue, newTier: tierNew });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -281,11 +291,15 @@ router.post('/:id/reject', authorizeAdmin, async (req, res) => {
              WHERE id = ?`,
             [audit.userId, reason, req.params.id]
         );
-        await dbRunTenant(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address)
-             VALUES (?, '', 'rejeitar_pendencia', 'pending_approval', ?, ?, ?)`,
-            [audit.userId, pa.id, JSON.stringify({ motivo: reason }), audit.ip]
-        );
+        await Auditoria.registrar({ dbRun: dbRunTenant }, {
+            usuarioId: audit.userId,
+            usuarioNome: '',
+            acao: 'rejeitar_pendencia',
+            entidade: 'pending_approval',
+            entidadeId: pa.id,
+            detalhes: { motivo: reason },
+            ip: audit.ip,
+        }, { estrito: true });
         res.json({ success: true, status: 'REJECTED' });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });

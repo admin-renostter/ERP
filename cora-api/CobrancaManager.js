@@ -14,6 +14,7 @@ const { dbAll, dbGet, dbRun } = require('./database');
 // Sprint 13.8: wrappers tenant-aware (filtram automaticamente por req.tenantId)
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 const NotificationService = require('./NotificationService');
+const Auditoria = require('./services/auditoria');
 
 /**
  * Requisito 3: Formatação de Datas
@@ -529,12 +530,16 @@ class CobrancaManager {
     // ── Internal helpers ──
 
     async _audit(userId, acao, entidade, entidadeId, detalhes, fullPayload = null, ip = null) {
-        try {
-            await dbRun(
-                'INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, detalhes_json_full, ip_address) VALUES (?,?,?,?,?,?,?,?)',
-                [userId || 'system', '', acao, entidade, entidadeId, JSON.stringify(detalhes || {}), fullPayload ? JSON.stringify(fullPayload) : null, ip]
-            );
-        } catch (e) { console.warn('[Audit] Falha:', e.message); }
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: userId || 'system',
+            usuarioNome: '',
+            acao,
+            entidade,
+            entidadeId,
+            detalhes: detalhes || {},
+            detalhesCompleto: fullPayload || undefined,
+            ip,
+        });
     }
 
     async _logHttp(type, endpoint, contractId, chargeId, status, payload, response) {
