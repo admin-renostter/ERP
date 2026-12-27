@@ -8,24 +8,25 @@
  * Fila com novas tentativas (crm_saida): o CRM fora do ar não atrasa nada no ERP. Sem CRM_API_TOKEN, nada é enviado.
  */
 const crypto = require('crypto');
+const Config = require('../../config');
 
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
 
-const configurado = () => !!process.env.CRM_API_TOKEN;
-const base = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+const configurado = () => !!Config.texto('CRM_API_TOKEN');
+const base = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
 const MAX_TENTATIVAS = 8;
 const dataBr = (d) => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
 function corpoDo(evento, contrato, agora) {
     const corpo = {};
     const fechou = evento === 'assinado';
-    const etapa = fechou ? process.env.CRM_ETAPA_FECHOU_ID : process.env.CRM_ETAPA_NEGOCIANDO_ID;
+    const etapa = fechou ? Config.texto('CRM_ETAPA_FECHOU_ID') : Config.texto('CRM_ETAPA_NEGOCIANDO_ID');
     if (etapa) corpo.stage_id = etapa;
-    if (process.env.CRM_CAMPO_ERP) {
+    if (Config.texto('CRM_CAMPO_ERP')) {
         const texto = fechou ? `Contrato ${contrato.id} assinado em ${dataBr(agora)} (ERP)`
             : `Contrato ${contrato.id} ${evento === 'recusado' ? 'recusado pelo cliente' : 'sem assinatura no prazo'} em ${dataBr(agora)} (ERP)`;
-        corpo.custom_fields = { [process.env.CRM_CAMPO_ERP]: texto };
+        corpo.custom_fields = { [Config.texto('CRM_CAMPO_ERP')]: texto };
     }
     return corpo;
 }
@@ -55,7 +56,7 @@ async function enviarPendentes(db, { agora = new Date() } = {}) {
         let status = null, erro = null;
         try {
             const r = await enviar(`${base()}/api/v1/leads/${encodeURIComponent(item.lead_id)}`, {
-                method: 'PATCH', headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: item.corpo_json,
+                method: 'PATCH', headers: { Authorization: `Bearer ${Config.bruto('CRM_API_TOKEN')}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: item.corpo_json,
             });
             status = r.status;
             if (!r.ok) erro = `CRM respondeu ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`;

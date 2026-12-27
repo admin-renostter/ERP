@@ -10,11 +10,12 @@
  *   - ficha do cliente → cada proposta entra na linha do tempo, com número, situação e total.
  * A IA do CRM pode rascunhar a proposta, mas preço é da tabela de itens: o ERP copia o que a pessoa aprovou.
  */
+const Config = require('../../config');
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
 
-const base = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
-const configurado = () => !!process.env.CRM_API_TOKEN;
+const base = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
+const configurado = () => !!Config.texto('CRM_API_TOKEN');
 
 const SITUACAO = {
     rascunho: 'em rascunho', enviando: 'sendo enviada', enviada: 'enviada', aceita: 'aceita', recusada: 'recusada',
@@ -22,7 +23,7 @@ const SITUACAO = {
 };
 
 async function get(caminho) {
-    const r = await enviar(`${base()}${caminho}`, { method: 'GET', headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, Accept: 'application/json' } });
+    const r = await enviar(`${base()}${caminho}`, { method: 'GET', headers: { Authorization: `Bearer ${Config.bruto('CRM_API_TOKEN')}`, Accept: 'application/json' } });
     const corpo = await r.text().catch(() => '');
     if (!r.ok) throw Object.assign(new Error(`CRM respondeu ${r.status}`), { status: r.status });
     let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }

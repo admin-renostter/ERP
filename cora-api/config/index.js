@@ -25,7 +25,7 @@
  * recebiam o ambiente por parâmetro (ex.: empresaDoAmbiente(env)).
  */
 
-const TIPOS = ['texto', 'numero', 'positivo', 'inteiro', 'naoZero', 'numeroOuNaN'];
+const TIPOS = ['texto', 'numero', 'positivo', 'inteiro', 'naoZero', 'numeroOuNaN', 'acimaDeZero'];
 
 /**
  * tipo:
@@ -36,6 +36,7 @@ const TIPOS = ['texto', 'numero', 'positivo', 'inteiro', 'naoZero', 'numeroOuNaN
  *   naoZero     -> `Number(v) || padrao` (0, vazio e texto caem no padrão; negativo vale)
  *   numeroOuNaN -> `Number(v ?? padrao)`: só o AUSENTE usa o padrão; vazio vale 0 e texto vira NaN
  *                  (comportamento antigo mantido; validar() avisa quando acontece)
+ *   acimaDeZero -> `Number(v) > 0 ? Number(v) : padrao`: como `positivo`, mas aceita Infinity
  */
 const CATALOGO = {
     // ---- Custo da mão de obra e agenda (services/custoTecnico.js; editáveis em Configurações) ----
@@ -115,6 +116,15 @@ const CATALOGO = {
     CRM_API_URL: { tipo: 'texto', padrao: 'https://crm.renostter.com', grupo: 'CRM', descricao: 'Endereço da API do CRM' },
     CRM_API_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'CRM', descricao: 'Token da API do CRM (vazio desliga a integração)' },
     CRM_CAMPO_REUNIAO: { tipo: 'texto', padrao: 'ultima_reuniao', grupo: 'CRM', descricao: 'Campo do CRM que recebe a data da última reunião' },
+
+    // ---- CRM: avisos de contrato, inadimplentes, propostas, funil e venda ganha (services/crm/*, services/comercial/*, routes/crm-webhook.js) ----
+    CRM_ETAPA_FECHOU_ID: { tipo: 'texto', padrao: '', grupo: 'CRM', descricao: 'Etapa "Fechou" do funil, para onde o negócio vai quando o contrato é assinado (vazio não move)' },
+    CRM_ETAPA_NEGOCIANDO_ID: { tipo: 'texto', padrao: '', grupo: 'CRM', descricao: 'Etapa "Negociando", para onde o negócio volta se o contrato é recusado ou vence (vazio não move)' },
+    CRM_CAMPO_ERP: { tipo: 'texto', padrao: '', grupo: 'CRM', descricao: 'Campo do negócio que recebe o aviso do ERP sobre o contrato (vazio não escreve)' },
+    CRM_ETIQUETA_INADIMPLENTE: { tipo: 'texto', padrao: 'inadimplente', grupo: 'CRM', descricao: 'Etiqueta aplicada ao contato inadimplente no CRM' },
+    CRM_WEBHOOK_SECRET: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'CRM', descricao: 'Segredo que assina os webhooks do CRM (vazio recusa todos)' },
+    CRM_WEBHOOK_TENANT: { tipo: 'texto', padrao: 'tnt_default', grupo: 'CRM', descricao: 'Empresa (tenant) que recebe as vendas ganhas vindas do CRM' },
+    INADIMPLENCIA_DIAS: { tipo: 'acimaDeZero', padrao: 5, grupo: 'Comercial', descricao: 'Dias de atraso para contar o cliente novo como inadimplente no painel comercial' },
 };
 
 function declarada(nome, tipo) {
@@ -166,6 +176,12 @@ function naoZero(nome, env = process.env) {
     return Number(env[nome]) || d.padrao;
 }
 
+/** `Number(v) > 0 ? Number(v) : padrao`: como `positivo`, mas sem exigir número finito (Infinity vale). */
+function acimaDeZero(nome, env = process.env) {
+    const d = declarada(nome, 'acimaDeZero');
+    return Number(env[nome]) > 0 ? Number(env[nome]) : d.padrao;
+}
+
 /** `Number(v ?? padrao)`: só o ausente usa o padrão; texto inválido vira NaN (como antes). */
 function numeroOuNaN(nome, env = process.env) {
     const d = declarada(nome, 'numeroOuNaN');
@@ -213,6 +229,10 @@ function validar(env = process.env) {
             if (!vazio && !(Number.isFinite(Number(v)) && Number(v) !== 0)) {
                 avisos.push({ nome, problema: `${mostrado} precisa ser um número diferente de zero: vale o padrão ${d.padrao}` });
             }
+        } else if (d.tipo === 'acimaDeZero') {
+            if (!vazio && !(Number(v) > 0)) {
+                avisos.push({ nome, problema: `${mostrado} precisa ser um número maior que zero: vale o padrão ${d.padrao}` });
+            }
         } else if (d.tipo === 'numeroOuNaN') {
             if (vazio) {
                 avisos.push({ nome, problema: `está vazia: vale 0, não o padrão ${d.padrao} (apague a linha para voltar ao padrão)` });
@@ -224,4 +244,4 @@ function validar(env = process.env) {
     return avisos;
 }
 
-module.exports = { bruto, texto, numero, positivo, inteiro, naoZero, numeroOuNaN, emProducao, padrao, validar, CATALOGO, TIPOS };
+module.exports = { bruto, texto, numero, positivo, inteiro, naoZero, numeroOuNaN, acimaDeZero, emProducao, padrao, validar, CATALOGO, TIPOS };
