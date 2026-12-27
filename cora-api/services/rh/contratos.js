@@ -3,6 +3,7 @@
  * O ERP é dono do modelo, do PDF e da chave da Autentique; o n8n só orquestra avisos.
  */
 const crypto = require('crypto');
+const Auditoria = require('../auditoria');
 const { RhError } = require('./errors');
 const { decrypt } = require('../../crypto');
 const Storage = require('./storage');
@@ -141,10 +142,14 @@ async function jaEnfileirado(db, tipo, contratoId) {
 }
 
 async function registrarAuditoria(db, { userId = 'system', userName = 'Sistema', acao, entidadeId, detalhes }) {
-    try {
-        await db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, 'rh_contratos', ?, ?, NULL)`,
-            [userId, userName, acao, entidadeId, JSON.stringify(detalhes || {})]);
-    } catch (e) { console.warn('[rh] auditoria falhou:', e.message); }
+    await Auditoria.registrar(db, {
+        usuarioId: userId,
+        usuarioNome: userName,
+        acao,
+        entidade: 'rh_contratos',
+        entidadeId,
+        detalhes: detalhes || {},
+    });
 }
 
 /**

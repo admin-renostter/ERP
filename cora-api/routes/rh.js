@@ -8,6 +8,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { dbAll, dbGet, dbRun } = require('../database');
+const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
 const { transicaoVaga, validarDadosVaga, EDITAVEIS, SITUACOES } = require('../services/rh/vagas');
@@ -43,13 +44,15 @@ function falha(res, e) {
 }
 
 async function auditar(req, acao, entidade, entidadeId, detalhes) {
-    try {
-        await dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [req.auditInfo.userId, req.auditInfo.userName || '', acao, entidade, entidadeId,
-                JSON.stringify(req.auditInfo.via ? { ...(detalhes || {}), via: req.auditInfo.via } : (detalhes || {})), req.ip || null]
-        );
-    } catch (e) { console.warn('[rh] auditoria falhou:', e.message); }
+    await Auditoria.registrar({ dbRun }, {
+        usuarioId: req.auditInfo.userId,
+        usuarioNome: req.auditInfo.userName || '',
+        acao,
+        entidade,
+        entidadeId,
+        detalhes: req.auditInfo.via ? { ...(detalhes || {}), via: req.auditInfo.via } : (detalhes || {}),
+        ip: req.ip || null,
+    });
 }
 
 function permissoesVaga(auditInfo, vaga) {
