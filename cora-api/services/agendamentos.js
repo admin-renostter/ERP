@@ -5,6 +5,7 @@
  * objetos de lá (manager, reminders, getGateway).
  */
 const Rotinas = require('./rotinas');
+const Auditoria = require('./auditoria');
 
 function registrar(cron) {
     // Onda 0: todas as rotinas passam por services/rotinas.js (registro em rotinas_execucoes,
@@ -83,9 +84,7 @@ function registrar(cron) {
     if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
         Rotinas.agendar(cron, '30 3 * * *', 'rh.retencao_lgpd', (db) => {
             const { dbAll, dbGet, dbRun } = db;
-            const auditar = (acao, entidade, id, det) => dbRun(
-                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES ('sistema', 'Rotina de retenção', ?, ?, ?, ?)`,
-                [acao, entidade, id, JSON.stringify(det || {})]).catch(() => {});
+            const auditar = (acao, entidade, id, det) => Auditoria.registrar(db, { usuarioId: 'sistema', usuarioNome: 'Rotina de retenção', acao, entidade, entidadeId: id, detalhes: det || {} });
             return require('./rh/retencao').rodarRetencao({ dbAll, dbGet, dbRun }, { auditar });
         }, { ...TZ, diaria: true });
     }
