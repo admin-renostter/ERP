@@ -14,6 +14,7 @@
  */
 
 const { dbRun, dbGet } = require('../database');
+const Auditoria = require('./auditoria');
 const { renderContract } = require('./PdfGenerator');
 const signature = require('../infra/signature');
 const email = require('../infra/email');
@@ -23,15 +24,12 @@ const ContratoManager = require('../ContratoManager');
  * Cria log de auditoria para o fluxo.
  */
 async function audit(contractId, action, details = {}) {
-    try {
-        await dbRun(
-            `INSERT INTO logs_auditoria (entidade, entidade_id, acao, detalhes_json, created_at)
-             VALUES ('contrato_automation', ?, ?, ?, datetime('now'))`,
-            [contractId, action, JSON.stringify(details)]
-        );
-    } catch (e) {
-        console.warn('[ContractAutomation] Falha ao gravar auditoria:', e.message);
-    }
+    await Auditoria.registrar({ dbRun }, {
+        acao: action,
+        entidade: 'contrato_automation',
+        entidadeId: contractId,
+        detalhes: details,
+    });
 }
 
 /**
