@@ -9,13 +9,14 @@
  */
 const fs = require('fs');
 const path = require('path');
+const Config = require('../../config');
 
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
 
-const base = () => String(process.env.TRANSCRICAO_URL || 'http://erp-transcricao:8000').replace(/\/+$/, '');
-const modelo = () => process.env.TRANSCRICAO_MODELO || 'Systran/faster-whisper-small';
-const prazoMs = () => Math.max(1, Number(process.env.TRANSCRICAO_TIMEOUT_MIN) || 45) * 60000;
+const base = () => String(Config.texto('TRANSCRICAO_URL')).replace(/\/+$/, '');
+const modelo = () => Config.texto('TRANSCRICAO_MODELO');
+const prazoMs = () => Math.max(1, Config.naoZero('TRANSCRICAO_TIMEOUT_MIN')) * 60000;
 
 /** Transcreve o arquivo e devolve o texto. Lança erro com mensagem legível se falhar. */
 async function transcrever(caminho, { mime = 'audio/webm' } = {}) {

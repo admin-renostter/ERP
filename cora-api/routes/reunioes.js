@@ -18,9 +18,10 @@ const express = require('express');
 const db = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const Reunioes = require('../services/reunioes');
+const Config = require('../config');
 
 const router = express.Router();
-const LIMITE_MB = () => Math.max(5, Math.min(500, Number(process.env.REUNIOES_AUDIO_MAX_MB) || 120));
+const LIMITE_MB = () => Math.max(5, Math.min(500, Config.naoZero('REUNIOES_AUDIO_MAX_MB')));
 const usuarioDe = (req) => ({ id: req.auditInfo?.userId || null, nome: req.auditInfo?.userName || null });
 const tenantDe = (req) => req.tenantId || req.auditInfo?.tenantId || 'tnt_default';
 
@@ -55,7 +56,7 @@ router.post('/:id/cancelar-agendamento', responder((req) => Reunioes.cancelarAge
 router.get('/:id', responder((req) => Reunioes.obter(db, { tenant: tenantDe(req), id: req.params.id })));
 router.put('/:id/ata', responder((req) => Reunioes.salvarAta(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));
 router.post('/:id/aprovar', responder((req) => Reunioes.aprovar(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));
-router.post('/:id/email', responder((req) => require('../services/reunioes/formalizacao').enviar(db, { tenant: tenantDe(req), id: req.params.id, para: (req.body || {}).para, assunto: (req.body || {}).assunto, corpo: (req.body || {}).corpo, campoReuniao: process.env.CRM_CAMPO_REUNIAO || 'ultima_reuniao', usuario: usuarioDe(req) })));
+router.post('/:id/email', responder((req) => require('../services/reunioes/formalizacao').enviar(db, { tenant: tenantDe(req), id: req.params.id, para: (req.body || {}).para, assunto: (req.body || {}).assunto, corpo: (req.body || {}).corpo, campoReuniao: Config.texto('CRM_CAMPO_REUNIAO'), usuario: usuarioDe(req) })));
 router.post('/:id/reprocessar', responder((req) => Reunioes.reprocessar(db, { tenant: tenantDe(req), id: req.params.id, usuario: usuarioDe(req) })));
 router.delete('/:id', responder((req) => Reunioes.apagar(db, { tenant: tenantDe(req), id: req.params.id, usuario: usuarioDe(req) })));
 

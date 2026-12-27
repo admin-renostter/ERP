@@ -24,14 +24,15 @@ const Transcricao = require('./transcricao');
 
 const STATUS = ['agendada', 'cancelada', 'recebida', 'transcrita', 'aguardando_revisao', 'aprovada', 'enviada_crm', 'erro'];
 const Meet = require('./googleMeet');
+const Config = require('../../config');
 const MAX_TENTATIVAS = 4;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function erro(codigo, msg, status = 400) { return Object.assign(new Error(msg), { code: codigo, status }); }
 const novoId = () => `reu_${crypto.randomBytes(8).toString('hex')}`;
-const pasta = () => process.env.REUNIOES_DIR || path.join(__dirname, '..', '..', 'uploads', 'reunioes');
-const appUrl = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
-const crmBase = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+const pasta = () => Config.texto('REUNIOES_DIR') || path.join(__dirname, '..', '..', 'uploads', 'reunioes');
+const appUrl = () => String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
+const crmBase = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
 const txt = (v, max) => (v == null ? null : String(v).trim().slice(0, max) || null);
 function hojeSP(agora = new Date()) {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora);
@@ -325,7 +326,7 @@ function chaveIdempotencia(reuniaoId, i) {
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-const campoReuniao = () => String(process.env.CRM_CAMPO_REUNIAO || 'ultima_reuniao').trim();
+const campoReuniao = () => String(Config.texto('CRM_CAMPO_REUNIAO')).trim();
 const falaDeProposta = (t) => /proposta|or[çc]amento/i.test(String(t || ''));
 
 /** Data + n dias, pulando sábado e domingo (prazo padrão da tarefa "Enviar proposta"). */
@@ -354,7 +355,7 @@ function resumoParaCrm(r, ata, link) {
 }
 
 async function chamarCrm(url, opts) {
-    const resp = await enviarCrm(url, { ...opts, headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(opts.headers || {}) } });
+    const resp = await enviarCrm(url, { ...opts, headers: { Authorization: `Bearer ${Config.bruto('CRM_API_TOKEN')}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(opts.headers || {}) } });
     const corpo = await resp.text().catch(() => '');
     if (!resp.ok) throw Object.assign(new Error(`CRM respondeu ${resp.status}: ${corpo.slice(0, 200)}`), { status: resp.status, corpo });
     let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }
@@ -366,8 +367,8 @@ async function enviarTarefas(db, { tenant = 'tnt_default', id, agora = new Date(
     const r = await db.dbGet(`SELECT * FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
     if (!r || r.status !== 'aprovada') return { status: r ? r.status : null };
     let ata; try { ata = JSON.parse(r.ata_revisada_json); } catch (_) { ata = null; }
-    if (!r.crm_lead_id || !process.env.CRM_API_TOKEN || !ata) {
-        const nota = !r.crm_lead_id ? 'sem negócio do CRM' : !process.env.CRM_API_TOKEN ? 'CRM não configurado' : 'ata ilegível';
+    if (!r.crm_lead_id || !Config.texto('CRM_API_TOKEN') || !ata) {
+        const nota = !r.crm_lead_id ? 'sem negócio do CRM' : !Config.texto('CRM_API_TOKEN') ? 'CRM não configurado' : 'ata ilegível';
         await db.dbRun(`UPDATE reunioes SET status = 'enviada_crm', crm_enviado_em = ?, erro = ?, atualizado_em = ? WHERE id = ?`, [agora, `Nada enviado ao CRM (${nota}).`, agora, id]);
         return { status: 'enviada_crm', enviadas: 0, nota };
     }
@@ -448,7 +449,7 @@ const soDigitos = (v) => String(v || '').replace(/\D/g, '');
  * GET /api/v1/contacts/{id}/crm-summary (o negócio isolado, GET /leads/{id}, exige sessão de navegador).
  */
 async function buscarNegocios({ q, email, telefone, nome } = {}) {
-    if (!process.env.CRM_API_TOKEN) return { configurado: false, contatos: [] };
+    if (!Config.texto('CRM_API_TOKEN')) return { configurado: false, contatos: [] };
     const termos = [];
     const add = (v) => { v = String(v || '').trim(); if (v && !termos.includes(v)) termos.push(v); };
     if (email && /@/.test(email)) add(email.toLowerCase());
@@ -490,8 +491,8 @@ async function buscarNegocios({ q, email, telefone, nome } = {}) {
 /* ---------- retenção (diária) ---------- */
 
 async function retencao(db, { agora = new Date() } = {}) {
-    const diasAudio = Math.max(1, Number(process.env.REUNIOES_AUDIO_MAX_DIAS) || 7);
-    const diasTexto = Math.max(30, Number(process.env.REUNIOES_TRANSCRICAO_DIAS) || 365);
+    const diasAudio = Math.max(1, Config.naoZero('REUNIOES_AUDIO_MAX_DIAS'));
+    const diasTexto = Math.max(30, Config.naoZero('REUNIOES_TRANSCRICAO_DIAS'));
     const velhos = await db.dbAll(`SELECT id, audio_caminho FROM reunioes WHERE audio_caminho IS NOT NULL AND criado_em < ?`, [new Date(agora.getTime() - diasAudio * 86400000)]);
     for (const v of velhos) {
         await fs.promises.unlink(v.audio_caminho).catch(() => {});

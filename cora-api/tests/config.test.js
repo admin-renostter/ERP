@@ -136,7 +136,7 @@ test('todo Config.<leitor>("NOME") escrito no codigo esta no catalogo e com o ti
         }
     };
     pastas.forEach(visitar);
-    assert.ok(achados.length >= 49, `esperava ao menos as 49 leituras migradas (custo, login, contratos), achei ${achados.length}`);
+    assert.ok(achados.length >= 87, `esperava ao menos as 87 leituras migradas (custo, login, contratos, reunioes), achei ${achados.length}`);
     for (const { arq, leitor, nome } of achados) {
         const d = Config.CATALOGO[nome];
         assert.ok(d, `${arq}: ${nome} nao esta no catalogo`);
