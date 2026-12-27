@@ -12,6 +12,7 @@
  */
 const crypto = require('crypto');
 const App = require('./AppTecnicoService');
+const Auditoria = require('../auditoria');
 
 const ABERTOS_FORA = ['Fechado', 'Cancelado'];
 const STATUS_TECNICO = ['Em Andamento', 'Aguardando Peça', 'Resolvido'];
@@ -139,10 +140,15 @@ async function aplicar(db, ctx, a) {
     }
     await db.dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ?`, [...params, ch.id]);
     await comentar(db, ctx, ch, `Status: ${ch.status} → ${novo} (feito pelo técnico às ${hora(em)}${a.offline ? ', sem sinal' : ''}).${novo === 'Resolvido' ? ' Peças pendentes e avaliação do cliente seguem para o escritório.' : ''}`, marca, true, a);
-    try {
-        await db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, ?, ?, ?)`,
-            [ctx.usuarioId, ctx.nome || '', 'status_chamado', 'chamado', ch.id, JSON.stringify({ de: ch.status, para: novo, origem: 'modo-campo', em })]);
-    } catch (_) { /* auditoria nunca derruba a ação */ }
+    // auditoria nunca derruba a ação: o serviço só registra o aviso quando o banco recusa
+    await Auditoria.registrar(db, {
+        usuarioId: ctx.usuarioId,
+        usuarioNome: ctx.nome || '',
+        acao: 'status_chamado',
+        entidade: 'chamado',
+        entidadeId: ch.id,
+        detalhes: { de: ch.status, para: novo, origem: 'modo-campo', em },
+    });
     return { ok: true, statusAtual: novo };
 }
 
