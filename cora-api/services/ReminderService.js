@@ -23,6 +23,7 @@ const ContractAutomation = require('./ContractAutomation');
 const WhatsAppService = require('../WhatsAppService');
 const NotificationService = require('../NotificationService');
 const { sendSignatureReminder } = require('../infra/email');
+const Auditoria = require('./auditoria');
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 
@@ -30,15 +31,14 @@ const IS_PROD = process.env.NODE_ENV === 'production';
  * Log de auditoria para lembretes.
  */
 async function auditLog(entity, entityId, action, details = {}) {
-    try {
-        await dbRun(
-            `INSERT INTO logs_auditoria (entidade, entidade_id, acao, detalhes_json, created_at)
-             VALUES (?, ?, ?, ?, datetime('now'))`,
-            [entity, entityId, action, JSON.stringify(details)]
-        );
-    } catch (e) {
-        console.warn('[Reminders] Falha ao gravar auditoria:', e.message);
-    }
+    // sem criadoEm de proposito: o banco carimba a hora (default da coluna), a mesma fonte das
+    // consultas de idempotencia abaixo (created_at > datetime('now', '-1 day')); nunca derruba a regua
+    await Auditoria.registrar({ dbRun }, {
+        acao: action,
+        entidade: entity,
+        entidadeId: entityId,
+        detalhes: details,
+    });
 }
 
 /**
