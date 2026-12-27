@@ -7,10 +7,11 @@
  *  - Proposta em rascunho: quando a ata marca pedido de proposta, o ERP cria a proposta no negócio do CRM com os
  *    itens levantados e o PREÇO EM BRANCO. O modelo e os preços ficam com você, no CRM.
  */
+const Config = require('../../config');
 let carteiro = (m) => require('../Mailer').enviarEmail(m);
 function _usarCarteiro(f) { carteiro = f || ((m) => require('../Mailer').enviarEmail(m)); }
 
-const crmBase = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+const crmBase = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 const dataBr = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '');
 const ddmm = (s) => dataBr(s).slice(0, 5);
@@ -75,7 +76,7 @@ function paraHtml(texto) {
 }
 
 async function emailDoContato(contatoId) {
-    if (!contatoId || !process.env.CRM_API_TOKEN) return '';
+    if (!contatoId || !Config.texto('CRM_API_TOKEN')) return '';
     try {
         const c = await crm(`/api/v1/contacts/${encodeURIComponent(contatoId)}`);
         const e = c && (c.email || (c.contact && c.contact.email));
@@ -113,11 +114,11 @@ async function enviar(db, { tenant = 'tnt_default', id, para, assunto, corpo, us
         [JSON.stringify({ para: dest.join(', '), assunto: a, corpo: c }), agora, dest.join(', '), usuario.nome || usuario.id || null, agora, id]);
     // registro no negócio do CRM: a linha entra no campo "Última reunião (ERP)", que o CRM mescla por chave
     let registro = 'sem negócio do CRM';
-    if (r.crm_lead_id && process.env.CRM_API_TOKEN) {
+    if (r.crm_lead_id && Config.texto('CRM_API_TOKEN')) {
         try {
             const Reun = require('./index');
             let ata = {}; try { ata = JSON.parse(r.ata_revisada_json) || {}; } catch (_) { ata = {}; }
-            const app = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+            const app = String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
             const base = Reun.resumoParaCrm(r, ata, `${app}/admin/reunioes.html?id=${encodeURIComponent(id)}`);
             const linha = `E-mail de resumo enviado em ${dataBr(agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }))} para ${dest.join(', ')}: "${a}".`;
             await crm(`/api/v1/leads/${encodeURIComponent(r.crm_lead_id)}`, { method: 'PATCH', body: JSON.stringify({ custom_fields: { [campoReuniao]: `${linha}\n${base}`.slice(0, 2000) } }) });
@@ -148,7 +149,7 @@ function itensDaAta(ata) {
  */
 async function criarProposta(r, ata) {
     const pp = ata.pedido_proposta || {};
-    if (!pp.pedido || pp.crm_proposta_id || !r.crm_lead_id || !process.env.CRM_API_TOKEN) return null;
+    if (!pp.pedido || pp.crm_proposta_id || !r.crm_lead_id || !Config.texto('CRM_API_TOKEN')) return null;
     const itens = itensDaAta(ata);
     const lv = ata.levantamento || {};
     const titulo = `Proposta${r.cliente ? ` — ${r.cliente}` : ''}${lv.local ? ` (${lv.local})` : ''}`.slice(0, 200);

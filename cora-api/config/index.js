@@ -89,6 +89,32 @@ const CATALOGO = {
     ONBOARDING_DIAS_PMOC: { tipo: 'inteiro', min: 0, max: 99, padrao: 15, grupo: 'Onboarding', descricao: 'Prazo: PMOC emitido (dias)' },
     ONBOARDING_DIAS_PRIMEIRA_VISITA: { tipo: 'inteiro', min: 0, max: 99, padrao: 30, grupo: 'Onboarding', descricao: 'Prazo: primeira visita preventiva (dias)' },
     PMOC_CHECKLIST_TIPO: { tipo: 'texto', padrao: 'Mensal', grupo: 'PMOC', descricao: 'Tipo de manutenção do checklist usado nas visitas PMOC' },
+
+    // ---- Reuniões comerciais: ata com IA, transcrição, Google Meet e CRM (services/reunioes/*, routes/reunioes.js) ----
+    ATA_IA_PROVEDOR: { tipo: 'texto', padrao: 'anthropic', grupo: 'Reuniões', descricao: 'Quem escreve a ata: "anthropic" (nuvem) ou "local" (modelo no servidor)' },
+    ANTHROPIC_API_KEY: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Reuniões', descricao: 'Chave da API da Anthropic usada na ata com IA' },
+    ANTHROPIC_VERSION: { tipo: 'texto', padrao: '2023-06-01', grupo: 'Reuniões', descricao: 'Versão da API da Anthropic' },
+    ATA_IA_MODELO: { tipo: 'texto', padrao: 'claude-sonnet-5-5', grupo: 'Reuniões', descricao: 'Modelo que escreve a ata na nuvem' },
+    ATA_IA_TIMEOUT_S: { tipo: 'naoZero', padrao: 120, grupo: 'Reuniões', descricao: 'Tempo máximo da IA na nuvem para escrever a ata (s)' },
+    ATA_IA_LOCAL_URL: { tipo: 'texto', padrao: 'http://erp-ia-local:11434', grupo: 'Reuniões', descricao: 'Endereço do modelo local das atas' },
+    ATA_IA_LOCAL_MODELO: { tipo: 'texto', padrao: 'qwen2.5:7b-instruct', grupo: 'Reuniões', descricao: 'Modelo local que escreve a ata' },
+    ATA_IA_LOCAL_CONTEXTO: { tipo: 'naoZero', padrao: 32768, grupo: 'Reuniões', descricao: 'Tamanho do contexto do modelo local (tokens)' },
+    ATA_IA_LOCAL_TIMEOUT_MIN: { tipo: 'naoZero', padrao: 60, grupo: 'Reuniões', descricao: 'Tempo máximo do modelo local para escrever a ata (min)' },
+    TRANSCRICAO_URL: { tipo: 'texto', padrao: 'http://erp-transcricao:8000', grupo: 'Reuniões', descricao: 'Endereço do serviço de transcrição' },
+    TRANSCRICAO_MODELO: { tipo: 'texto', padrao: 'Systran/faster-whisper-small', grupo: 'Reuniões', descricao: 'Modelo de transcrição' },
+    TRANSCRICAO_TIMEOUT_MIN: { tipo: 'naoZero', padrao: 45, grupo: 'Reuniões', descricao: 'Tempo máximo da transcrição (min)' },
+    // Vazio de propósito: o serviço usa uploads/reunioes dentro do projeto quando a variável não existe.
+    REUNIOES_DIR: { tipo: 'texto', padrao: '', grupo: 'Reuniões', descricao: 'Pasta dos áudios das reuniões (vazio usa uploads/reunioes)' },
+    REUNIOES_AUDIO_MAX_MB: { tipo: 'naoZero', padrao: 120, grupo: 'Reuniões', descricao: 'Tamanho máximo do áudio enviado (5 a 500 MB)' },
+    REUNIOES_AUDIO_MAX_DIAS: { tipo: 'naoZero', padrao: 7, grupo: 'Reuniões', descricao: 'Dias que o áudio fica guardado (mínimo 1)' },
+    REUNIOES_TRANSCRICAO_DIAS: { tipo: 'naoZero', padrao: 365, grupo: 'Reuniões', descricao: 'Dias que a transcrição e as anotações ficam guardadas (mínimo 30)' },
+    GOOGLE_CLIENT_ID: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Google Agenda', descricao: 'Credencial do Google (ID do cliente) para agendar reuniões no Meet' },
+    GOOGLE_CLIENT_SECRET: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Google Agenda', descricao: 'Credencial do Google (segredo do cliente)' },
+    GOOGLE_REFRESH_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Google Agenda', descricao: 'Autorização de longa duração do Google Agenda' },
+    GOOGLE_CALENDAR_ID: { tipo: 'texto', padrao: 'primary', grupo: 'Google Agenda', descricao: 'Agenda onde as reuniões são criadas' },
+    CRM_API_URL: { tipo: 'texto', padrao: 'https://crm.renostter.com', grupo: 'CRM', descricao: 'Endereço da API do CRM' },
+    CRM_API_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'CRM', descricao: 'Token da API do CRM (vazio desliga a integração)' },
+    CRM_CAMPO_REUNIAO: { tipo: 'texto', padrao: 'ultima_reuniao', grupo: 'CRM', descricao: 'Campo do CRM que recebe a data da última reunião' },
 };
 
 function declarada(nome, tipo) {

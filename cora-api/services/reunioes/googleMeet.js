@@ -10,13 +10,14 @@
  * O Google envia o convite por e-mail aos convidados (sendUpdates=all). A gravação automática do Meet e a busca
  * do vídeo ficam para a fase 2 (API do Meet, escopo meetings.space.settings).
  */
+const Config = require('../../config');
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); cache = { token: null, ate: 0 }; }
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const AGENDA_URL = 'https://www.googleapis.com/calendar/v3/calendars';
-const configurada = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN);
-const agendaId = () => process.env.GOOGLE_CALENDAR_ID || 'primary';
+const configurada = () => !!(Config.texto('GOOGLE_CLIENT_ID') && Config.texto('GOOGLE_CLIENT_SECRET') && Config.texto('GOOGLE_REFRESH_TOKEN'));
+const agendaId = () => Config.texto('GOOGLE_CALENDAR_ID');
 const FUSO = 'America/Sao_Paulo';
 
 function erro(codigo, msg, status = 502) { return Object.assign(new Error(msg), { code: codigo, status }); }
@@ -27,8 +28,8 @@ let cache = { token: null, ate: 0 };
 async function tokenDeAcesso(agora = Date.now()) {
     if (cache.token && cache.ate - 60000 > agora) return cache.token;
     const corpo = new URLSearchParams({
-        client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET,
-        refresh_token: process.env.GOOGLE_REFRESH_TOKEN, grant_type: 'refresh_token',
+        client_id: Config.bruto('GOOGLE_CLIENT_ID'), client_secret: Config.bruto('GOOGLE_CLIENT_SECRET'),
+        refresh_token: Config.bruto('GOOGLE_REFRESH_TOKEN'), grant_type: 'refresh_token',
     });
     let r;
     try {

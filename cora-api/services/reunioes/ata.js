@@ -17,11 +17,12 @@
  * A IA só organiza o que foi dito: nada de preço, prazo ou compromisso que não esteja no texto. O resultado
  * passa por validação (formato fixo, tamanhos, datas) e sempre é revisado por uma pessoa antes de sair do ERP.
  */
+const Config = require('../../config');
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
 
-const provedor = () => (String(process.env.ATA_IA_PROVEDOR || 'anthropic').trim().toLowerCase() === 'local' ? 'local' : 'anthropic');
-const configurada = () => provedor() === 'local' || !!process.env.ANTHROPIC_API_KEY;
+const provedor = () => (String(Config.texto('ATA_IA_PROVEDOR')).trim().toLowerCase() === 'local' ? 'local' : 'anthropic');
+const configurada = () => provedor() === 'local' || !!Config.texto('ANTHROPIC_API_KEY');
 const LIMITE_TEXTO = 400000; // ~100 mil tokens: uma reunião de várias horas
 const LIMITE_TEXTO_LOCAL = 90000; // ~25 mil tokens: cabe no contexto do modelo local (cerca de 2 h de conversa)
 
@@ -152,29 +153,29 @@ async function chamar(url, opts, segundos, nomeIa) {
 async function gerarAnthropic(conteudo) {
     const r = await chamar('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: process.env.ATA_IA_MODELO || 'claude-sonnet-5-5', max_tokens: 4000, system: INSTRUCOES, messages: [{ role: 'user', content: conteudo }] }),
-    }, Number(process.env.ATA_IA_TIMEOUT_S) || 120, 'IA das atas');
+        headers: { 'x-api-key': Config.bruto('ANTHROPIC_API_KEY'), 'anthropic-version': Config.texto('ANTHROPIC_VERSION'), 'content-type': 'application/json' },
+        body: JSON.stringify({ model: Config.texto('ATA_IA_MODELO'), max_tokens: 4000, system: INSTRUCOES, messages: [{ role: 'user', content: conteudo }] }),
+    }, Config.naoZero('ATA_IA_TIMEOUT_S'), 'IA das atas');
     const bruto = await r.text().catch(() => '');
     let j = null; try { j = JSON.parse(bruto); } catch (_) { j = null; }
     if (!r.ok) throw erro(r.status === 401 ? 'ATA_IA_CHAVE' : 'ATA_IA_ERRO', `A IA das atas respondeu ${r.status}${j && j.error && j.error.message ? `: ${String(j.error.message).slice(0, 200)}` : ''}.`, 502);
     const texto = j && Array.isArray(j.content) ? j.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : '';
-    return { ata: normalizar(extrairJson(texto)), modelo: (j && j.model) || process.env.ATA_IA_MODELO || 'claude-sonnet-5-5', uso: j && j.usage ? { entrada: j.usage.input_tokens, saida: j.usage.output_tokens } : null };
+    return { ata: normalizar(extrairJson(texto)), modelo: (j && j.model) || Config.texto('ATA_IA_MODELO'), uso: j && j.usage ? { entrada: j.usage.input_tokens, saida: j.usage.output_tokens } : null };
 }
 
 async function gerarLocal(conteudo) {
-    const base = String(process.env.ATA_IA_LOCAL_URL || 'http://erp-ia-local:11434').replace(/\/+$/, '');
-    const modelo = process.env.ATA_IA_LOCAL_MODELO || 'qwen2.5:7b-instruct';
+    const base = String(Config.texto('ATA_IA_LOCAL_URL')).replace(/\/+$/, '');
+    const modelo = Config.texto('ATA_IA_LOCAL_MODELO');
     const r = await chamar(`${base}/api/chat`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
             // stream: o Node desiste de esperar o cabeçalho da resposta após 5 min (undici); com stream a resposta
             // começa na hora e chega aos pedaços enquanto o modelo escreve (no CPU, ~2 palavras por segundo).
             model: modelo, stream: true, format: ESQUEMA, keep_alive: '10m',
-            options: { temperature: 0.2, num_ctx: Number(process.env.ATA_IA_LOCAL_CONTEXTO) || 32768, num_predict: 3000 },
+            options: { temperature: 0.2, num_ctx: Config.naoZero('ATA_IA_LOCAL_CONTEXTO'), num_predict: 3000 },
             messages: [{ role: 'system', content: INSTRUCOES }, { role: 'user', content: conteudo }],
         }),
-    }, (Number(process.env.ATA_IA_LOCAL_TIMEOUT_MIN) || 60) * 60, 'IA local das atas');
+    }, Config.naoZero('ATA_IA_LOCAL_TIMEOUT_MIN') * 60, 'IA local das atas');
     const bruto = await r.text().catch(() => '');
     // resposta em linhas JSON (NDJSON): cada linha traz um pedaço do texto; a última, done=true e os números
     const linhas = bruto.split('\n').map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
