@@ -71,8 +71,7 @@
       "importa-database"
     ],
     "cora-api/routes/crm.js": [
-      "importa-database",
-      "insert-auditoria"
+      "importa-database"
     ],
     "cora-api/routes/executivo.js": [
       "importa-database"
