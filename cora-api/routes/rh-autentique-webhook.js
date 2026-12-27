@@ -12,12 +12,13 @@ const express = require('express');
 const crypto = require('crypto');
 const db = require('../database');
 const Contratos = require('../services/rh/contratos');
+const Config = require('../config');
 
 const router = express.Router();
 
 function assinaturaValida(raw, header) {
-    const segredo = process.env.AUTENTIQUE_WEBHOOK_SECRET;
-    if (!segredo) return process.env.NODE_ENV !== 'production';
+    const segredo = Config.bruto('AUTENTIQUE_WEBHOOK_SECRET');
+    if (!segredo) return !Config.emProducao();
     const recebida = String(header || '').replace(/^sha256=/, '').trim();
     const esperada = crypto.createHmac('sha256', segredo).update(raw).digest('hex');
     const a = Buffer.from(esperada, 'hex');

@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const Config = require('../../config');
 const { RhError } = require('./errors');
 
 const MIME = {
@@ -26,7 +27,7 @@ for (const c of ['contrato', 'contrato_assinado', 'aso', 'documento_identidade',
 const LIMITE_PADRAO = 5 * 1024 * 1024;
 const LIMITE_DOCUMENTO = 10 * 1024 * 1024;
 
-const baseDir = () => process.env.RH_UPLOAD_DIR || '/app/uploads/rh';
+const baseDir = () => Config.texto('RH_UPLOAD_DIR');
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 function detectarTipo(buf) {

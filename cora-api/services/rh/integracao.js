@@ -7,6 +7,7 @@
  * Ator: X-RH-Ator (e-mail) resolvido para um usuário ativo do ERP.
  */
 const crypto = require('crypto');
+const Config = require('../../config');
 const { RhError } = require('./errors');
 
 const TOLERANCIA_SEG = 300;
@@ -29,7 +30,7 @@ function marcarUsada(sig, agoraSeg) {
 }
 
 /** Só confere formato e prazo (barato; roda antes de ler o upload). */
-function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000), segredo = process.env.RH_INTEGRATION_SECRET) {
+function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000), segredo = Config.bruto('RH_INTEGRATION_SECRET')) {
     if (!segredo) throw new RhError('RH_INTEGRACAO_DESATIVADA', 503, 'Integração não configurada.');
     const ts = Number(req.headers['x-rh-timestamp']);
     const sig = String(req.headers['x-rh-signature'] || '');
@@ -39,7 +40,7 @@ function conferirCabecalhos(req, agoraSeg = Math.floor(Date.now() / 1000), segre
 }
 
 /** segredo: RH_INTEGRATION_SECRET (site) por padrão; o n8n usa RH_EVENTS_SECRET. */
-function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000), segredo = process.env.RH_INTEGRATION_SECRET, { marcarAoResponder = null } = {}) {
+function verificarAssinatura(req, hashCorpo, agoraSeg = Math.floor(Date.now() / 1000), segredo = Config.bruto('RH_INTEGRATION_SECRET'), { marcarAoResponder = null } = {}) {
     const { ts, sig } = conferirCabecalhos(req, agoraSeg, segredo);
     const esperado = assinar({
         segredo, ts, metodo: req.method, caminho: req.originalUrl, hashCorpo,

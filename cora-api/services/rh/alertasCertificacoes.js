@@ -6,6 +6,7 @@
  * se nenhum e-mail sair (SMTP fora), a reserva é desfeita e a próxima rodada tenta de novo.
  * Marcos maiores já ultrapassados são marcados sem envio (não manda alertas atrasados).
  */
+const Config = require('../../config');
 const { enviarEmail } = require('../Mailer');
 const { hojeBrasil, situacaoCertificacao, ROTULO_TIPO, isoData } = require('./certificacoes');
 
@@ -19,7 +20,7 @@ function marcoDevido(dias) {
 }
 
 /** Envio conta como feito: SMTP real; sem SMTP configurado ('log'), só fora de produção. */
-const saiu = (r) => !!r && (r.mode === 'smtp' || (r.mode === 'log' && process.env.NODE_ENV !== 'production'));
+const saiu = (r) => !!r && (r.mode === 'smtp' || (r.mode === 'log' && !Config.emProducao()));
 
 async function destinatariosBase(db, tenantId) {
     const sql = (comExcluido) => `SELECT DISTINCT LOWER(TRIM(u.email)) AS email FROM usuarios u

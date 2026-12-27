@@ -8,6 +8,7 @@
  * Sem N8N_WEBHOOK_URL os eventos ficam na fila (saem quando o n8n for configurado).
  */
 const crypto = require('crypto');
+const Config = require('../../config');
 
 const TIPOS = ['rh.contratacao.confirmada', 'rh.contrato.enviado', 'rh.contrato.assinado', 'rh.contrato.recusado', 'rh.contrato.expirado'];
 const ESPERAS_MIN = [1, 5, 15, 60];
@@ -39,8 +40,8 @@ function assinar(segredo, ts, corpo) {
 let rodando = false;
 /** Entrega os eventos vencidos. Devolve { enviados, falhas, desistidos }. */
 async function entregar(db, { agora = new Date(), fetchImpl = fetch, limite = 50 } = {}) {
-    const url = process.env.N8N_WEBHOOK_URL;
-    const segredo = process.env.RH_EVENTS_SECRET;
+    const url = Config.bruto('N8N_WEBHOOK_URL');
+    const segredo = Config.bruto('RH_EVENTS_SECRET');
     const out = { enviados: 0, falhas: 0, desistidos: 0 };
     if (!url || !segredo || rodando) return out;
     rodando = true;
