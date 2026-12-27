@@ -6,6 +6,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node test.js",
+    "arquitetura:medir": "node scripts/arquitetura-medir.js",
     "smoke": "node scripts/smoke-test.js",
     "test:mcp": "node scripts/test-mcp.js",
     "test:sprint8": "node scripts/test-sprint8.js",

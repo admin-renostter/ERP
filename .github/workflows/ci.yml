@@ -46,6 +46,11 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Sintaxe de todos os arquivos JS
         run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
+      - name: Indicadores de arquitetura (so informa, nao bloqueia)
+        # Fase 0 do plano de melhoria continua: mostra se o PR piorou algum
+        # indicador. Passa a bloquear na Fase 0.3, depois de uma semana de dados.
+        continue-on-error: true
+        run: npm run arquitetura:medir -- --verificar
       - name: Testes (login, senha, SQL Postgres, módulo de RH)
         run: node --test tests/*.test.js
 
