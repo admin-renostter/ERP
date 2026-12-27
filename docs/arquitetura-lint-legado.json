@@ -17,8 +17,7 @@
       "importa-database"
     ],
     "cora-api/routes/auditoria.js": [
-      "importa-database",
-      "insert-auditoria"
+      "importa-database"
     ],
     "cora-api/routes/autentique-webhook.js": [
       "importa-database"
