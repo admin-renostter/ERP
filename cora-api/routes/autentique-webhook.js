@@ -16,6 +16,7 @@
 const express = require('express');
 const router = express.Router();
 const { dbRun, dbGet } = require('../database');
+const Auditoria = require('../services/auditoria');
 
 const WEBHOOK_SECRET = process.env.AUTENTIQUE_WEBHOOK_SECRET || null;
 
@@ -79,15 +80,14 @@ router.post('/', express.json({ limit: '1mb' }), async (req, res) => {
             console.log(`[Autentique:Webhook] ${event} → ${newStatus} (doc ${documentId})`);
 
             // Audit log
-            try {
-                const { dbRun: dbR } = require('../database');
-                await dbR(
-                    `INSERT INTO logs_auditoria (entidade, entidade_id, acao, user_id, ip_address, detalhes_json, created_at)
-                     VALUES ('autentique_webhook', ?, ?, 'system', ?, ?, datetime('now'))`,
-                    [String(documentId), newStatus, req.ip,
-                     JSON.stringify({ event, signer: signerInfo?.email, document_name: document.name })]
-                );
-            } catch (_) {}
+            await Auditoria.registrar({ dbRun }, {
+                usuarioId: 'system',
+                acao: newStatus,
+                entidade: 'autentique_webhook',
+                entidadeId: String(documentId),
+                detalhes: { event, signer: signerInfo?.email, document_name: document.name },
+                ip: req.ip,
+            });
         } else {
             console.log(`[Autentique:Webhook] Nenhum contrato_gerado encontrado para doc ${documentId}`);
         }
