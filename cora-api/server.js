@@ -52,6 +52,10 @@ require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const { validateEnv } = require('./envValidator');
 const envConfig = validateEnv();
 
+// Fase 1.2: confere os valores do ambiente contra o catalogo de config/index.js. So avisa: nunca bloqueia a subida.
+const Config = require('./config');
+for (const aviso of Config.validar()) console.warn('[Config] ' + aviso.nome + ': ' + aviso.problema);
+
 // Sprint 0 — middleware de autenticação JWT + helpers
 const { authMiddleware, requireRole } = require('./middleware/authJWT');
 const authRouter = require('./routes/auth');

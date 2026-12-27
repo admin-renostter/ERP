@@ -23,16 +23,17 @@
 const crypto = require('crypto');
 const redis = require('../infra/redis');
 const { getJwtSecrets } = require('../middleware/authJWT');
+const Config = require('../config');
 
-const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+// lidas uma vez, na carga do arquivo (como sempre foi); o padrao de cada uma mora em config/index.js
 const CFG = {
-    windowSec: num(process.env.LOGIN_WINDOW_SEC, 15 * 60),
-    ipMax: num(process.env.LOGIN_IP_MAX, 30),
-    accountIpMax: num(process.env.LOGIN_ACCOUNT_IP_MAX, 5),
-    accountMax: num(process.env.LOGIN_ACCOUNT_MAX, 15),
-    lockBaseSec: num(process.env.LOGIN_LOCK_BASE_SEC, 15 * 60),
-    lockMaxSec: num(process.env.LOGIN_LOCK_MAX_SEC, 4 * 3600),
-    deviceTtlDays: num(process.env.LOGIN_DEVICE_TTL_DAYS, 90),
+    windowSec: Config.positivo('LOGIN_WINDOW_SEC'),
+    ipMax: Config.positivo('LOGIN_IP_MAX'),
+    accountIpMax: Config.positivo('LOGIN_ACCOUNT_IP_MAX'),
+    accountMax: Config.positivo('LOGIN_ACCOUNT_MAX'),
+    lockBaseSec: Config.positivo('LOGIN_LOCK_BASE_SEC'),
+    lockMaxSec: Config.positivo('LOGIN_LOCK_MAX_SEC'),
+    deviceTtlDays: Config.positivo('LOGIN_DEVICE_TTL_DAYS'),
 };
 const KEY = 'loginguard:';
 
