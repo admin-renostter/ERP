@@ -18,6 +18,7 @@
  */
 const crypto = require('crypto');
 const Esteira = require('./esteira');
+const Config = require('../../config');
 
 const PASSOS = [
     { passo: 'boas_vindas', titulo: 'E-mail de boas-vindas', quem: 'auto', dias: 0 },
@@ -41,13 +42,12 @@ const iso = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(
 const dataBr = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—');
 const somaDias = (dataIso, n) => { const x = new Date(`${dataIso}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const app = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const app = () => String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
 function erro(codigo, msg, status = 400) { return Object.assign(new Error(msg), { code: codigo, status }); }
 
 function diasDo(def) {
     if (!def.chave) return def.dias;
-    const n = Number(process.env[def.chave]);
-    return Number.isInteger(n) && n >= 0 && n <= 99 && String(process.env[def.chave] ?? '').trim() !== '' ? n : def.dias;
+    return Config.inteiro(def.chave);
 }
 
 function aplicaA(def, contrato) {
@@ -125,7 +125,7 @@ ${portalTxt ? `<h3 style="font-size:15px;margin:16px 0 6px">Portal do Cliente</h
 
 /** Contrato ficou ativo: cria os passos (uma vez só) e faz os automáticos do dia 0. Nunca derruba a ativação. */
 async function aoAtivarContrato(db, tenant, contratoId, usuario = {}, { agora = new Date() } = {}) {
-    if (String(process.env.ONBOARDING_ATIVO || 'true').toLowerCase() === 'false') return { resultado: 'desligado' };
+    if (String(Config.texto('ONBOARDING_ATIVO')).toLowerCase() === 'false') return { resultado: 'desligado' };
     try {
         const c = await db.dbGet('SELECT * FROM contratos WHERE id = ?', [contratoId]);
         if (!c || c.status !== 'Ativo') return { resultado: 'ignorado' };

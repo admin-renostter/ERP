@@ -7,12 +7,13 @@
  *
  * Pagamento único nunca entra no MRR (não é receita recorrente).
  */
+const Config = require('../../config');
 const MESES = { monthly: 1, quarterly: 3, semiannual: 6, annual: 12 };
 const PERIODO = { monthly: 'por mês', quarterly: 'por trimestre', semiannual: 'por semestre', annual: 'por ano', unique: 'em pagamento único' };
 const FREQ = { monthly: 'mensal', quarterly: 'trimestral', semiannual: 'semestral', annual: 'anual', unique: 'em pagamento único' };
 const arred = (n) => Math.round(n * 100) / 100;
 
-const modo = () => (String(process.env.CONTRATOS_VALOR_POR || '').trim().toLowerCase() === 'mes' ? 'mes' : 'periodo');
+const modo = () => (String(Config.texto('CONTRATOS_VALOR_POR')).trim().toLowerCase() === 'mes' ? 'mes' : 'periodo');
 
 /** Quanto o contrato vale por mês (MRR). */
 function mensal(valor, freq) {

@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const Esteira = require('./esteira');
 const Valor = require('./valor');
 const Catalogo = require('./catalogo');
+const Config = require('../../config');
 
 const PRAZO_CLIENTE_DIAS = 15;
 const ANTECEDENCIA_REAJUSTE_DIAS = 30;
@@ -106,7 +107,7 @@ async function indiceIPCA() {
 }
 
 function emailsEquipe() {
-    const lista = String(process.env.CONTRATOS_AVISOS_EMAIL || process.env.CONTRATOS_REPRESENTANTE_EMAIL || process.env.RH_REPRESENTANTE_EMAIL || '')
+    const lista = String(Config.texto('CONTRATOS_AVISOS_EMAIL') || Config.texto('CONTRATOS_REPRESENTANTE_EMAIL') || Config.texto('RH_REPRESENTANTE_EMAIL'))
         .split(/[,;\s]+/).map((s) => s.trim().toLowerCase()).filter((s) => EMAIL_RE.test(s));
     return [...new Set(lista)];
 }
@@ -121,7 +122,7 @@ ${botao ? `<p style="margin:24px 0"><a href="${esc(botao.url)}" style="backgroun
     const text = [titulo, '', ...paragrafos.map((p) => p.replace(/<[^>]+>/g, '')), botao ? `\n${botao.texto}: ${botao.url}` : ''].join('\n');
     return { html, text };
 }
-const appUrl = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const appUrl = () => String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
 
 async function avisarEquipe(assunto, titulo, paragrafos, contratoId) {
     const para = emailsEquipe();
@@ -312,7 +313,7 @@ async function termoHtml(db, a, contrato) {
     const d = json(a.dados_json, {});
     const cliente = contrato.cliente_id ? (await db.dbGet('SELECT * FROM clientes WHERE id = ?', [contrato.cliente_id])) || {} : {};
     const Modelos = require('./modelos');
-    const empresa = { nome: process.env.COMPANY_NAME || 'Renostter', cnpj: process.env.COMPANY_CNPJ || '', cidade: process.env.COMPANY_CITY || '' };
+    const empresa = { nome: Config.texto('COMPANY_NAME'), cnpj: Config.texto('COMPANY_CNPJ'), cidade: Config.texto('COMPANY_CITY') };
     const doc = cliente.cnpj_cpf || cliente.cnpj || '';
     const titulo = a.tipo === 'renovacao' ? `Termo de renovação nº ${a.numero}` : `Termo aditivo nº ${a.numero}`;
     const clausulas = [];

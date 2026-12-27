@@ -13,6 +13,7 @@
 const Esteira = require('./esteira');
 const Valor = require('./valor');
 const Gateways = require('../pagamentos/gateways');
+const Config = require('../../config');
 
 const FORMAS = {
     escolha: { rotulo: 'Cliente escolhe: boleto, Pix ou cartão', billing: 'UNDEFINED' },
@@ -62,7 +63,7 @@ async function clienteParaCobranca(db, clienteId) {
 }
 
 function multaJuros() {
-    return { multa: Number(process.env.COBRANCA_MULTA_PCT ?? 2), juros: Number(process.env.COBRANCA_JUROS_MES_PCT ?? 1) };
+    return { multa: Config.numeroOuNaN('COBRANCA_MULTA_PCT'), juros: Config.numeroOuNaN('COBRANCA_JUROS_MES_PCT') };
 }
 
 /** Usado pela recorrência (CobrancaManager.executarRecorrencias): dados atuais do contrato, ou {parar} se não deve mais cobrar. */
@@ -118,7 +119,7 @@ async function ativar(db, tenant, contratoId, dados = {}, usuario = {}, { agora 
     if (c.status !== 'Ativo') throw erro('CONTRATO_NAO_ATIVO', 'Só contrato ativo é cobrado.', 409);
     const gateway = String(dados.gateway || c.cobranca_gateway || await Gateways.padraoContratos(db)).toLowerCase();
     if (!GATEWAYS[gateway]) throw erro('GATEWAY_INVALIDO', 'Banco de cobrança inválido.');
-    const forma = String(dados.forma || c.cobranca_forma || process.env.CONTRATOS_COBRANCA_FORMA || 'escolha');
+    const forma = String(dados.forma || c.cobranca_forma || Config.texto('CONTRATOS_COBRANCA_FORMA'));
     if (!FORMAS[forma]) throw erro('FORMA_INVALIDA', 'Forma de pagamento inválida.');
     if (gateway === 'cora' && forma !== 'boleto_pix') throw erro('FORMA_INVALIDA', 'Pelo Cora só sai boleto. Para Pix, cartão ou deixar o cliente escolher, use o Asaas.', 422);
     const dia = dados.dia !== undefined && dados.dia !== null && dados.dia !== '' ? Number(dados.dia) : (c.cobranca_dia || null);
@@ -178,7 +179,7 @@ async function ativar(db, tenant, contratoId, dados = {}, usuario = {}, { agora 
             await db.dbRun(`INSERT INTO cobrancas_recorrentes (contract_id, client_id, gateway_provider, valor, frequency, next_due_date, active, customer_payload, services)
                 VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`, [contratoId, c.cliente_id, gateway, valor, c.frequencia_cobranca || 'monthly', vencimento, JSON.stringify({}), JSON.stringify([])]);
         }
-        const antecedencia = Number(process.env.CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS ?? 10);
+        const antecedencia = Config.numeroOuNaN('CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS');
         nota = `${FORMAS[forma].rotulo} pelo ${GATEWAYS[gateway]}; 1º vencimento ${vencimento.split('-').reverse().join('/')} (a cobrança sai ${antecedencia} dias antes).`;
     }
 
@@ -201,7 +202,7 @@ async function pausar(db, tenant, contratoId, usuario = {}, motivo = '') {
 
 /** Contrato acabou de ficar ativo (assinatura ou papel): liga a cobrança no padrão da empresa. Não derruba a ativação se falhar. */
 async function aoAtivarContrato(db, tenant, contratoId, usuario = {}) {
-    if (String(process.env.CONTRATOS_COBRANCA_AUTO || 'true').toLowerCase() === 'false') return { resultado: 'desligado' };
+    if (String(Config.texto('CONTRATOS_COBRANCA_AUTO')).toLowerCase() === 'false') return { resultado: 'desligado' };
     try {
         const c = await contratoDoTenant(db, tenant, contratoId);
         if (c.cobranca_status === 'ativa') return { resultado: 'ja_ativa' };
