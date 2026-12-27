@@ -32,9 +32,11 @@ router.get('/exportar.csv', async (req, res) => {
         const f = filtrosDe(req.query);
         const r = await Auditoria.exportarCsv(db, f);
         const a = req.auditInfo || {};
-        await db.dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, 'auditoria_exportada', 'auditoria', NULL, ?)`,
-            [a.userId || 'desconhecido', a.userName || '', JSON.stringify({ ip: req.ip, filtros: f, linhas: r.linhas, cortado: r.cortado })]).catch(() => {});
+        // silencioso de proposito: exportar nao pode falhar porque o registro nao gravou
+        await Auditoria.registrar(db, {
+            usuarioId: a.userId || 'desconhecido', usuarioNome: a.userName || '', acao: 'auditoria_exportada', entidade: 'auditoria',
+            detalhes: { ip: req.ip, filtros: f, linhas: r.linhas, cortado: r.cortado },
+        });
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="auditoria-${new Date().toISOString().slice(0, 10)}.csv"`);
         res.setHeader('Cache-Control', 'no-store');
