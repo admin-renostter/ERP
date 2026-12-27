@@ -628,9 +628,15 @@ app.post('/api/configuracoes', requireRole('admin', 'superadmin'), async (req, r
         }
 
         // Registrar auditoria
-        await dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) 
-            VALUES (?, ?, ?, ?, ?, ?)`,
-            [userId, userName, 'configurar', 'configuracao', provider, JSON.stringify({ ambiente, ativo })]);
+        // estrito: a falha da auditoria continua devolvendo erro, como antes da migracao.
+        await require('../../services/auditoria').registrar({ dbRun }, {
+            usuarioId: userId,
+            usuarioNome: userName,
+            acao: 'configurar',
+            entidade: 'configuracao',
+            entidadeId: provider,
+            detalhes: { ambiente, ativo },
+        }, { estrito: true });
 
         res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }

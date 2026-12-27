@@ -8,8 +8,7 @@
       "importa-database"
     ],
     "cora-api/routes/approvals.js": [
-      "importa-database",
-      "insert-auditoria"
+      "importa-database"
     ],
     "cora-api/routes/asaas-webhook.js": [
       "importa-database"
@@ -94,8 +93,7 @@
       "insert-auditoria"
     ],
     "cora-api/routes/legado/cobrancas.js": [
-      "importa-database",
-      "insert-auditoria"
+      "importa-database"
     ],
     "cora-api/routes/legado/cotacoes.js": [
       "importa-database"
