@@ -38,8 +38,7 @@
       "importa-database"
     ],
     "cora-api/routes/consulta.js": [
-      "importa-database",
-      "insert-auditoria"
+      "importa-database"
     ],
     "cora-api/routes/contract-templates.js": [
       "importa-database"

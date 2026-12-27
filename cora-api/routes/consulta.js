@@ -19,6 +19,7 @@ const express = require('express');
 const { dbRun } = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const svc = require('../services/consultaDocumentos');
+const Auditoria = require('../services/auditoria');
 
 const router = express.Router();
 
@@ -41,12 +42,12 @@ function dentroDoLimite(tipo, usuario) {
 }
 
 async function auditar(req, acao, doc, resultado) {
-    try {
-        await dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, ?, ?, ?)`,
-            [req.auditInfo.userId, req.auditInfo.userName || '', acao, 'consulta', svc.mascararDoc(doc), JSON.stringify({ resultado })]
-        );
-    } catch (e) { console.warn('[consulta] auditoria falhou:', e.message); }
+    // nunca derruba a consulta: o servico unico engole a falha e deixa so o aviso no log.
+    // O CPF vai sempre mascarado (LGPD); o documento completo nunca chega a auditoria.
+    await Auditoria.registrar({ dbRun }, {
+        usuarioId: req.auditInfo.userId, usuarioNome: req.auditInfo.userName || '', acao,
+        entidade: 'consulta', entidadeId: svc.mascararDoc(doc), detalhes: { resultado },
+    });
 }
 
 function responderErro(res, e, tipo, doc) {
