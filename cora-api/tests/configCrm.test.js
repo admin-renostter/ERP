@@ -9,6 +9,12 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const express = require('express');
+const { stub } = require('./_stubs');
+
+// A rota do webhook carrega o banco ao ser importada. Na CI so existe Postgres (o binario do sqlite3 nao e
+// compilado), entao o banco e substituido por um falso ANTES de qualquer import do projeto. Nenhum caso
+// deste arquivo consulta o banco: so os caminhos que respondem antes dele (503 e 401).
+stub('database', { dbGet: async () => null, dbAll: async () => [], dbRun: async () => ({}) });
 
 const Config = require('../config');
 const AvisarCrm = require('../services/crm/avisarCrm');
