@@ -12,6 +12,7 @@
  * Só Admin e Super Admin veem os cartões (decisão de 02/12/2026).
  */
 const crypto = require('crypto');
+const Auditoria = require('./auditoria');
 
 function erro(codigo, msg, status = 400) { const e = new Error(msg); e.code = codigo; e.status = status; return e; }
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -479,10 +480,16 @@ async function buscar(db, tenant, id) {
 }
 
 async function auditar(db, usuario, acao, p, detalhes) {
-    try {
-        await db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [usuario.id || null, usuario.nome || null, acao, p.registro_tipo, p.registro_id, JSON.stringify({ problema_id: p.id, verificacao: p.verificacao, origem: 'Pergunte ao ERP', ...detalhes }), new Date()]);
-    } catch (e) { console.warn('[problemas] auditoria falhou:', e.message); }
+    // a auditoria nunca derruba a acao: o servico registra o aviso e segue
+    await Auditoria.registrar(db, {
+        usuarioId: usuario.id || null,
+        usuarioNome: usuario.nome || null,
+        acao,
+        entidade: p.registro_tipo,
+        entidadeId: p.registro_id,
+        detalhes: { problema_id: p.id, verificacao: p.verificacao, origem: 'Pergunte ao ERP', ...detalhes },
+        criadoEm: new Date(),
+    });
 }
 
 async function ignorar(db, { tenant, id, dias = 7, usuario = {}, agora = new Date() }) {
@@ -577,8 +584,16 @@ ${cb.linha_digitavel ? `<p style="font-size:13px">Linha digitável: ${escHtml(cb
             const text = `Olá, ${cb.cliente || 'cliente'}.\nA cobrança de ${brl(cb.valor)} com vencimento em ${dataBr(venc)} ainda aparece em aberto.\n${link ? `Pagar: ${link}\n` : ''}${cb.linha_digitavel ? `Linha digitável: ${cb.linha_digitavel}\n` : ''}Se você já pagou, desconsidere.`;
             const r = await carteiro({ to: cb.email, subject: `Renostter — cobrança de ${brl(cb.valor)} vencida em ${dataBr(venc)}`, html, text });
             if (r && r.mode === 'falhou') throw erro('ENVIO_FALHOU', 'O e-mail não saiu. Confira o SMTP e tente de novo.', 502);
-            await db.dbRun(`INSERT INTO logs_auditoria (entidade, entidade_id, acao, user_id, user_name, detalhes_json, created_at) VALUES ('reminder', ?, 'MANUAL', ?, ?, ?, ?)`,
-                [String(cb.id), usuario.id || null, usuario.nome || null, JSON.stringify({ cobrancaId: String(cb.id), sentTo: mascararEmail(cb.email), origem: 'Pergunte ao ERP', modo: r && r.mode }), ctx.agora]);
+            // estrito: este registro e o marcador do lembrete (a varredura le 'reminder' para nao reenviar), entao se falhar o erro sobe, como antes
+            await Auditoria.registrar(db, {
+                usuarioId: usuario.id || null,
+                usuarioNome: usuario.nome || null,
+                acao: 'MANUAL',
+                entidade: 'reminder',
+                entidadeId: String(cb.id),
+                detalhes: { cobrancaId: String(cb.id), sentTo: mascararEmail(cb.email), origem: 'Pergunte ao ERP', modo: r && r.mode },
+                criadoEm: ctx.agora,
+            }, { estrito: true });
             return { antes: 'sem lembrete agora', depois: `e-mail ${r && r.mode === 'smtp' ? 'enviado' : 'registrado (SMTP desligado)'} para ${mascararEmail(cb.email)}`, mensagem: r && r.mode === 'smtp' ? 'Cobrança reenviada por e-mail.' : 'SMTP não configurado: o envio foi só registrado.' };
         },
     },
