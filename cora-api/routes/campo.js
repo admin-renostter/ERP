@@ -9,7 +9,10 @@
  *   GET  /equipamentos?busca=     lista para imprimir etiquetas (admin)
  *   POST /equipamentos/etiquetas  { ids } gera etiquetas e QR em PNG (admin)
  *   POST /equipamentos/:id/etiqueta   gera (ou devolve) a etiqueta do equipamento
- *   POST /rota/iniciar            { chamadoId?, consentimento: true }
+ *   GET    /consentimento         texto e versão atuais do aviso da rota + se este técnico já aceitou
+ *   POST   /consentimento         { versao } registra o aceite da versão atual
+ *   DELETE /consentimento         retira o consentimento (encerra a rota ativa)
+ *   POST /rota/iniciar            { chamadoId?, consentimento: true, versao? }
  *   POST /rota/:id/pontos         { pontos: [{ uid, latitude, longitude, precisao?, velocidade?, em }] }
  *   POST /rota/:id/finalizar      { em? }
  *   GET  /rotas?dia=AAAA-MM-DD    rotas do dia (admin pode passar &tecnico=)
@@ -29,7 +32,7 @@ const ctxDe = (req) => {
 };
 const falha = (res, e) => {
     if (!e.status) console.error('[campo]', e.message);
-    res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Não foi possível concluir.' });
+    res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Não foi possível concluir.', code: e.code });
 };
 
 router.get('/meus', async (req, res) => {
@@ -53,5 +56,8 @@ router.post('/rota/iniciar', rota((req, ctx) => App.iniciarRota(db, ctx, req.bod
 router.post('/rota/:id/pontos', rota((req, ctx) => App.enviarPontos(db, ctx, req.params.id, req.body && req.body.pontos)));
 router.post('/rota/:id/finalizar', rota((req, ctx) => App.finalizarRota(db, ctx, req.params.id, req.body || {})));
 router.get('/rotas', rota((req, ctx) => App.rotasDoDia(db, ctx, req.query.dia, req.query.tecnico)));
+router.get('/consentimento', rota((req, ctx) => App.consentimentoDe(db, ctx)));
+router.post('/consentimento', rota((req, ctx) => App.aceitarConsentimento(db, ctx, req.body || {})));
+router.delete('/consentimento', rota((req, ctx) => App.revogarConsentimento(db, ctx)));
 
 module.exports = router;

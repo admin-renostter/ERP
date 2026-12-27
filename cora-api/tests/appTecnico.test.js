@@ -114,3 +114,55 @@ T('distância: dois pontos a 1 grau de latitude medem cerca de 111 km', () => {
     const m = haversineM({ latitude: 0, longitude: 0 }, { latitude: 1, longitude: 0 });
     assert.ok(Math.abs(m / 1000 - 111.2) < 0.5);
 });
+
+// ---- consentimento da localização (versão do texto, aceite e retirada) ----
+const tecC = { usuarioId: 'u_at3', nome: 'Téc C', papel: 'tech', tenantId: 'tnt_default' };
+const tecD = { usuarioId: 'u_at4', nome: 'Téc D', papel: 'tech', tenantId: 'tnt_default' };
+
+T('consentimento: o texto atual vem com versão e itens, e o técnico novo ainda não aceitou', async () => {
+    const c = await App.consentimentoDe(db, tecC);
+    assert.equal(c.versao, '1'); assert.equal(c.aceito, false); assert.equal(c.aceitoEm, null);
+    assert.equal(c.itens.length, 6); assert.equal(c.retencaoDias, 90);
+});
+
+T('consentimento: versão errada volta 409 e a versão certa grava uma vez só', async () => {
+    await assert.rejects(() => App.aceitarConsentimento(db, tecC, { versao: '99' }), (e) => e.status === 409 && e.code === 'CONSENTIMENTO_VERSAO');
+    await App.aceitarConsentimento(db, tecC, { versao: '1' });
+    await App.aceitarConsentimento(db, tecC, { versao: '1' });
+    const linhas = await db.dbAll(`SELECT * FROM consentimentos_localizacao WHERE usuario_id = 'u_at3'`);
+    assert.equal(linhas.length, 1); assert.equal(linhas[0].revogado_em, null);
+    assert.equal((await App.consentimentoDe(db, tecC)).aceito, true);
+});
+
+T('consentimento: rota sem aceite volta 400 com código e o aceite enviado junto grava o registro', async () => {
+    await assert.rejects(() => App.iniciarRota(db, tecD, {}), (e) => e.status === 400 && e.code === 'CONSENTIMENTO_NECESSARIO');
+    await assert.rejects(() => App.iniciarRota(db, tecD, { consentimento: true, versao: '99' }), (e) => e.code === 'CONSENTIMENTO_NECESSARIO');
+    const r = await App.iniciarRota(db, tecD, { consentimento: true, versao: '1' });
+    assert.equal(r.jaAtiva, false);
+    assert.equal((await db.dbAll(`SELECT * FROM consentimentos_localizacao WHERE usuario_id = 'u_at4'`)).length, 1);
+});
+
+T('consentimento: texto novo (outra versão) exige aceitar de novo', async () => {
+    await db.dbRun(`INSERT INTO config_sistema (chave, valor) VALUES ('ROTA_CONSENTIMENTO_VERSAO', '2') ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`);
+    try {
+        const c = await App.consentimentoDe(db, tecC);
+        assert.equal(c.versao, '2'); assert.equal(c.aceito, false);
+        await assert.rejects(() => App.iniciarRota(db, tecC, { consentimento: true, versao: '1' }), (e) => e.code === 'CONSENTIMENTO_NECESSARIO');
+        const r = await App.iniciarRota(db, tecC, { consentimento: true, versao: '2' });
+        assert.equal(r.jaAtiva, false);
+        assert.equal((await App.consentimentoDe(db, tecC)).aceito, true);
+    } finally {
+        await db.dbRun(`DELETE FROM config_sistema WHERE chave = 'ROTA_CONSENTIMENTO_VERSAO'`);
+    }
+});
+
+T('consentimento: retirar encerra a rota ativa e exige aceitar de novo', async () => {
+    const r = await App.iniciarRota(db, tecC, { consentimento: true, versao: '1' });
+    assert.ok(r.rotaId);
+    const rev = await App.revogarConsentimento(db, tecC);
+    assert.equal(rev.aceito, false);
+    const rota = await db.dbGet('SELECT status, fim_em FROM rotas_tecnico WHERE id = ?', [r.rotaId]);
+    assert.equal(rota.status, 'finalizada'); assert.ok(rota.fim_em);
+    assert.equal((await App.consentimentoDe(db, tecC)).aceito, false);
+    await assert.rejects(() => App.iniciarRota(db, tecC, {}), (e) => e.code === 'CONSENTIMENTO_NECESSARIO');
+});

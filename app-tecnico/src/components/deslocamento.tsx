@@ -90,7 +90,10 @@ export function Deslocamento({ chamadoId }: { chamadoId: string }) {
     setOcupado(true);
     const r = await iniciar(chamadoId);
     setOcupado(false);
-    if (!r.ok) setErro(r.motivo);
+    if (!r.ok) {
+      if (r.precisaCiencia) router.push({ pathname: '/rota-ciencia', params: { chamadoId } });
+      else setErro(r.motivo);
+    }
   }
   return (
     <View style={caixa}>
