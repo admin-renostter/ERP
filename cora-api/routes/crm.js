@@ -18,6 +18,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { dbAll, dbGet, dbRun } = require('../database');
 const { requireRole } = require('../middleware/authJWT');
+const Auditoria = require('../services/auditoria');
 
 const router = express.Router();
 
@@ -57,12 +58,14 @@ function fail(res, e) {
     return res.status(500).json({ success: false, error: 'Erro ao acessar o banco.' });
 }
 async function audit(req, acao, entidade, entidadeId, detalhes) {
-    try {
-        await dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, ?, ?, ?)`,
-            [req.auditInfo.userId, req.auditInfo.userName || '', acao, entidade, entidadeId, JSON.stringify(detalhes || {})]
-        );
-    } catch (e) { console.warn('[crm] auditoria falhou:', e.message); }
+    await Auditoria.registrar({ dbRun }, {
+        usuarioId: req.auditInfo.userId,
+        usuarioNome: req.auditInfo.userName || '',
+        acao,
+        entidade,
+        entidadeId,
+        detalhes: detalhes || {},
+    });
 }
 
 // ─────────────────────────── Equipe ───────────────────────────
@@ -494,4 +497,5 @@ router.post('/chamados/:id/comentarios', ESCREVER, async (req, res) => {
     } catch (e) { fail(res, e); }
 });
 
+router._internos = { audit };
 module.exports = router;

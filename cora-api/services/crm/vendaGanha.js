@@ -11,6 +11,7 @@
  *   X-Webhook-Signature  t=<seg unix>,v1=<hex>, v1 = HMAC-SHA256(segredo, "<t>.<delivery>.<corpo cru>")
  */
 const crypto = require('crypto');
+const Auditoria = require('../auditoria');
 
 const JANELA_SEGUNDOS = 300;
 const EVENTOS_TRATADOS = ['lead.won'];
@@ -106,10 +107,14 @@ async function acharCliente(db, tenantId, c) {
 }
 
 async function auditar(db, { acao, clienteId, detalhes }) {
-    try {
-        await db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES ('crm', 'CRM comercial', ?, 'cliente', ?, ?, NULL)`,
-            [acao, clienteId, JSON.stringify(detalhes || {})]);
-    } catch (e) { console.warn('[crm] auditoria falhou:', e.message); }
+    await Auditoria.registrar(db, {
+        usuarioId: 'crm',
+        usuarioNome: 'CRM comercial',
+        acao,
+        entidade: 'cliente',
+        entidadeId: clienteId,
+        detalhes: detalhes || {},
+    });
 }
 
 /**
