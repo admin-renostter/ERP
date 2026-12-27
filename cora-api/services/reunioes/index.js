@@ -18,6 +18,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const Auditoria = require('../auditoria');
 const Ata = require('./ata');
 const Transcricao = require('./transcricao');
 
@@ -90,10 +91,16 @@ async function criar(db, { tenant = 'tnt_default', usuario = {}, campos = {}, ar
 }
 
 async function auditar(db, tenant, id, acao, usuario, detalhe) {
-    try {
-        await db.dbRun(`INSERT INTO logs_auditoria (entidade, entidade_id, acao, user_id, user_name, detalhes_json, created_at)
-            VALUES ('reuniao', ?, ?, ?, ?, ?, ?)`, [id, acao, (usuario && usuario.id) || null, (usuario && usuario.nome) || 'sistema', JSON.stringify({ tenant, detalhe: detalhe || null }), new Date()]);
-    } catch (_) { /* auditoria nunca derruba o fluxo */ }
+    // auditoria nunca derruba o fluxo: o servico so registra o aviso quando o banco recusa
+    await Auditoria.registrar(db, {
+        usuarioId: (usuario && usuario.id) || null,
+        usuarioNome: (usuario && usuario.nome) || 'sistema',
+        acao,
+        entidade: 'reuniao',
+        entidadeId: id,
+        detalhes: { tenant, detalhe: detalhe || null },
+        criadoEm: new Date(),
+    });
 }
 
 function paraTela(r, completo) {
