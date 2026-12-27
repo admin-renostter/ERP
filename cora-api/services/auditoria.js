@@ -74,4 +74,50 @@ async function exportarCsv(db, f = {}) {
     return { csv: '\uFEFF' + CABECALHO.join(',') + '\n' + corpo.join('\n') + (corpo.length ? '\n' : ''), linhas: usadas.length, cortado };
 }
 
-module.exports = { listar, opcoes, exportarCsv, montarFiltro, celula, EXPORTAR_MAX };
+// ---- escrita: o unico lugar que faz INSERT em logs_auditoria -------------------------------------
+// Fase 1.1 do plano de melhoria continua: as copias espalhadas pelas rotas e servicos migram para
+// ca, uma area por PR. Os nomes abaixo sao conferidos com o esquema real em tests/auditoriaRegistrar.test.js
+// (o login ja gravou em colunas que nao existiam). A ordem dos parametros e a de sempre: user_id,
+// user_name, acao, ...; testes antigos leem p[2] como a acao.
+const COLUNAS_BASE = ['user_id', 'user_name', 'acao', 'entidade', 'entidade_id', 'detalhes_json', 'ip_address'];
+const COLUNAS_OPCIONAIS = ['detalhes_json_full', 'created_at'];
+
+function textoJson(v) {
+    if (v === undefined || v === null) return null;
+    return typeof v === 'string' ? v : JSON.stringify(v);
+}
+
+/**
+ * Grava um evento no registro de auditoria.
+ *
+ * @param db      objeto com dbRun(sql, params) (recebido, nao importado: serviço sem dependencia do banco global)
+ * @param evento  { acao (obrigatoria), usuarioId, usuarioNome, entidade, entidadeId, detalhes (objeto ou texto
+ *                JSON), ip, detalhesCompleto, criadoEm }; o que faltar vai como NULL (created_at usa o padrao do banco)
+ * @param opcoes  { estrito: true } repassa o erro do banco; sem isso a falha so vira aviso no log e o retorno e false,
+ *                porque auditar nao pode derrubar a operacao de negocio
+ * @returns       true se gravou, false se falhou em modo silencioso
+ */
+async function registrar(db, evento = {}, opcoes = {}) {
+    if (!evento.acao) throw new TypeError('auditoria.registrar: "acao" e obrigatoria');
+    const colunas = [...COLUNAS_BASE];
+    const params = [
+        evento.usuarioId ?? null, evento.usuarioNome ?? null, evento.acao,
+        evento.entidade ?? null, evento.entidadeId ?? null, textoJson(evento.detalhes), evento.ip ?? null,
+    ];
+    if (evento.detalhesCompleto !== undefined) { colunas.push('detalhes_json_full'); params.push(textoJson(evento.detalhesCompleto)); }
+    if (evento.criadoEm !== undefined) { colunas.push('created_at'); params.push(evento.criadoEm); }
+    try {
+        await db.dbRun(
+            `INSERT INTO logs_auditoria (${colunas.join(', ')}) VALUES (${colunas.map(() => '?').join(', ')})`, params);
+        return true;
+    } catch (e) {
+        if (opcoes.estrito) throw e;
+        console.warn(`[auditoria] falha ao registrar "${evento.acao}": ${e.message}`);
+        return false;
+    }
+}
+
+module.exports = {
+    listar, opcoes, exportarCsv, montarFiltro, celula, EXPORTAR_MAX,
+    registrar, COLUNAS_INSERT: [...COLUNAS_BASE, ...COLUNAS_OPCIONAIS],
+};

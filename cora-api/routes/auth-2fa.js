@@ -7,6 +7,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const DoisFatores = require('../services/DoisFatores');
+const Auditoria = require('../services/auditoria');
 const RateLimiter = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -28,9 +29,10 @@ function rota(fn) {
 
 function auditar(req, acao, alvo) {
     const a = req.auditInfo || {};
-    return db.dbRun(
-        `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, 'usuario', ?, ?)`,
-        [a.userId || 'desconhecido', a.userName || '', acao, alvo, JSON.stringify({ ip: req.ip })]).catch(() => {});
+    return Auditoria.registrar(db, {
+        usuarioId: a.userId || 'desconhecido', usuarioNome: a.userName || '', acao,
+        entidade: 'usuario', entidadeId: alvo, detalhes: { ip: req.ip },
+    });
 }
 
 router.get('/', rota((req, uid) => DoisFatores.situacao(db, uid)));

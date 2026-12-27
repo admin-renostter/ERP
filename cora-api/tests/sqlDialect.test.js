@@ -36,12 +36,15 @@ test('datetime e strftime', () => {
 });
 
 test('auditoria do login usa as colunas reais de logs_auditoria', () => {
+    // Desde a Fase 1.1 o login grava pelo servico unico (services/auditoria.js). As colunas dele sao
+    // conferidas com o esquema real em auditoriaRegistrar.test.js; aqui basta garantir que auth.js
+    // nao voltou a ter copia propria do INSERT, que foi onde as colunas erradas ja apareceram.
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'routes', 'auth.js'), 'utf8');
-    const inserts = [...src.matchAll(/INSERT INTO logs_auditoria\s*\(([^)]+)\)/g)].map(m => m[1]);
-    assert.ok(inserts.length >= 5);
-    for (const cols of inserts) {
-        assert.doesNotMatch(cols, /usuario_id|usuario_nome|\bdetalhes\b|\bip\b(?!_)/, cols);
-    }
+    assert.doesNotMatch(src, /INSERT INTO logs_auditoria/);
+    assert.ok((src.match(/Auditoria\.registrar\(/g) || []).length >= 5);
+    const svc = require('fs').readFileSync(require('path').join(__dirname, '..', 'services', 'auditoria.js'), 'utf8');
+    const cols = (svc.match(/const COLUNAS_BASE = \[([^\]]+)\]/) || [])[1] || '';
+    assert.doesNotMatch(cols, /usuario_id|usuario_nome|\bdetalhes\b|\bip\b(?!_)/, cols);
 });
 
 test('INSERT OR IGNORE vira ON CONFLICT DO NOTHING; logout não usa sintaxe SQLite', () => {

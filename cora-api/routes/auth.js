@@ -38,6 +38,7 @@ const {
 } = require('../middleware/authJWT');
 const { validate, schemas } = require('../middleware/validate');
 const JWTBlacklist = require('../services/JWTBlacklistService');
+const Auditoria = require('../services/auditoria');
 
 const TenantService = require('../services/TenantService');
 const { getUserTenants, userHasAccessTo } = TenantService;
@@ -184,14 +185,11 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
         const accessToken = signAccessToken(payload);
         const refreshToken = signRefreshToken({ userId, tokenVersion: 0 });
 
-        try {
-            await dbRun(
-                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [userId, nome, 'SIGNUP_TRIAL', 'auth', userId, JSON.stringify({ tenantId: tenant.id, slug, plano: 'trial' }), ip]
-            );
-        } catch (e) {
-            console.warn('[Auth] Falha ao logar auditoria de signup:', e.message);
-        }
+        // registrar() nao propaga erro: auditoria nunca bloqueia o cadastro.
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: userId, usuarioNome: nome, acao: 'SIGNUP_TRIAL', entidade: 'auth', entidadeId: userId,
+            detalhes: { tenantId: tenant.id, slug, plano: 'trial' }, ip,
+        });
 
         return res.status(201).json({
             success: true,
@@ -274,14 +272,10 @@ async function buildSession(user, ip) {
     });
 
     // Log de auditoria (não bloqueia resposta se falhar)
-    try {
-        await dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [user.id, user.name, 'LOGIN', 'auth', user.id, JSON.stringify({ method: 'jwt', tenantId }), ip]
-        );
-    } catch (e) {
-        console.warn('[Auth] Falha ao logar auditoria de login:', e.message);
-    }
+    await Auditoria.registrar({ dbRun }, {
+        usuarioId: user.id, usuarioNome: user.name, acao: 'LOGIN', entidade: 'auth', entidadeId: user.id,
+        detalhes: { method: 'jwt', tenantId }, ip,
+    });
 
     return {
         success: true,
@@ -437,10 +431,10 @@ router.post('/forgot-password', forgotLimiter.middleware(), async (req, res) => 
         const ativo = user && !(user.ativo === 0 || user.ativo === false || user.ativo === '0') && !user.excluido_em;
         if (!ativo || !user.email) return;
         const r = await require('../services/AccessInviteService').enviarConvite(user, 'esqueci', FORGOT_TTL);
-        await dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [user.id, user.name || user.nome || '', 'SENHA_ESQUECIDA_LINK_ENVIADO', 'usuarios', user.id, JSON.stringify({ ip, email: r.mode }), ip]
-        ).catch(() => {});
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: user.id, usuarioNome: user.name || user.nome || '', acao: 'SENHA_ESQUECIDA_LINK_ENVIADO',
+            entidade: 'usuarios', entidadeId: user.id, detalhes: { ip, email: r.mode }, ip,
+        });
     } catch (e) {
         console.warn('[Auth] esqueci minha senha falhou:', e.message);
     }
@@ -494,14 +488,10 @@ router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) =
             [newHash, user.id]
         );
 
-        try {
-            await dbRun(
-                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                [user.id, user.name || '', 'PRIMEIRO_ACESSO_SENHA_DEFINIDA', 'usuarios', user.id, JSON.stringify({ ip }), ip]
-            );
-        } catch (e) {
-            console.warn('[Auth] auditoria da troca de senha falhou:', e.message);
-        }
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: user.id, usuarioNome: user.name || '', acao: 'PRIMEIRO_ACESSO_SENHA_DEFINIDA',
+            entidade: 'usuarios', entidadeId: user.id, detalhes: { ip }, ip,
+        });
 
         user.password = newHash;
         user.must_change_password = 0;
@@ -633,10 +623,10 @@ router.post('/logout', async (req, res) => {
 
         // 2. Log de auditoria
         if (userId) {
-            await dbRun(
-                `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [userId, null, 'LOGOUT', 'auth', userId, JSON.stringify({ method: 'jwt', jti: jti ? jti.substring(0, 8) + '...' : null }), ip]
-            );
+            await Auditoria.registrar({ dbRun }, {
+                usuarioId: userId, acao: 'LOGOUT', entidade: 'auth', entidadeId: userId,
+                detalhes: { method: 'jwt', jti: jti ? jti.substring(0, 8) + '...' : null }, ip,
+            });
         }
     } catch (e) {
         console.warn('[Auth] Falha no logout:', e.message);
@@ -677,10 +667,11 @@ router.post('/logout-all', async (req, res) => {
             [userId]
         );
         // Log de auditoria
-        await dbRun(
-            `INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [userId, null, 'LOGOUT_ALL', 'auth', userId, JSON.stringify({ method: 'jwt' }), ip]
-        );
+        // estrito: comportamento de sempre (falha ao auditar o logout-all devolve erro). Ver "Pendencias" do PR 1.1.
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: userId, acao: 'LOGOUT_ALL', entidade: 'auth', entidadeId: userId,
+            detalhes: { method: 'jwt' }, ip,
+        }, { estrito: true });
         return res.json({
             success: true,
             message: 'Todas as sessões foram revogadas. Faça login novamente.',
