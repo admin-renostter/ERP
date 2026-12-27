@@ -9,6 +9,7 @@
  */
 const crypto = require('crypto');
 const { encrypt, decrypt } = require('../crypto');
+const Auditoria = require('./auditoria');
 
 const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const DOMINIO = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
@@ -125,8 +126,15 @@ async function listar(db) {
 }
 
 async function auditar(db, usuario, acao, chave) {
-    await db.dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json) VALUES (?, ?, ?, 'config_sistema', ?, ?)`,
-        [usuario.userId || null, usuario.userName || null, acao, chave, JSON.stringify({ chave })]).catch(() => {});
+    // so o NOME da chave vai para a auditoria, nunca o valor (pode ser segredo)
+    await Auditoria.registrar(db, {
+        usuarioId: usuario.userId || null,
+        usuarioNome: usuario.userName || null,
+        acao,
+        entidade: 'config_sistema',
+        entidadeId: chave,
+        detalhes: { chave },
+    });
 }
 
 /** Grava várias de uma vez (valida todas antes de gravar qualquer uma). */
