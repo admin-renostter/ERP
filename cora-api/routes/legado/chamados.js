@@ -4,6 +4,8 @@
  * O código abaixo é o mesmo de antes; só recebe do server.js os objetos compartilhados.
  */
 
+const Auditoria = require('../../services/auditoria');
+
 module.exports = function registrar(app, { requireRole, dbRun, chamadoManager, MOTIVOS_REABERTURA }) {
 
 // ═══════════════════════════════════════════
@@ -79,9 +81,10 @@ app.post('/api/chamados', requireRole('admin', 'superadmin', 'tech'), async (req
         const { clienteId, tecnicoId, titulo, descricao, categoria, prioridade, userId, userName } = req.body;
         if (!clienteId || !titulo) return res.status(400).json({ success: false, error: 'clienteId e titulo são obrigatórios' });
         const c = await chamadoManager.criarChamado({ clienteId, tecnicoId, titulo, descricao, categoria, prioridade });
-        await dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json)
-            VALUES (?, ?, ?, ?, ?, ?)`,
-            [userId, userName, 'criar_chamado', 'chamado', c.id, JSON.stringify({ titulo, clienteId })]);
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: userId, usuarioNome: userName, acao: 'criar_chamado', entidade: 'chamado', entidadeId: c.id,
+            detalhes: { titulo, clienteId },
+        }, { estrito: true });
         res.status(201).json({ success: true, data: c });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -141,9 +144,10 @@ app.post('/api/chamados/:id/reopen', requireRole('admin', 'superadmin', 'tech'),
             return res.status(400).json({ success: false, error: `Motivo deve ser um de: ${MOTIVOS_REABERTURA.join(', ')}` });
         }
         const novo = await chamadoManager.reabrirChamado(req.params.id, { motivo, descricaoProblema, usuarioId: userId, usuarioNome: userName });
-        await dbRun(`INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json)
-            VALUES (?, ?, ?, ?, ?, ?)`,
-            [userId, userName, 'reabrir_garantia', 'chamado', novo.id, JSON.stringify({ originalId: req.params.id, motivo })]);
+        await Auditoria.registrar({ dbRun }, {
+            usuarioId: userId, usuarioNome: userName, acao: 'reabrir_garantia', entidade: 'chamado', entidadeId: novo.id,
+            detalhes: { originalId: req.params.id, motivo },
+        }, { estrito: true });
         res.status(201).json({ success: true, data: novo });
     } catch (e) { res.status(400).json({ success: false, error: e.message }); }
 });

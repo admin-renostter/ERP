@@ -89,9 +89,6 @@
     "cora-api/routes/ia.js": [
       "importa-database"
     ],
-    "cora-api/routes/legado/chamados.js": [
-      "insert-auditoria"
-    ],
     "cora-api/routes/legado/cobrancas.js": [
       "importa-database"
     ],
