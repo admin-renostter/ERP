@@ -157,7 +157,7 @@ async function reunioes(db, tenant, p, { agora, tarefasDoCrm }) {
     });
     const aprovadas = rs.filter((r) => ['aprovada', 'enviada_crm'].includes(r.status)).length;
     return {
-        feitas: rs.length, atas_aprovadas: aprovadas, aguardando_revisao: rs.filter((r) => r.status === 'aguardando_revisao').length,
+        feitas: rs.filter((r) => !['agendada', 'cancelada'].includes(r.status)).length, atas_aprovadas: aprovadas, aguardando_revisao: rs.filter((r) => r.status === 'aguardando_revisao').length,
         com_negocio: rs.filter((r) => r.crm_lead_id).length,
         acoes, acoes_abertas: abertas, acoes_vencidas: vencidas, acoes_sem_situacao: semResposta,
         por_responsavel: [...porResp.values()].sort((a, b) => b.vencidas - a.vencidas || b.abertas - a.abertas),

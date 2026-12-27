@@ -58,6 +58,8 @@
         .rn-pill { font-size: .72rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-hover); color: var(--text-secondary); }
         .rn-pill.aguardando_revisao { background: var(--warning-dim); color: var(--warning); }
         .rn-pill.erro { background: var(--danger-dim); color: var(--danger); }
+        .rn-pill.agendada { background: var(--info-dim, var(--bg-hover)); color: var(--info, var(--text-secondary)); }
+        .rn-pill.cancelada { opacity: .7; }
         .rn-pill.enviada_crm, .rn-pill.aprovada { background: var(--success-dim, var(--bg-hover)); color: var(--success); }
         .rn-ata { display: grid; gap: 14px; }
         .rn-ata textarea { width: 100%; min-height: 72px; resize: vertical; font: inherit; }
@@ -237,6 +239,7 @@
 
                         <div class="rn-modo" role="group" aria-label="Como registrar a reunião">
                             <button type="button" class="btn btn-ghost btn-sm" data-modo="gravar" aria-pressed="true">Gravar agora</button>
+                            <button type="button" class="btn btn-ghost btn-sm" data-modo="agendar" aria-pressed="false">Agendar no Google Meet</button>
                             <button type="button" class="btn btn-ghost btn-sm" data-modo="arquivo" aria-pressed="false">Enviar um áudio gravado</button>
                             <button type="button" class="btn btn-ghost btn-sm" data-modo="notas" aria-pressed="false">Sem gravação: anotações</button>
                         </div>
@@ -246,6 +249,25 @@
                             <q>Para não perder nenhum detalhe, vou gravar esta conversa só para fazer a ata. A gravação fica no nosso servidor, é apagada logo depois de virar texto, e nada é compartilhado. Tudo bem para você?</q>
                             <label><input type="checkbox" id="rnConsent" /> O cliente concordou com a gravação</label>
                             <small class="rn-ajuda">Sem o "sim" do cliente, não grave: use "Sem gravação: anotações".</small>
+                        </div>
+
+                        <div class="rn-gravador" id="rnPainelAgendar" hidden>
+                            <div class="rn-grade">
+                                <label class="rn-campo"><span>E-mail do cliente (recebe o convite)</span><input class="form-input" id="rnAgEmail" type="email" maxlength="200" placeholder="cliente@empresa.com.br" autocomplete="off" /></label>
+                                <label class="rn-campo"><span>Outros convidados (opcional)</span><input class="form-input" id="rnAgConvidados" type="text" maxlength="500" placeholder="E-mails separados por vírgula" autocomplete="off" /></label>
+                                <label class="rn-campo"><span>Hora (Brasília)</span><input class="form-input" id="rnAgHora" type="time" /></label>
+                                <label class="rn-campo"><span>Duração</span>
+                                    <select class="form-input" id="rnAgDuracao">
+                                        <option value="30">30 minutos</option>
+                                        <option value="45">45 minutos</option>
+                                        <option value="60" selected>1 hora</option>
+                                        <option value="90">1 hora e 30</option>
+                                        <option value="120">2 horas</option>
+                                    </select>
+                                </label>
+                                <label class="rn-campo"><span>Pauta (opcional)</span><input class="form-input" id="rnAgPauta" type="text" maxlength="500" placeholder="O que será tratado" /></label>
+                            </div>
+                            <small class="rn-ajuda" id="rnAgAviso">O Google envia o convite por e-mail com o link do Meet. A data é a do campo "Data" acima. Por enquanto o ERP só agenda: para gerar a ata, use depois "Enviar um áudio gravado" ou "Sem gravação: anotações".</small>
                         </div>
 
                         <div class="rn-gravador" id="rnPainelGravar">

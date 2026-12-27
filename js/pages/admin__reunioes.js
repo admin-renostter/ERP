@@ -16,7 +16,7 @@
   var ham = el('hamburger');
   if (ham) ham.addEventListener('click', function () { var s = el('sidebar'); if (s) s.classList.toggle('open'); });
 
-  var STATUS = { recebida: 'Na fila para transcrever', transcrita: 'Escrevendo a ata', aguardando_revisao: 'Aguardando sua revisão', aprovada: 'Enviando ao CRM', enviada_crm: 'Concluída', erro: 'Erro' };
+  var STATUS = { agendada: 'Agendada', cancelada: 'Cancelada', recebida: 'Na fila para transcrever', transcrita: 'Escrevendo a ata', aguardando_revisao: 'Aguardando sua revisão', aprovada: 'Enviando ao CRM', enviada_crm: 'Concluída', erro: 'Erro' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function dataBr(iso) { return iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : ''; }
   function mmss(s) { s = Math.max(0, Math.floor(s)); var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); }
@@ -38,21 +38,52 @@
     el('rnPainelGravar').hidden = modo !== 'gravar';
     el('rnPainelArquivo').hidden = modo !== 'arquivo';
     el('rnPainelNotas').hidden = modo !== 'notas';
-    el('rnConsentBox').hidden = modo === 'notas';
+    el('rnPainelAgendar').hidden = modo !== 'agendar';
+    el('rnConsentBox').hidden = modo === 'notas' || modo === 'agendar';
+    el('rnEnviar').textContent = modo === 'agendar' ? 'Agendar e enviar convite' : 'Enviar para a ata';
     msg('');
     atualizarEnviar();
   }
   document.querySelectorAll('[data-modo]').forEach(function (b) { b.addEventListener('click', function () { trocarModo(b.getAttribute('data-modo')); }); });
   el('rnModalidade').addEventListener('change', function () { el('rnDicaOnline').hidden = el('rnModalidade').value !== 'online'; });
   ['rnConsent', 'rnArquivo', 'rnNotas'].forEach(function (id) { el(id).addEventListener(id === 'rnNotas' ? 'input' : 'change', atualizarEnviar); });
+  ['rnAgEmail', 'rnAgHora', 'rnData'].forEach(function (id) { el(id).addEventListener('input', atualizarEnviar); el(id).addEventListener('change', atualizarEnviar); });
 
   function pronto() {
+    if (modo === 'agendar') return agendaPronta();
     if (modo === 'notas') return el('rnNotas').value.trim().length > 10;
     if (!el('rnConsent').checked) return false;
     if (modo === 'arquivo') return !!(el('rnArquivo').files && el('rnArquivo').files[0]);
     return !!gravacao && !gravando();
   }
   function atualizarEnviar() { el('rnEnviar').disabled = !pronto(); }
+
+  /* ---------- agendar no Google Meet ---------- */
+  var googleLigado = null; // null = ainda não sei
+  function agendaPronta() {
+    if (googleLigado === false) return false;
+    var email = el('rnAgEmail').value.trim();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && !!el('rnData').value && !!el('rnAgHora').value;
+  }
+  api('/api/reunioes/google/status').then(function (s) {
+    googleLigado = !!s.configurada;
+    if (!googleLigado) el('rnAgAviso').textContent = 'O Google ainda não está ligado ao ERP: peça ao administrador para configurar a conta do Google Agenda. Enquanto isso, use as outras opções.';
+    atualizarEnviar();
+  }).catch(function () { googleLigado = null; });
+  function agendar() {
+    if (!pronto()) return;
+    el('rnEnviar').disabled = true; msg('Agendando no Google Agenda.');
+    api('/api/reunioes/agendar', 'POST', {
+      crm_lead: el('rnLead').value.trim(), crm_contato_id: el('rnContato').value.trim(), cliente: el('rnCliente').value.trim(), titulo: el('rnTitulo').value.trim(),
+      participantes: el('rnParticipantes').value.trim(), email_cliente: el('rnAgEmail').value.trim(), convidados: el('rnAgConvidados').value.trim(),
+      data: el('rnData').value, hora: el('rnAgHora').value, duracao_min: Number(el('rnAgDuracao').value), pauta: el('rnAgPauta').value.trim()
+    }).then(function (r) {
+      msg('Reunião agendada. O Google enviou o convite com o link do Meet para ' + (r.convidados || []).join(', ') + '.', 'ok');
+      el('rnAgEmail').value = ''; el('rnAgConvidados').value = ''; el('rnAgHora').value = ''; el('rnAgPauta').value = '';
+      carregar();
+    }).catch(function (e) { msg(e.message, 'erro'); }).then(atualizarEnviar);
+  }
+
 
   /* ---------- gravador ---------- */
   var rec = null, pedacos = [], fluxos = [], ctx = null, inicio = 0, acumulado = 0, relogio = null, travaTela = null;
@@ -205,6 +236,7 @@
   var enviado = false;
   function enviar() {
     if (!pronto()) return;
+    if (modo === 'agendar') { agendar(); return; }
     var fd = new FormData();
     fd.append('crm_lead', el('rnLead').value.trim());
     fd.append('crm_contato_id', el('rnContato').value.trim());
@@ -247,17 +279,37 @@
   el('rnEnviar').addEventListener('click', enviar);
 
   /* ---------- lista ---------- */
+  function horaSP(iso) { try { return new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function acoesLinha(r) {
+    if (r.status === 'agendada') {
+      return (r.meet_url ? '<a class="btn btn-primary btn-sm" href="' + esc(r.meet_url) + '" target="_blank" rel="noopener noreferrer">Entrar no Meet</a> ' : '')
+        + '<button type="button" class="btn btn-ghost btn-sm" data-cancelar="' + esc(r.id) + '">Cancelar</button>';
+    }
+    if (r.status === 'cancelada') return '';
+    return '<button type="button" class="btn btn-ghost btn-sm" data-abrir="' + esc(r.id) + '">Abrir</button>';
+  }
   function carregar() {
     return api('/api/reunioes').then(function (lista) {
       if (!lista.length) { el('rnLista').innerHTML = '<p class="rn-vazio">Nenhuma reunião registrada ainda.</p>'; return; }
       el('rnLista').innerHTML = '<div class="rn-tabela"><table><thead><tr><th>Data</th><th>Assunto</th><th>Cliente</th><th>Situação</th><th></th></tr></thead><tbody>'
         + lista.map(function (r) {
-          return '<tr><td>' + esc(dataBr(r.data)) + '</td><td>' + esc(r.titulo) + '</td><td>' + esc(r.cliente || '—') + '</td><td><span class="rn-pill ' + esc(r.status) + '">' + esc(STATUS[r.status] || r.status) + '</span></td>'
-            + '<td><button type="button" class="btn btn-ghost btn-sm" data-abrir="' + esc(r.id) + '">Abrir</button></td></tr>';
+          return '<tr><td>' + esc(dataBr(r.data)) + (r.status === 'agendada' && r.agendada_para ? ' ' + esc(horaSP(r.agendada_para)) : '') + '</td><td>' + esc(r.titulo) + '</td><td>' + esc(r.cliente || '—') + '</td><td><span class="rn-pill ' + esc(r.status) + '">' + esc(STATUS[r.status] || r.status) + '</span></td>'
+            + '<td>' + acoesLinha(r) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }).catch(function (e) { el('rnLista').innerHTML = '<p class="rn-msg erro">' + esc(e.message) + '</p>'; });
   }
-  el('rnLista').addEventListener('click', function (ev) { var b = ev.target.closest('[data-abrir]'); if (b) abrir(b.getAttribute('data-abrir')); });
+  el('rnLista').addEventListener('click', function (ev) {
+    var c = ev.target.closest('[data-cancelar]');
+    if (c) {
+      if (!window.confirm('Cancelar esta reunião? O Google avisa os convidados por e-mail.')) return;
+      c.disabled = true;
+      api('/api/reunioes/' + encodeURIComponent(c.getAttribute('data-cancelar')) + '/cancelar-agendamento', 'POST')
+        .then(function () { msg('Reunião cancelada e convidados avisados.', 'ok'); carregar(); })
+        .catch(function (e) { msg(e.message, 'erro'); c.disabled = false; });
+      return;
+    }
+    var b = ev.target.closest('[data-abrir]'); if (b) abrir(b.getAttribute('data-abrir'));
+  });
   el('rnAtualizar').addEventListener('click', carregar);
 
   /* ---------- detalhe e revisão da ata ---------- */

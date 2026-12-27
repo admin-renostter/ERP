@@ -355,3 +355,124 @@ T('Fase B: prazo em dias úteis e texto do resumo limitado', () => {
     assert.ok(t.length <= 2100);
     assert.match(t, /Ata completa: https:\/\/erp\.teste\/a$/);
 });
+
+// ---- agendamento no Google Agenda com link do Meet (Google simulado) ----
+const GOOGLE_ENV = { GOOGLE_CLIENT_ID: 'cid-teste', GOOGLE_CLIENT_SECRET: 'segredo-teste', GOOGLE_REFRESH_TOKEN: 'refresh-teste' };
+const googleChamadas = [];
+let googleEvento = () => ({ status: 200, corpo: { id: 'evt_1', htmlLink: 'https://calendar.google.com/evt_1', hangoutLink: 'https://meet.google.com/abc-defg-hij' } });
+
+function ligarGoogle() {
+    Object.assign(process.env, GOOGLE_ENV);
+    googleChamadas.length = 0;
+    require('../services/reunioes/googleMeet')._usarFetch(async (url, opts) => {
+        googleChamadas.push({ url, opts });
+        if (url.startsWith('https://oauth2.googleapis.com/token')) return resp(200, { access_token: 'tok-teste', expires_in: 3600 });
+        const r = googleEvento(url, opts);
+        return resp(r.status, r.corpo);
+    });
+}
+function desligarGoogle() {
+    for (const k of Object.keys(GOOGLE_ENV)) delete process.env[k];
+    require('../services/reunioes/googleMeet')._usarFetch(null);
+}
+const CAMPOS_AGENDA = { titulo: 'Levantamento PMOC', cliente: 'Condomínio Jardim', email_cliente: 'Marta@Jardim.test', data: '2026-12-20', hora: '10:00', duracao_min: 45 };
+
+T('agendar: sem credenciais do Google avisa que o Google não está ligado', async () => {
+    desligarGoogle();
+    await assert.rejects(() => R.agendar(db, { tenant: TN, usuario: USU, campos: CAMPOS_AGENDA, agora: AGORA }), (e) => e.code === 'GOOGLE_NAO_CONFIGURADO' && e.status === 503);
+});
+
+T('agendar: valida e-mail, data, hora e horário que já passou antes de chamar o Google', async () => {
+    ligarGoogle();
+    try {
+        const tenta = (campos) => R.agendar(db, { tenant: TN, usuario: USU, campos: { ...CAMPOS_AGENDA, ...campos }, agora: AGORA });
+        await assert.rejects(() => tenta({ email_cliente: 'sem-arroba' }), (e) => e.code === 'REUNIAO_EMAIL');
+        await assert.rejects(() => tenta({ convidados: 'ok@x.test, quebrado' }), (e) => e.code === 'REUNIAO_EMAIL');
+        await assert.rejects(() => tenta({ hora: '25:00' }), (e) => e.code === 'REUNIAO_DATA');
+        await assert.rejects(() => tenta({ data: '20/12/2026' }), (e) => e.code === 'REUNIAO_DATA');
+        await assert.rejects(() => tenta({ data: '2026-12-10' }), (e) => e.code === 'REUNIAO_PASSADO');
+        await assert.rejects(() => tenta({ crm_lead: 'nao-e-um-uuid' }), (e) => e.code === 'REUNIAO_NEGOCIO');
+        assert.equal(googleChamadas.length, 0);
+    } finally { desligarGoogle(); }
+});
+
+T('agendar: cria o evento com Meet, convida o cliente e registra a reunião como agendada', async () => {
+    ligarGoogle();
+    try {
+        const r = await R.agendar(db, { tenant: TN, usuario: USU, campos: { ...CAMPOS_AGENDA, convidados: 'lucas@renostter.test, marta@jardim.test', crm_lead: LEAD }, agora: AGORA });
+        assert.equal(r.status, 'agendada');
+        assert.equal(r.meet_url, 'https://meet.google.com/abc-defg-hij');
+        assert.equal(r.calendar_link, 'https://calendar.google.com/evt_1');
+        assert.deepEqual(r.convidados, ['marta@jardim.test', 'lucas@renostter.test']);
+        assert.equal(r.duracao_prevista_min, 45);
+        assert.equal(r.crm_lead_id, LEAD);
+        assert.equal(r.com_gravacao, false);
+        const ev = googleChamadas.find((c) => c.url.includes('/calendar/v3/'));
+        assert.match(ev.url, /conferenceDataVersion=1/);
+        assert.match(ev.url, /sendUpdates=all/);
+        assert.equal(ev.opts.headers.Authorization, 'Bearer tok-teste');
+        const corpo = JSON.parse(ev.opts.body);
+        assert.deepEqual(corpo.attendees, [{ email: 'marta@jardim.test' }, { email: 'lucas@renostter.test' }]);
+        assert.equal(corpo.start.dateTime, '2026-12-20T10:00:00');
+        assert.equal(corpo.end.dateTime, '2026-12-20T10:45:00');
+        assert.equal(corpo.start.timeZone, 'America/Sao_Paulo');
+        assert.equal(corpo.conferenceData.createRequest.conferenceSolutionKey.type, 'hangoutsMeet');
+        const token = googleChamadas.find((c) => c.url.startsWith('https://oauth2.googleapis.com/token'));
+        assert.match(token.opts.body, /grant_type=refresh_token/);
+        const linha = await db.dbGet('SELECT agendada_para, calendar_event_id FROM reunioes WHERE id = ?', [r.id]);
+        assert.equal(new Date(linha.agendada_para).toISOString(), '2026-12-20T13:00:00.000Z'); // 10:00 em São Paulo
+        assert.equal(linha.calendar_event_id, 'evt_1');
+        assert.ok((await R.listar(db, { tenant: TN })).some((x) => x.id === r.id && x.status === 'agendada'));
+    } finally { desligarGoogle(); }
+});
+
+T('agendar: se o Google não devolver o link do Meet, o evento é desfeito e nada fica registrado', async () => {
+    ligarGoogle();
+    const antes = (await db.dbAll("SELECT id FROM reunioes WHERE status = 'agendada'")).length;
+    googleEvento = (url, opts) => (opts.method === 'DELETE' ? { status: 204, corpo: '' } : { status: 200, corpo: { id: 'evt_sem_meet', htmlLink: 'https://calendar.google.com/x' } });
+    try {
+        await assert.rejects(() => R.agendar(db, { tenant: TN, usuario: USU, campos: CAMPOS_AGENDA, agora: AGORA }), (e) => e.code === 'GOOGLE_SEM_MEET');
+        assert.ok(googleChamadas.some((c) => c.opts.method === 'DELETE' && c.url.includes('evt_sem_meet')));
+        assert.equal((await db.dbAll("SELECT id FROM reunioes WHERE status = 'agendada'")).length, antes);
+    } finally {
+        googleEvento = () => ({ status: 200, corpo: { id: 'evt_1', htmlLink: 'https://calendar.google.com/evt_1', hangoutLink: 'https://meet.google.com/abc-defg-hij' } });
+        desligarGoogle();
+    }
+});
+
+T('agendar: erro do Google na criação vira mensagem legível e não registra a reunião', async () => {
+    ligarGoogle();
+    googleEvento = () => ({ status: 403, corpo: { error: { message: 'forbidden' } } });
+    try {
+        await assert.rejects(() => R.agendar(db, { tenant: TN, usuario: USU, campos: CAMPOS_AGENDA, agora: AGORA }), (e) => e.code === 'GOOGLE_PERMISSAO' && e.status === 503);
+    } finally {
+        googleEvento = () => ({ status: 200, corpo: { id: 'evt_1', htmlLink: 'https://calendar.google.com/evt_1', hangoutLink: 'https://meet.google.com/abc-defg-hij' } });
+        desligarGoogle();
+    }
+});
+
+T('cancelar agendamento: remove o evento no Google, muda para cancelada e não deixa cancelar de novo', async () => {
+    ligarGoogle();
+    try {
+        const r = await R.agendar(db, { tenant: TN, usuario: USU, campos: CAMPOS_AGENDA, agora: AGORA });
+        googleChamadas.length = 0;
+        googleEvento = (url, opts) => (opts.method === 'DELETE' ? { status: 204, corpo: '' } : { status: 200, corpo: {} });
+        const c = await R.cancelarAgendamento(db, { tenant: TN, id: r.id, usuario: USU });
+        assert.equal(c.status, 'cancelada');
+        const del = googleChamadas.find((x) => x.opts.method === 'DELETE');
+        assert.match(del.url, /events\/evt_1\?sendUpdates=all/);
+        await assert.rejects(() => R.cancelarAgendamento(db, { tenant: TN, id: r.id, usuario: USU }), (e) => e.code === 'REUNIAO_STATUS' && e.status === 409);
+    } finally {
+        googleEvento = () => ({ status: 200, corpo: { id: 'evt_1', htmlLink: 'https://calendar.google.com/evt_1', hangoutLink: 'https://meet.google.com/abc-defg-hij' } });
+        desligarGoogle();
+    }
+});
+
+T('agendar: reunião agendada fica fora da fila de transcrição (a rotina não mexe nela)', async () => {
+    ligarGoogle();
+    try {
+        const r = await R.agendar(db, { tenant: TN, usuario: USU, campos: CAMPOS_AGENDA, agora: AGORA });
+        await R.rotina(db, { agora: AGORA });
+        assert.equal((await R.obter(db, { tenant: TN, id: r.id })).status, 'agendada');
+    } finally { desligarGoogle(); }
+});
