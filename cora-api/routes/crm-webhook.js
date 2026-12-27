@@ -7,11 +7,12 @@
 const express = require('express');
 const db = require('../database');
 const Venda = require('../services/crm/vendaGanha');
+const Config = require('../config');
 
 const router = express.Router();
 
 router.post('/', async (req, res) => {
-    const segredo = process.env.CRM_WEBHOOK_SECRET;
+    const segredo = Config.texto('CRM_WEBHOOK_SECRET');
     if (!segredo) return res.status(503).json({ success: false, error: 'Integração com o CRM não configurada (CRM_WEBHOOK_SECRET).' });
     const corpoCru = req.rawBody != null ? req.rawBody : '';
     const motivo = Venda.verificarAssinatura({ segredo, cabecalhos: req.headers, corpoCru });
@@ -26,7 +27,7 @@ router.post('/', async (req, res) => {
         return res.status(400).json({ success: false, error: 'delivery_id do corpo diferente do cabeçalho.' });
     }
     try {
-        const r = await Venda.processarEntrega(db, { corpo, deliveryId, tenantId: process.env.CRM_WEBHOOK_TENANT || 'tnt_default' });
+        const r = await Venda.processarEntrega(db, { corpo, deliveryId, tenantId: Config.texto('CRM_WEBHOOK_TENANT') });
         if (r.resultado !== 'duplicado' && r.resultado !== 'ignorado') console.log(`[crm] ${corpo.event} → cliente ${r.resultado} (${r.cliente_id})`);
         res.json({ success: true, ...r });
     } catch (e) {

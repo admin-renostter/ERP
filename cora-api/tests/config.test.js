@@ -130,13 +130,13 @@ test('todo Config.<leitor>("NOME") escrito no codigo esta no catalogo e com o ti
             for (const f of fs.readdirSync(abs)) if (f !== 'node_modules') visitar(path.join(p, f));
         } else if (abs.endsWith('.js')) {
             const src = fs.readFileSync(abs, 'utf8');
-            const re = /\bConfig\.(texto|numeroOuNaN|numero|positivo|inteiro|naoZero|bruto|padrao)\(\s*(['"`])([^'"`]+)\2/g;
+            const re = /\bConfig\.(texto|numeroOuNaN|acimaDeZero|numero|positivo|inteiro|naoZero|bruto|padrao)\(\s*(['"`])([^'"`]+)\2/g;
             let m;
             while ((m = re.exec(src))) achados.push({ arq: p.replace(/\\/g, '/'), leitor: m[1], nome: m[3] });
         }
     };
     pastas.forEach(visitar);
-    assert.ok(achados.length >= 87, `esperava ao menos as 87 leituras migradas (custo, login, contratos, reunioes), achei ${achados.length}`);
+    assert.ok(achados.length >= 109, `esperava ao menos as 109 leituras migradas (custo, login, contratos, reunioes, crm), achei ${achados.length}`);
     for (const { arq, leitor, nome } of achados) {
         const d = Config.CATALOGO[nome];
         assert.ok(d, `${arq}: ${nome} nao esta no catalogo`);

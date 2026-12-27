@@ -11,14 +11,15 @@
  * está agora) e crm_funil_historico (entrou_em/saiu_em por etapa). Nada é escrito no CRM.
  */
 const crypto = require('crypto');
+const Config = require('../../config');
 
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
-const crmBase = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+const crmBase = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
 
 /** Chama uma ferramenta do MCP do CRM e devolve o conteúdo estruturado. */
 async function ferramenta(nome, args = {}) {
-    const token = process.env.CRM_API_TOKEN;
+    const token = Config.texto('CRM_API_TOKEN');
     if (!token) throw Object.assign(new Error('CRM_API_TOKEN não configurado.'), { code: 'SEM_TOKEN' });
     const r = await enviar(`${crmBase()}/api/mcp`, {
         method: 'POST',
@@ -104,7 +105,7 @@ async function aplicar(db, tenant, l, agora) {
 
 /** Rotina de hora em hora. Sem token, não faz nada (o painel avisa). */
 async function sincronizar(db, { tenant = 'tnt_default', agora = new Date() } = {}) {
-    if (!process.env.CRM_API_TOKEN) return { resultado: 'sem_token' };
+    if (!Config.texto('CRM_API_TOKEN')) return { resultado: 'sem_token' };
     const etapas = await sincronizarEtapas(db, tenant, agora);
     let cursor, paginas = 0, lidos = 0, mudancas = 0;
     const vistos = new Set();

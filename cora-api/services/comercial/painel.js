@@ -12,6 +12,7 @@
  *
  * Cada bloco diz a amostra; sem dado suficiente o bloco diz isso, em vez de mostrar uma taxa de 1 caso.
  */
+const Config = require('../../config');
 const AMOSTRA_MINIMA = 5;
 const DIA = 864e5;
 const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
@@ -195,7 +196,7 @@ async function resultado(db, tenant, p, { agora }) {
     const unicos = cs.filter((c) => !c.frequencia_cobranca || c.frequencia_cobranca === 'unique');
     const mrrNovo = recorrentes.reduce((s, c) => s + Number(c.valor_mensal || 0), 0);
     const clientes = [...new Set(cs.map((c) => c.cliente_id))];
-    const dias = Number(process.env.INADIMPLENCIA_DIAS) > 0 ? Number(process.env.INADIMPLENCIA_DIAS) : 5;
+    const dias = Config.acimaDeZero('INADIMPLENCIA_DIAS');
     const limite = isoDia(new Date(agora.getTime() - dias * DIA));
     const inad = clientes.length ? await db.dbGet(`SELECT COUNT(DISTINCT cliente_id) AS clientes, COALESCE(SUM(COALESCE(valor_final, valor_inicial)), 0) AS valor FROM fin_contas
         WHERE tipo = 'receber' AND data_pagamento IS NULL AND status IN ('aberto', 'atrasado') AND data_vencimento < ? AND cliente_id = ANY(?) AND (tenant_id = ? OR tenant_id IS NULL)`, [limite, clientes, tenant]) : null;
@@ -209,9 +210,9 @@ async function resultado(db, tenant, p, { agora }) {
 
 /* ---------- leitura do CRM para reuniões e propostas ---------- */
 function leitoresDoCrm() {
-    const base = String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+    const base = String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
     const get = async (caminho) => {
-        const r = await fetch(`${base}${caminho}`, { headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, Accept: 'application/json' } });
+        const r = await fetch(`${base}${caminho}`, { headers: { Authorization: `Bearer ${Config.bruto('CRM_API_TOKEN')}`, Accept: 'application/json' } });
         if (!r.ok) throw new Error(`CRM respondeu ${r.status}`);
         const j = await r.json();
         return j && j.data !== undefined ? j.data : j;
@@ -244,7 +245,7 @@ function leitoresDoCrm() {
 async function painel(db, tenant, { de, ate, pipeline, agora = new Date(), crm = null } = {}) {
     const p = periodo({ de, ate, agora });
     const avisos = [];
-    const temToken = !!process.env.CRM_API_TOKEN;
+    const temToken = !!Config.texto('CRM_API_TOKEN');
     const leitor = crm || (temToken ? leitoresDoCrm() : null);
     if (!temToken && !crm) avisos.push('Sem o token do CRM: o funil e as propostas não são lidos.');
     const blocos = {

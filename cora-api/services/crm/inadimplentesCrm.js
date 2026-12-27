@@ -11,19 +11,20 @@
  * Estado em crm_inadimplencia: quem já está marcado, para desmarcar depois e não repetir chamadas.
  * Rotina de hora em hora; sem CRM_API_TOKEN, não faz nada.
  */
+const Config = require('../../config');
 let enviar = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviar = f || ((url, opts) => fetch(url, opts)); }
 
-const configurado = () => !!process.env.CRM_API_TOKEN;
-const base = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
-const etiqueta = () => String(process.env.CRM_ETIQUETA_INADIMPLENTE || 'inadimplente').trim().toLowerCase().slice(0, 40);
+const configurado = () => !!Config.texto('CRM_API_TOKEN');
+const base = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
+const etiqueta = () => String(Config.texto('CRM_ETIQUETA_INADIMPLENTE')).trim().toLowerCase().slice(0, 40);
 const chave = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 const LIMITE_POR_RODADA = 40;
 
 async function chamar(metodo, caminho, corpo) {
     const r = await enviar(`${base()}${caminho}`, {
         method: metodo,
-        headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, Accept: 'application/json', ...(corpo ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Authorization: `Bearer ${Config.bruto('CRM_API_TOKEN')}`, Accept: 'application/json', ...(corpo ? { 'Content-Type': 'application/json' } : {}) },
         body: corpo ? JSON.stringify(corpo) : undefined,
     });
     const txt = await r.text().catch(() => '');
