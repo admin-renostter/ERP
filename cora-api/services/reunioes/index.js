@@ -21,7 +21,8 @@ const path = require('path');
 const Ata = require('./ata');
 const Transcricao = require('./transcricao');
 
-const STATUS = ['recebida', 'transcrita', 'aguardando_revisao', 'aprovada', 'enviada_crm', 'erro'];
+const STATUS = ['agendada', 'cancelada', 'recebida', 'transcrita', 'aguardando_revisao', 'aprovada', 'enviada_crm', 'erro'];
+const Meet = require('./googleMeet');
 const MAX_TENTATIVAS = 4;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -104,6 +105,9 @@ function paraTela(r, completo) {
         responsavel: r.responsavel_nome, status: r.status, erro: r.erro, consentimento: !!Number(r.consentimento), com_gravacao: !!r.audio_mime,
         duracao_seg: r.duracao_seg == null ? null : Number(r.duracao_seg), criado_em: r.criado_em, aprovada_em: r.aprovada_em, crm_enviado_em: r.crm_enviado_em,
         crm_link: r.crm_lead_id ? `${crmBase()}/app/kanban?lead=${r.crm_lead_id}` : null,
+        agendada_para: r.agendada_para || null, duracao_prevista_min: r.duracao_prevista_min == null ? null : Number(r.duracao_prevista_min),
+        meet_url: r.meet_url || null, calendar_link: r.calendar_link || null,
+        convidados: (() => { try { return r.convidados_json ? JSON.parse(r.convidados_json) : []; } catch (_) { return []; } })(),
     };
     if (!completo) return base;
     let email = null; try { email = r.email_json ? JSON.parse(r.email_json) : null; } catch (_) { email = null; }
@@ -123,6 +127,66 @@ async function obter(db, { tenant = 'tnt_default', id }) {
     const r = await db.dbGet(`SELECT * FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
     if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
     return paraTela(r, true);
+}
+
+/* ---------- agendamento no Google Agenda (link do Meet) ---------- */
+
+const EMAIL_OK = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
+const listaEmails = (v) => String(v == null ? '' : v).split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+
+/** Cria o evento no Google Agenda com link do Meet e registra a reunião como "agendada". */
+async function agendar(db, { tenant = 'tnt_default', usuario = {}, campos = {}, agora = new Date() } = {}) {
+    if (!Meet.configurada()) throw erro('GOOGLE_NAO_CONFIGURADO', 'O Google ainda não está ligado ao ERP. Peça ao administrador para configurar a conta do Google Agenda.', 503);
+    const titulo = txt(campos.titulo, 200) || 'Reunião comercial';
+    const data = String(campos.data || '');
+    const hora = String(campos.hora || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) throw erro('REUNIAO_DATA', 'Informe a data e a hora da reunião.');
+    const duracao = Math.max(15, Math.min(480, Math.round(Number(campos.duracao_min) || 60)));
+    const inicio = new Date(`${data}T${hora}:00-03:00`);
+    if (Number.isNaN(inicio.getTime())) throw erro('REUNIAO_DATA', 'Data ou hora inválida.');
+    if (inicio.getTime() < agora.getTime() - 5 * 60000) throw erro('REUNIAO_PASSADO', 'Essa data e hora já passaram. Escolha um horário a partir de agora.');
+    const email = String(campos.email_cliente || '').trim().toLowerCase();
+    if (!EMAIL_OK.test(email)) throw erro('REUNIAO_EMAIL', 'Informe o e-mail do cliente para receber o convite com o link do Meet.');
+    const extras = listaEmails(campos.convidados);
+    if (extras.some((e) => !EMAIL_OK.test(e))) throw erro('REUNIAO_EMAIL', 'Algum e-mail dos convidados extras está inválido.');
+    const convidados = [...new Set([email, ...extras])];
+    if (convidados.length > 15) throw erro('REUNIAO_CONVIDADOS', 'No máximo 15 convidados por reunião.');
+    const crmTexto = txt(campos.crm_lead, 500);
+    const lead = leadDoTexto(crmTexto);
+    const contato = lead ? leadDoTexto(campos.crm_contato_id) : null;
+    if (crmTexto && !lead) throw erro('REUNIAO_NEGOCIO', 'Não reconheci o negócio do CRM. Escolha o negócio na busca ou deixe em branco.');
+
+    const id = novoId();
+    const cliente = txt(campos.cliente, 200);
+    const pauta = txt(campos.pauta, 1500);
+    const descricao = [pauta, cliente ? `Cliente: ${cliente}` : null, 'Reunião comercial - Renostter Climatização.'].filter(Boolean).join('\n\n');
+    const ev = await Meet.criarEvento({ titulo, descricao, data, hora, duracaoMin: duracao, convidados, requestId: id });
+    try {
+        await db.dbRun(`INSERT INTO reunioes (id, tenant_id, titulo, cliente, crm_lead_id, crm_contato_id, modalidade, data_reuniao, responsavel_id, responsavel_nome, participantes,
+                consentimento, status, tentativas, agendada_para, duracao_prevista_min, meet_url, calendar_event_id, calendar_link, convidados_json, criado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, ?, ?, 'online', ?, ?, ?, ?, 0, 'agendada', 0, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+            id, tenant, titulo, cliente, lead, contato, data, usuario.id || null, usuario.nome || null, txt(campos.participantes, 1000),
+            inicio, duracao, ev.meetUrl, ev.eventoId, ev.link, JSON.stringify(convidados), agora, agora]);
+    } catch (e) {
+        await Meet.cancelarEvento(ev.eventoId).catch(() => {}); // sem registro no ERP, o convite não pode ficar solto
+        throw e;
+    }
+    await auditar(db, tenant, id, 'agendada', usuario, `Meet para ${data} ${hora}, ${convidados.length} convidado(s)`);
+    return obter(db, { tenant, id });
+}
+
+/** Cancela uma reunião agendada: remove o evento do Google Agenda (os convidados são avisados). */
+async function cancelarAgendamento(db, { tenant = 'tnt_default', id, usuario = {} } = {}) {
+    const r = await db.dbGet(`SELECT status, calendar_event_id FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) throw erro('REUNIAO_NAO_ENCONTRADA', 'Reunião não encontrada.', 404);
+    if (r.status !== 'agendada') throw erro('REUNIAO_STATUS', 'Só dá para cancelar uma reunião que ainda está agendada.', 409);
+    if (r.calendar_event_id) {
+        if (!Meet.configurada()) throw erro('GOOGLE_NAO_CONFIGURADO', 'O Google não está ligado ao ERP agora, então não dá para cancelar o convite. Cancele pelo Google Agenda.', 503);
+        await Meet.cancelarEvento(r.calendar_event_id);
+    }
+    await db.dbRun(`UPDATE reunioes SET status = 'cancelada', atualizado_em = ? WHERE tenant_id = ? AND id = ?`, [new Date(), tenant, id]);
+    await auditar(db, tenant, id, 'cancelada', usuario);
+    return obter(db, { tenant, id });
 }
 
 /** Correção da ata na tela (antes de aprovar). */
@@ -432,4 +496,4 @@ async function retencao(db, { agora = new Date() } = {}) {
     return { audios_apagados: velhos.length, transcricoes_apagadas: (r && (r.changes ?? r.rowCount)) || 0 };
 }
 
-module.exports = { chamarCrm, criar, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };
+module.exports = { chamarCrm, criar, agendar, cancelarAgendamento, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };

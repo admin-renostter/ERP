@@ -4,6 +4,10 @@
  *   GET    /api/reunioes/crm/negocios    ?q= | email, telefone, nome — contatos do CRM e os negócios de cada um
  *   POST   /api/reunioes                 multipart: audio (opcional, só com consentimento) + campos
  *                                        { titulo, cliente, crm_lead, crm_contato_id, modalidade, data, participantes, consentimento, consentimento_como, anotacoes, duracao_seg }
+ *   GET    /api/reunioes/google/status   { configurada } - o Google Agenda está ligado ao ERP?
+ *   POST   /api/reunioes/agendar         { titulo, cliente, email_cliente, convidados?, data, hora, duracao_min?, pauta?, crm_lead?, crm_contato_id? }
+ *                                        cria o evento no Google Agenda com link do Meet e convida o cliente
+ *   POST   /api/reunioes/:id/cancelar-agendamento   cancela o evento e avisa os convidados
  *   GET    /api/reunioes/:id             reunião completa (transcrição e ata)
  *   PUT    /api/reunioes/:id/ata         { ata } correção antes de aprovar
  *   POST   /api/reunioes/:id/aprovar     { ata? } aprova e cria as tarefas no CRM
@@ -45,6 +49,9 @@ router.use(requireRole('admin', 'superadmin'));
 router.get('/', responder((req) => Reunioes.listar(db, { tenant: tenantDe(req) })));
 router.get('/crm/negocios', responder((req) => Reunioes.buscarNegocios({ q: req.query.q, email: req.query.email, telefone: req.query.telefone, nome: req.query.nome })));
 router.post('/', receberAudio, responder((req) => Reunioes.criar(db, { tenant: tenantDe(req), usuario: usuarioDe(req), campos: req.body || {}, arquivo: req.file || null })));
+router.get('/google/status', responder(() => ({ configurada: require('../services/reunioes/googleMeet').configurada() })));
+router.post('/agendar', responder((req) => Reunioes.agendar(db, { tenant: tenantDe(req), usuario: usuarioDe(req), campos: req.body || {} })));
+router.post('/:id/cancelar-agendamento', responder((req) => Reunioes.cancelarAgendamento(db, { tenant: tenantDe(req), id: req.params.id, usuario: usuarioDe(req) })));
 router.get('/:id', responder((req) => Reunioes.obter(db, { tenant: tenantDe(req), id: req.params.id })));
 router.put('/:id/ata', responder((req) => Reunioes.salvarAta(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));
 router.post('/:id/aprovar', responder((req) => Reunioes.aprovar(db, { tenant: tenantDe(req), id: req.params.id, ata: req.body && req.body.ata, usuario: usuarioDe(req) })));

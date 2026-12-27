@@ -728,6 +728,13 @@ const STATEMENTS = [
     `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_enviado_em TIMESTAMPTZ`,
     `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_enviado_para TEXT`,
     `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS email_enviado_por TEXT`,
+    // Reuniões em vídeo (Google Agenda + Meet): reunião agendada pelo ERP
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS agendada_para TIMESTAMPTZ`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS duracao_prevista_min INTEGER`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS meet_url TEXT`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS calendar_event_id TEXT`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS calendar_link TEXT`,
+    `ALTER TABLE reunioes ADD COLUMN IF NOT EXISTS convidados_json TEXT`,
     // Comercial integrado, fase C: cada cliente ligado a todos os seus negócios do CRM (ficha do cliente)
     `CREATE TABLE IF NOT EXISTS cliente_negocios (
         tenant_id TEXT NOT NULL DEFAULT 'tnt_default', cliente_id TEXT NOT NULL, crm_lead_id TEXT NOT NULL, crm_contato_id TEXT,

@@ -129,3 +129,23 @@ Taxas e médias só aparecem com 5 casos ou mais; abaixo disso o painel mostra a
 - **Proposta em rascunho:** ao aprovar uma ata com "O cliente pediu proposta", o ERP cria a proposta no negócio do CRM (`POST /api/v1/proposals`) com os itens do levantamento (ou as linhas do pedido) e **preço em branco**. As condições padrão vêm do CRM. O modelo (PMOC, instalação, corretiva) e os preços ficam com a equipe, no CRM (escolher modelo pela API exige token de gerente). Se o negócio já tem um rascunho aberto, nada é criado. A tarefa "Enviar proposta" avisa que o rascunho já está lá.
 - **E-mail de resumo:** na aprovação, o ERP monta o rascunho (sem IA, a partir da ata aprovada): cumprimento ao cliente, resumo, o que ficou combinado, próximos passos da Renostter e do cliente com prazo, prazo da proposta, próximo contato e assinatura. O destinatário vem do e-mail do contato no CRM. Fica na tela da reunião; a equipe edita e clica em "Enviar e-mail ao cliente" (`POST /api/reunioes/:id/email`). Sai pelo SMTP do ERP; se o SMTP não estiver configurado, nada é marcado como enviado. O envio é registrado no campo "Última reunião (ERP)" do negócio (data, destinatários e assunto). Um envio por reunião.
 - Colunas novas em `reunioes`: `email_json`, `email_enviado_em`, `email_enviado_para`, `email_enviado_por`.
+
+## Reuniões em vídeo com Google Meet - Fase 1: agendar (27/12/2026)
+
+Na tela Reuniões comerciais, o modo **Agendar no Google Meet** cria o evento no Google Agenda com link do Meet, convida o cliente (e quem mais você indicar) e registra a reunião como **Agendada**. Na lista, "Entrar no Meet" abre a chamada e "Cancelar" remove o evento e avisa os convidados. Reuniões agendadas ou canceladas não entram na fila de transcrição nem na contagem de reuniões feitas do painel comercial.
+
+Esta fase **só agenda**. A gravação automática do Meet, a busca do vídeo e a ata automática são a fase 2 (plano "Reuniões comerciais em vídeo"). Enquanto isso, a ata sai de "Enviar um áudio gravado" ou "Sem gravação: anotações".
+
+Endpoints (Admin e Super Admin): `GET /api/reunioes/google/status`, `POST /api/reunioes/agendar`, `POST /api/reunioes/:id/cancelar-agendamento`.
+
+### Ligar o ERP ao Google (uma vez, feito por você)
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie um projeto (ex.: "Renostter ERP") e ative a **Google Calendar API**.
+2. Em "Tela de consentimento OAuth", configure o app. Conta Google Workspace: tipo *Interno*. Conta Gmail comum: tipo *Externo* em modo teste, com a sua conta como usuário de teste (a autorização vence a cada 7 dias nesse modo, então prefira Workspace).
+3. Em "Credenciais", crie um **ID do cliente OAuth** do tipo *App para computador*. Anote o ID e a chave secreta.
+4. No seu computador, na pasta `cora-api`: `GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... node scripts/google-autorizar.js`. Abra o endereço mostrado, entre com a conta que vai organizar as reuniões e aceite. O terminal mostra o **refresh token** uma única vez.
+5. Na VPS, grave os três valores com `erp-segredo` (nunca em chat, e-mail ou repositório) e reinicie o ERP:
+   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`. Opcional: `GOOGLE_CALENDAR_ID` (padrão `primary`, a agenda da conta autorizada).
+6. A tela passa a liberar o modo Agendar. Se a autorização for revogada ou vencer, o ERP avisa na tela; rode o passo 4 de novo.
+
+O convite sai em nome da conta autorizada. Use uma conta da empresa (ex.: comercial@), não uma pessoal.
