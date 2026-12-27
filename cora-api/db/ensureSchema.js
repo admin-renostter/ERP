@@ -999,6 +999,12 @@ const STATEMENTS = [
         precisao REAL, velocidade REAL, registrado_em TIMESTAMP NOT NULL, UNIQUE (rota_id, uid)
     )`,
     `CREATE INDEX IF NOT EXISTS idx_rota_pontos_data ON rota_pontos(registrado_em)`,
+    // Consentimento da localização do técnico: uma linha por aceite (versão do texto, aceite e retirada)
+    `CREATE TABLE IF NOT EXISTS consentimentos_localizacao (
+        id TEXT PRIMARY KEY, tenant_id TEXT DEFAULT 'tnt_default', usuario_id TEXT NOT NULL, versao TEXT NOT NULL,
+        aceito_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, revogado_em TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_consent_loc ON consentimentos_localizacao(tenant_id, usuario_id, versao)`,
 ];
 
 async function ensureSchema(dbRun) {

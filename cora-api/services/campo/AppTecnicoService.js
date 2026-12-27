@@ -15,7 +15,7 @@
  */
 const crypto = require('crypto');
 
-const erro = (msg, status) => Object.assign(new Error(msg), { status: status || 400 });
+const erro = (msg, status, code) => Object.assign(new Error(msg), { status: status || 400 }, code ? { code } : {});
 const UID_RE = /^[A-Za-z0-9_-]{6,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
 const MAX_PONTOS = 200;
@@ -139,8 +139,81 @@ async function rotaDoTecnico(db, ctx, rotaId) {
     return r;
 }
 
-async function iniciarRota(db, ctx, { chamadoId, consentimento } = {}) {
-    if (consentimento !== true) throw erro('Para registrar a rota, confirme a ciência do rastreamento durante o deslocamento.', 400);
+// ---- consentimento da localização: versão do texto, quando o técnico aceitou e quando retirou ----
+// O texto e a versão podem ser trocados sem deploy, em config_sistema (chaves ROTA_CONSENTIMENTO_VERSAO e
+// ROTA_CONSENTIMENTO_ITENS, uma lista JSON de { titulo, texto }). Trocou o texto? Troque a versão junto:
+// quem aceitou outra versão precisa aceitar de novo antes da próxima rota.
+const CONSENTIMENTO_PADRAO = {
+    versao: '1', // o app antigo não enviava versão: vale como 1
+    itens: [
+        { titulo: 'O que é registrado', texto: 'A posição do seu aparelho (latitude, longitude, precisão e velocidade) a cada cerca de 30 metros ou 20 segundos, depois que você tocar em "Iniciar deslocamento".' },
+        { titulo: 'Quando para', texto: 'Quando você tocar em "Cheguei ao cliente". Antes de iniciar e depois de encerrar, sua posição não é registrada. O Android mostra uma notificação fixa enquanto a rota estiver ativa.' },
+        { titulo: 'Para que serve', texto: 'Comprovar o deslocamento até o cliente, calcular os quilômetros e avisar ao cliente que o técnico está a caminho.' },
+        { titulo: 'Quem vê', texto: 'Você e a gestão da Renostter. O cliente vê apenas o aviso de "técnico a caminho", sem o seu trajeto.' },
+        { titulo: 'Por quanto tempo', texto: 'Os pontos detalhados são apagados depois de ' + RETENCAO_DIAS + ' dias. Fica só o resumo da rota: data, distância e duração.' },
+        { titulo: 'Seus direitos', texto: 'Você pode ver os seus dados, pedir correção ou apagamento ao encarregado de dados da Renostter (veja a Política de Privacidade) e retirar este consentimento quando quiser, pelo próprio app.' },
+    ],
+};
+
+async function textoDoConsentimento(db) {
+    let versao = CONSENTIMENTO_PADRAO.versao;
+    let itens = CONSENTIMENTO_PADRAO.itens;
+    try {
+        const v = await db.dbGet(`SELECT valor FROM config_sistema WHERE chave = 'ROTA_CONSENTIMENTO_VERSAO'`);
+        const i = await db.dbGet(`SELECT valor FROM config_sistema WHERE chave = 'ROTA_CONSENTIMENTO_ITENS'`);
+        if (v && String(v.valor).trim()) versao = String(v.valor).trim().slice(0, 40);
+        if (i && i.valor) {
+            const lista = JSON.parse(i.valor);
+            if (Array.isArray(lista) && lista.length && lista.every((x) => x && typeof x.titulo === 'string' && typeof x.texto === 'string')) {
+                itens = lista.map((x) => ({ titulo: x.titulo, texto: x.texto }));
+            }
+        }
+    } catch (e) { /* configuração ilegível: usa o texto padrão */ }
+    return { versao, itens, retencaoDias: RETENCAO_DIAS };
+}
+
+async function consentimentoDe(db, ctx) {
+    const texto = await textoDoConsentimento(db);
+    const ativo = await db.dbGet(
+        `SELECT aceito_em FROM consentimentos_localizacao WHERE tenant_id = ? AND usuario_id = ? AND versao = ? AND revogado_em IS NULL ORDER BY aceito_em DESC LIMIT 1`,
+        [ctx.tenantId, ctx.usuarioId, texto.versao]);
+    return Object.assign({}, texto, { aceito: !!ativo, aceitoEm: ativo ? ativo.aceito_em : null });
+}
+
+async function gravarAceite(db, ctx, versao) {
+    const id = 'cl_' + crypto.randomBytes(8).toString('hex');
+    await db.dbRun(
+        `INSERT INTO consentimentos_localizacao (id, tenant_id, usuario_id, versao, aceito_em) VALUES (?, ?, ?, ?, NOW())`,
+        [id, ctx.tenantId, ctx.usuarioId, versao]);
+}
+
+async function aceitarConsentimento(db, ctx, { versao } = {}) {
+    const atual = await consentimentoDe(db, ctx);
+    if (String(versao || '') !== atual.versao) throw erro('O aviso mudou. Leia a versão atual e confirme de novo.', 409, 'CONSENTIMENTO_VERSAO');
+    if (!atual.aceito) await gravarAceite(db, ctx, atual.versao);
+    return { versao: atual.versao, aceito: true };
+}
+
+// Retirar o consentimento encerra a rota que estiver ativa; os pontos já gravados seguem a regra de retenção
+// (ou o pedido de apagamento ao encarregado).
+async function revogarConsentimento(db, ctx) {
+    await db.dbRun(`UPDATE consentimentos_localizacao SET revogado_em = NOW() WHERE tenant_id = ? AND usuario_id = ? AND revogado_em IS NULL`, [ctx.tenantId, ctx.usuarioId]);
+    await db.dbRun(`UPDATE rotas_tecnico SET status = 'finalizada', fim_em = NOW() WHERE tenant_id = ? AND tecnico_id = ? AND status = 'ativa'`, [ctx.tenantId, ctx.usuarioId]);
+    return { aceito: false };
+}
+
+async function exigirConsentimento(db, ctx, { consentimento, versao }) {
+    const atual = await consentimentoDe(db, ctx);
+    if (atual.aceito) return;
+    const v = versao == null || String(versao) === '' ? '1' : String(versao);
+    if (consentimento === true && v === atual.versao) {
+        await gravarAceite(db, ctx, atual.versao);
+        return;
+    }
+    throw erro('Para registrar a rota, confirme a ciência do rastreamento durante o deslocamento.', 400, 'CONSENTIMENTO_NECESSARIO');
+}
+
+async function iniciarRota(db, ctx, { chamadoId, consentimento, versao } = {}) {
     if (chamadoId) {
         if (!ID_RE.test(String(chamadoId))) throw erro('Chamado inválido.');
         const ch = await db.dbGet('SELECT id, tecnico_id FROM chamados WHERE id = ? AND tenant_id = ? AND COALESCE(deleted, 0) = 0', [chamadoId, ctx.tenantId]);
@@ -148,6 +221,7 @@ async function iniciarRota(db, ctx, { chamadoId, consentimento } = {}) {
         if (ch.tecnico_id !== ctx.usuarioId && !ehAdmin(ctx)) throw erro('Esse chamado não está atribuído a você.', 403);
     }
     const ativa = await db.dbGet(`SELECT * FROM rotas_tecnico WHERE tenant_id = ? AND tecnico_id = ? AND status = 'ativa' ORDER BY inicio_em DESC LIMIT 1`, [ctx.tenantId, ctx.usuarioId]);
+    await exigirConsentimento(db, ctx, { consentimento, versao });
     if (ativa) return { rotaId: ativa.id, jaAtiva: true, inicio: ativa.inicio_em };
     const id = 'rota_' + crypto.randomBytes(8).toString('hex');
     await db.dbRun(
@@ -404,5 +478,6 @@ module.exports = {
     buscarPeca, etiquetarEquipamento, buscarEquipamento, baixarPeca, registrarEntrada, pedidosAbertos,
     listarEquipamentos, gerarEtiquetas,
     iniciarRota, enviarPontos, finalizarRota, rotasDoDia, limparPontosAntigos,
-    _internos: { distanciaKm, haversineM, limpaCodigo, RETENCAO_DIAS },
+    consentimentoDe, aceitarConsentimento, revogarConsentimento,
+    _internos: { distanciaKm, haversineM, limpaCodigo, RETENCAO_DIAS, CONSENTIMENTO_PADRAO },
 };

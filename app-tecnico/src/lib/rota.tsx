@@ -23,12 +23,11 @@ import {
 } from '@/lib/rota-tarefa';
 
 const K_ULTIMA = 'rota_ultima';
-const VERSAO_CIENCIA = 1;
 const LOTE = 150; // o servidor aceita até 200 por envio
 const TIQUE_MS = 10_000;
 
 export type Resumo = { chamadoId: string | null; km: number; pontos: number; fim: string };
-type Resultado = { ok: true } | { ok: false; motivo: string };
+type Resultado = { ok: true } | { ok: false; motivo: string; precisaCiencia?: boolean };
 
 type Ctx = {
   carregado: boolean;
@@ -38,7 +37,8 @@ type Ctx = {
   ciente: boolean;
   semPermissao: boolean;
   ultimaRota: Resumo | null;
-  aceitarCiencia: () => Promise<void>;
+  aceitarCiencia: (versao?: string) => Promise<void>;
+  revogarCiencia: () => Promise<Resultado>;
   iniciar: (chamadoId: string | null) => Promise<Resultado>;
   chegar: () => Promise<Resultado>;
 };
@@ -182,14 +182,14 @@ export function RotaProvider({ children }: { children: ReactNode }) {
     (async () => {
       const [est, cie, ult, pts] = await Promise.all([
         lerJson<EstadoRota | null>(K_ESTADO, null),
-        lerJson<{ versao: number } | null>(K_CIENCIA, null),
+        lerJson<{ versao: string | number } | null>(K_CIENCIA, null),
         lerJson<Resumo | null>(K_ULTIMA, null),
         lerPontos(),
       ]);
       if (!vivo) return;
       ativaRef.current = est;
       setAtiva(est);
-      setCiente(!!cie && cie.versao >= VERSAO_CIENCIA);
+      setCiente(!!cie);
       setUltimaRota(ult);
       setPendentes(pts.length);
       setCarregado(true);
@@ -238,10 +238,26 @@ export function RotaProvider({ children }: { children: ReactNode }) {
   }, [temAtiva, enviarPendentes]);
 
   // ---- ações
-  const aceitarCiencia = useCallback(async () => {
-    await gravarJson(K_CIENCIA, { versao: VERSAO_CIENCIA, em: new Date().toISOString() });
+  // O aceite definitivo mora no ERP (versão do texto + data). Aqui fica só a lembrança de que este aparelho já mostrou o aviso.
+  const aceitarCiencia = useCallback(async (versao?: string) => {
+    await gravarJson(K_CIENCIA, { versao: versao ?? '1', em: new Date().toISOString() });
     setCiente(true);
   }, []);
+
+  // Retirar o consentimento: o ERP encerra a rota ativa e o aparelho descarta o que ainda não subiu.
+  const revogarCiencia = useCallback(async (): Promise<Resultado> => {
+    if (!onlineRef.current) return { ok: false, motivo: 'Sem internet: para retirar o consentimento, conecte-se e tente de novo.' };
+    try {
+      await api('/api/campo/consentimento', { metodo: 'DELETE' });
+    } catch (e) {
+      const motivo = e instanceof ApiError ? e.message : 'Não foi possível retirar o consentimento agora. Tente de novo.';
+      return { ok: false, motivo };
+    }
+    await descartarRota();
+    await apagar(K_CIENCIA);
+    setCiente(false);
+    return { ok: true };
+  }, [descartarRota]);
 
   const iniciar = useCallback(
     async (chamadoId: string | null): Promise<Resultado> => {
@@ -254,14 +270,15 @@ export function RotaProvider({ children }: { children: ReactNode }) {
             : 'Já existe uma rota ativa. Encerre-a antes de iniciar outra.',
         };
       }
-      if (!(await lerJson<{ versao: number } | null>(K_CIENCIA, null))) return { ok: false, motivo: 'Leia e aceite o aviso de rastreamento antes de iniciar.' };
+      const cie = await lerJson<{ versao: string | number } | null>(K_CIENCIA, null);
+      if (!cie) return { ok: false, precisaCiencia: true, motivo: 'Leia e aceite o aviso de rastreamento antes de iniciar.' };
       if (!onlineRef.current) return { ok: false, motivo: 'Sem internet: o deslocamento só pode ser iniciado com sinal. Tente de novo ao ter sinal.' };
       const permissao = await Location.requestForegroundPermissionsAsync();
       if (permissao.status !== 'granted') return { ok: false, motivo: 'Permita o uso da localização para registrar o deslocamento.' };
       try {
         const r = await api<{ rotaId: string; jaAtiva: boolean; inicio: string }>('/api/campo/rota/iniciar', {
           metodo: 'POST',
-          corpo: { chamadoId: chamadoId ?? undefined, consentimento: true },
+          corpo: { chamadoId: chamadoId ?? undefined, consentimento: true, versao: String(cie.versao) },
         });
         const est: EstadoRota = { rotaId: r.rotaId, chamadoId, inicio: r.inicio, modo: 'primeiro-plano' };
         await definirAtiva(est); // a rota precisa existir no aparelho antes de a captura começar
@@ -279,6 +296,11 @@ export function RotaProvider({ children }: { children: ReactNode }) {
         return { ok: true };
       } catch (e) {
         await pararCaptura();
+        if (e instanceof ApiError && e.code === 'CONSENTIMENTO_NECESSARIO') {
+          setCiente(false);
+          await apagar(K_CIENCIA);
+          return { ok: false, precisaCiencia: true, motivo: e.message };
+        }
         return { ok: false, motivo: e instanceof ApiError ? e.message : 'Não foi possível iniciar o deslocamento.' };
       }
     },
@@ -301,8 +323,8 @@ export function RotaProvider({ children }: { children: ReactNode }) {
   }, [definirAtiva, enviarPendentes]);
 
   const valor = useMemo(
-    () => ({ carregado, ativa, pendentes, km, ciente, semPermissao, ultimaRota, aceitarCiencia, iniciar, chegar }),
-    [carregado, ativa, pendentes, km, ciente, semPermissao, ultimaRota, aceitarCiencia, iniciar, chegar],
+    () => ({ carregado, ativa, pendentes, km, ciente, semPermissao, ultimaRota, aceitarCiencia, revogarCiencia, iniciar, chegar }),
+    [carregado, ativa, pendentes, km, ciente, semPermissao, ultimaRota, aceitarCiencia, revogarCiencia, iniciar, chegar],
   );
   return <RotaContext.Provider value={valor}>{children}</RotaContext.Provider>;
 }

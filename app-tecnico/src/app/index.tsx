@@ -15,7 +15,7 @@ export default function MeusChamados() {
   const t = useTema();
   const { usuario, sair } = useAuth();
   const { chamados, geradoEm, fila, avisos, online, sincronizando, atualizando, atualizar, limparAvisos } = useCampo();
-  const { ativa, pendentes } = useRota();
+  const { ativa, pendentes, revogarCiencia } = useRota();
   const { pronta, suportada, decidido, ativa: bioAtiva, ativar, desativar, dispensarConvite } = useBiometria();
 
   const ativarBiometria = useCallback(async () => {
@@ -26,6 +26,26 @@ export default function MeusChamados() {
       Alert.alert('Pronto', 'Da próxima vez, o app pede sua digital ou seu rosto ao abrir.');
     }
   }, [ativar]);
+
+  const retirarConsentimento = useCallback(() => {
+    Alert.alert(
+      'Retirar o consentimento?',
+      'O app para de registrar o seu trajeto e apaga deste aparelho a rota em andamento e os pontos que ainda não foram enviados. Para registrar uma nova rota, você precisará ler e aceitar o aviso de novo. Precisa de internet.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Retirar',
+          style: 'destructive',
+          onPress: () => {
+            void revogarCiencia().then((r) => {
+              if (r.ok) Alert.alert('Consentimento retirado', 'O app não registra mais o seu trajeto.');
+              else Alert.alert('Não foi possível retirar', r.motivo);
+            });
+          },
+        },
+      ],
+    );
+  }, [revogarCiencia]);
 
   // convite único, na primeira vez em que o celular tem digital ou rosto cadastrados
   useEffect(() => {
@@ -92,6 +112,7 @@ export default function MeusChamados() {
         <Faixa key={a.t} tom={a.erro ? 'erro' : 'ok'} texto={a.texto} />
       ))}
       {avisos.length ? <Botao titulo="Limpar avisos" variante="contorno" onPress={limparAvisos} /> : null}
+      <Botao titulo="Retirar meu consentimento da rota" variante="contorno" onPress={retirarConsentimento} />
       {suportada || bioAtiva ? (
         <Botao
           titulo={bioAtiva ? 'Desativar digital ou rosto para abrir o app' : 'Abrir o app com digital ou rosto'}
