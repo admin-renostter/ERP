@@ -15,6 +15,7 @@ const Cand = require('../services/rh/candidaturas');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const rhRouter = require('./rh');
+const Config = require('../config');
 const { falha, carregarVaga, vagaPublica, auditar } = rhRouter._internos;
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => falha(res, e));
 const db = { dbAll, dbGet, dbRun };
@@ -49,7 +50,7 @@ router.get('/vagas/publicas', assinaturaJson, h(async (req, res) => {
 // ─────────────── n8n (Fase 3b): consulta e ações sobre contratos, assinadas com RH_EVENTS_SECRET ───────────────
 const Contratos = require('../services/rh/contratos');
 const assinaturaN8n = (req, res, next) => {
-    try { Integ.verificarAssinatura(req, Integ.sha256hex(req.rawBody || ''), undefined, process.env.RH_EVENTS_SECRET, { marcarAoResponder: res }); next(); }
+    try { Integ.verificarAssinatura(req, Integ.sha256hex(req.rawBody || ''), undefined, Config.bruto('RH_EVENTS_SECRET'), { marcarAoResponder: res }); next(); }
     catch (e) { if (e instanceof RhError) console.warn(`[rh-n8n] ${e.code} ${req.method} ${req.originalUrl}`); falha(res, e); }
 };
 async function contratoN8n(id) {
@@ -70,7 +71,7 @@ router.get('/n8n/contratos/:id', assinaturaN8n, h(async (req, res) => {
             admissao: require('../services/rh/certificacoes').isoData(col.admissao), situacao: col.situacao } : null,
         gestor: gestor ? { nome: gestor.nome, email: gestor.email } : null,
         rh_emails: rh,
-        painel_url: `${process.env.ERP_PUBLIC_URL || 'https://erp.renostter.com'}/admin/rh-colaborador.html?id=${encodeURIComponent(c.colaborador_id)}`,
+        painel_url: `${Config.texto('ERP_PUBLIC_URL')}/admin/rh-colaborador.html?id=${encodeURIComponent(c.colaborador_id)}`,
     } });
 }));
 // fluxo "contratação confirmada": gera o PDF para o RH revisar (só a partir do rascunho)

@@ -2,6 +2,7 @@
  * Avisos por e-mail do fluxo de contrato (Fase 3b). Quem decide QUANDO é o n8n (esperas e lembretes);
  * o ERP decide PARA QUEM e O QUÊ, e envia pelo SMTP dele — o n8n não guarda credencial de e-mail.
  */
+const Config = require('../../config');
 const { enviarEmail } = require('../Mailer');
 const { moldura, esc, primeiroNome } = require('./emails');
 const { destinatariosBase } = require('./alertasCertificacoes');
@@ -170,7 +171,7 @@ async function enviarAviso(db, { contrato, tipo, enviar = enviarEmail, agora = n
     }
     if (!col) return { enviados: 0, ignorado: true, situacao: contrato.situacao };
     const gestor = col.gestor_id ? await db.dbGet(`SELECT COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [col.gestor_id]) : null;
-    const painelUrl = `${process.env.ERP_PUBLIC_URL || 'https://erp.renostter.com'}/admin/rh-colaborador.html?id=${encodeURIComponent(col.id)}`;
+    const painelUrl = `${Config.texto('ERP_PUBLIC_URL')}/admin/rh-colaborador.html?id=${encodeURIComponent(col.id)}`;
     const enviadoEm = contrato.enviado_em ? new Date(contrato.enviado_em) : agora;
     const diasDesdeEnvio = Math.max(0, Math.floor((agora - enviadoEm) / 86400000));
     let rh = null;

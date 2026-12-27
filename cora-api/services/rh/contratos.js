@@ -13,6 +13,7 @@ const { htmlParaPdf } = require('./contratoPdf');
 const { isoData } = require('./certificacoes');
 const Colab = require('./colaboradores');
 const Texto = require('./textoContrato');
+const Config = require('../../config');
 
 const TIPO_POR_CONTRATO = { CLT: 'clt', PJ: 'pj', Freelancer: 'freelancer', Estagio: 'estagio' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -73,8 +74,8 @@ function dadosDoContrato(colaborador, { gestorNome = '' } = {}) {
             ctps: esc(abrir(colaborador.ctps_cifrado) || '______________'),
         },
         empresa: {
-            nome: esc(process.env.COMPANY_NAME || 'Renostter'), cnpj: esc(process.env.COMPANY_CNPJ || '__.___.___/____-__'),
-            endereco: esc(process.env.COMPANY_ADDRESS || ''), cidade: esc(process.env.COMPANY_CITY || 'São Paulo'), estado: esc(process.env.COMPANY_STATE || 'SP'),
+            nome: esc(Config.texto('COMPANY_NAME')), cnpj: esc(Config.texto('COMPANY_CNPJ') || '__.___.___/____-__'),
+            endereco: esc(Config.texto('COMPANY_ADDRESS')), cidade: esc(Config.texto('COMPANY_CITY') || 'São Paulo'), estado: esc(Config.texto('COMPANY_STATE') || 'SP'),
         },
         contrato: extrasDoContrato(colaborador, gestorNome),
         hoje_extenso: `${hoje.getDate()} de ${meses[hoje.getMonth()]} de ${hoje.getFullYear()}`,
@@ -180,11 +181,11 @@ async function enviar(db, { contrato, aprovador, aprovadorEhAdmin, revisado = fa
         contrato = await gerarPdf(db, { contrato, autorId: aprovador.id });
     }
     const at = autentique();
-    if (at.isMock && process.env.NODE_ENV === 'production') {
+    if (at.isMock && Config.emProducao()) {
         throw new RhError('RH_AUTENTIQUE_INDISPONIVEL', 503, 'Assinatura digital não configurada (AUTENTIQUE_TOKEN).');
     }
-    const repNome = process.env.RH_REPRESENTANTE_NOME || aprovador.nome;
-    const repEmail = process.env.RH_REPRESENTANTE_EMAIL || aprovador.email;
+    const repNome = Config.texto('RH_REPRESENTANTE_NOME') || aprovador.nome;
+    const repEmail = Config.texto('RH_REPRESENTANTE_EMAIL') || aprovador.email;
     if (!repEmail) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Defina o representante da empresa (RH_REPRESENTANTE_EMAIL) ou cadastre seu e-mail.');
     const signers = [{ name: col.nome, email: col.email }];
     if (String(repEmail).toLowerCase() !== String(col.email).toLowerCase()) signers.push({ name: repNome, email: repEmail });
