@@ -15,6 +15,7 @@
  */
 const crypto = require('crypto');
 const { sanitizarTexto } = require('../rh/textoContrato');
+const Config = require('../../config');
 
 const MODELO_BASE_SLUG = 'contrato-servicos';
 const LIMITE = 200 * 1024;
@@ -114,10 +115,10 @@ function lerItens(contrato) {
     });
 }
 
-function empresaDoAmbiente(env = process.env) {
+function empresaDoAmbiente(env) {
     return {
-        nome: env.COMPANY_NAME || 'Renostter', cnpj: env.COMPANY_CNPJ || '', endereco: env.COMPANY_ADDRESS || '',
-        cidade: env.COMPANY_CITY || '', estado: env.COMPANY_STATE || '',
+        nome: Config.texto('COMPANY_NAME', env), cnpj: Config.texto('COMPANY_CNPJ', env), endereco: Config.texto('COMPANY_ADDRESS', env),
+        cidade: Config.texto('COMPANY_CITY', env), estado: Config.texto('COMPANY_STATE', env),
     };
 }
 

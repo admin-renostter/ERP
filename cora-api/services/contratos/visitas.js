@@ -9,6 +9,7 @@
  */
 const crypto = require('crypto');
 const Esteira = require('./esteira');
+const Config = require('../../config');
 
 const MESES = { mensal: 1, bimestral: 2, trimestral: 3, semestral: 6, anual: 12 };
 const PADRAO_TIPO = { pmoc: 'mensal', manutencao_preventiva: 'mensal', empresarial: 'mensal', higienizacao: 'trimestral' };
@@ -89,7 +90,7 @@ async function listar(db, tenant, contratoId) {
         contrato: { id: c.id, status: c.status, tipo: c.tipo_contrato },
         config: { frequencia: frequenciaDo(c), frequencia_salva: c.visitas_frequencia || null, padrao_do_tipo: PADRAO_TIPO[c.tipo_contrato] || null, dia: c.visitas_dia || null },
         frequencias: Object.keys(MESES),
-        antecedencia_dias: Number(process.env.CONTRATOS_VISITA_ANTECEDENCIA_DIAS ?? 7),
+        antecedencia_dias: Config.numeroOuNaN('CONTRATOS_VISITA_ANTECEDENCIA_DIAS'),
         equipamentos: await equipamentosDo(db, c),
         visitas: rows.map((v) => ({ id: v.id, data_prevista: iso(v.data_prevista), status: v.status, chamado_id: v.chamado_id, chamado_numero: v.chamado_numero,
             chamado_status: v.chamado_status, tecnico: v.tecnico, realizada_em: v.realizada_em, equipamentos: (() => { try { return JSON.parse(v.equipamentos_json || '[]'); } catch (_) { return []; } })().length })),
@@ -148,7 +149,7 @@ async function rotinaDiaria(db, { agora = new Date() } = {}) {
         WHERE status = 'agendada' AND contrato_id IN (SELECT id FROM contratos WHERE status <> 'Ativo')`, []);
     out.canceladas += r1.changes || 0;
 
-    const antecedencia = Math.max(0, Number(process.env.CONTRATOS_VISITA_ANTECEDENCIA_DIAS ?? 7));
+    const antecedencia = Math.max(0, Config.numeroOuNaN('CONTRATOS_VISITA_ANTECEDENCIA_DIAS'));
     const ate = somaDias(hoje, antecedencia);
     for (const v of await db.dbAll(`SELECT * FROM contrato_visitas WHERE status = 'agendada' AND data_prevista <= ? ORDER BY data_prevista LIMIT 300`, [ate])) {
         await tenta(`chamado ${v.id}`, async () => {

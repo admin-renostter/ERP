@@ -28,6 +28,7 @@ function hashConteudo(titulo, conteudo) { return sha256(`${String(titulo).trim()
 function codigoHash(sigId, codigo) { return sha256(`${sigId}:${codigo}`); }
 function mailerPadrao() { return require('./Mailer'); }
 const Modelos = require('./assinaturasModelos');
+const Config = require('../config');
 
 async function carregar(db, id, tenant) {
     const doc = await db.dbGet(`SELECT * FROM documentos_assinatura WHERE id = ? AND tenant_id = ?`, [id, tenant]);
@@ -524,7 +525,7 @@ async function concluir(db, id, tenant, { agora, mailer } = {}) {
 
 /** Endereço público da página de verificação (o código vai no link, mas a página também aceita digitar). */
 function urlDeVerificacao(codigo) {
-    const base = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+    const base = String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
     return `${base}/crm/verificar.html${codigo ? `?c=${encodeURIComponent(codigo)}` : ''}`;
 }
 

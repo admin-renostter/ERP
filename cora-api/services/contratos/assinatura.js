@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const Esteira = require('./esteira');
 const Modelos = require('./modelos');
+const Config = require('../../config');
 
 const { ESTADOS } = Esteira;
 
@@ -20,8 +21,7 @@ const PRAZO_MAX_DIAS = 90;
 
 /** Prazo padrão (1 a 90 dias) vindo da configuração; inválido volta para 10. */
 function prazoPadrao() {
-    const n = Number(process.env.CONTRATOS_PRAZO_ASSINATURA_DIAS);
-    return Number.isInteger(n) && n >= 1 && n <= PRAZO_MAX_DIAS ? n : PRAZO_DIAS;
+    return Config.inteiro('CONTRATOS_PRAZO_ASSINATURA_DIAS');
 }
 /** Prazo deste contrato: o escolhido no envio, ou o padrão. */
 function prazoDoContrato(c) {
@@ -54,7 +54,7 @@ function erro(codigo, msg, status = 400) {
     return e;
 }
 
-const appUrl = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const appUrl = () => String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
 const portalUrl = () => `${appUrl()}/crm/portal/`;
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -90,7 +90,7 @@ async function usoDoMes(db, agora = new Date()) {
     const ct = await db.dbGet(`SELECT COUNT(*) AS n FROM contrato_eventos WHERE tipo = 'autentique_criado' AND criado_em >= ?`, [desde]);
     let rh = { n: 0 };
     try { rh = await db.dbGet(`SELECT COUNT(*) AS n FROM rh_contratos WHERE enviado_em >= ?`, [desde]); } catch (_) { /* sem RH */ }
-    const limite = Math.max(0, Number(process.env.AUTENTIQUE_LIMITE_MENSAL) || 10);
+    const limite = Math.max(0, Config.naoZero('AUTENTIQUE_LIMITE_MENSAL'));
     const usados = (Number(ct && ct.n) || 0) + (Number(rh && rh.n) || 0);
     return { usados, limite, restam: Math.max(0, limite - usados) };
 }
@@ -310,14 +310,14 @@ async function aceitar(db, { portalUser, clienteId, id, ip = null, userAgent = n
     const rep = c.status === ESTADOS.ENVIADO ? await representantePropria(db) : null;
     if (rep) return aceitarPropria(db, { c, tenant, portalUser, cliente, emailCliente, enviado, rep, ip, userAgent, agora });
     const at = autentique();
-    if (at.isMock && process.env.NODE_ENV === 'production') throw erro('AUTENTIQUE_INDISPONIVEL', 'Assinatura digital indisponível no momento. Fale com a Renostter.', 503);
+    if (at.isMock && Config.emProducao()) throw erro('AUTENTIQUE_INDISPONIVEL', 'Assinatura digital indisponível no momento. Fale com a Renostter.', 503);
     const uso = await usoDoMes(db, agora);
     if (uso.restam <= 0) {
         await Esteira.registrarEvento(db, tenant, id, 'limite_autentique', { nota: `Cliente aceitou, mas o limite mensal da Autentique (${uso.limite}) acabou. Assine em papel ou aguarde o próximo mês.` });
         throw erro('LIMITE_AUTENTIQUE', 'A assinatura digital está temporariamente indisponível. A Renostter foi avisada e entrará em contato.', 503);
     }
-    const repEmail = String(process.env.CONTRATOS_REPRESENTANTE_EMAIL || process.env.RH_REPRESENTANTE_EMAIL || '').trim().toLowerCase();
-    const repNome = process.env.CONTRATOS_REPRESENTANTE_NOME || process.env.RH_REPRESENTANTE_NOME || process.env.COMPANY_NAME || 'Renostter';
+    const repEmail = String(Config.texto('CONTRATOS_REPRESENTANTE_EMAIL') || Config.texto('RH_REPRESENTANTE_EMAIL')).trim().toLowerCase();
+    const repNome = Config.texto('CONTRATOS_REPRESENTANTE_NOME') || Config.texto('RH_REPRESENTANTE_NOME') || Config.texto('COMPANY_NAME');
     if (!EMAIL_RE.test(repEmail)) throw erro('SEM_REPRESENTANTE', 'Assinatura digital indisponível no momento. Fale com a Renostter.', 503);
     const aceite = {
         portal_user_id: portalUser.id, nome: portalUser.nome || null, email: portalUser.email || null,
@@ -415,12 +415,12 @@ async function efeitosDaAtivacao(db, tenant, contrato, origem) {
 
 /* ---------- assinatura própria (dentro do ERP) ---------- */
 
-const EMAILS_REP = () => String(process.env.CONTRATOS_REPRESENTANTE_EMAIL || process.env.RH_REPRESENTANTE_EMAIL || '')
+const EMAILS_REP = () => String(Config.texto('CONTRATOS_REPRESENTANTE_EMAIL') || Config.texto('RH_REPRESENTANTE_EMAIL'))
     .split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
 
 /** Usuário do ERP que assina pela Renostter, ou null (usa a Autentique). */
 async function representantePropria(db) {
-    if (String(process.env.CONTRATOS_ASSINATURA_PROPRIA || 'true').toLowerCase() === 'false') return null;
+    if (String(Config.texto('CONTRATOS_ASSINATURA_PROPRIA')).toLowerCase() === 'false') return null;
     for (const email of EMAILS_REP()) {
         const u = await db.dbGet(
             `SELECT id, COALESCE(nome, name, username) AS nome, email FROM usuarios WHERE LOWER(email) = ? AND excluido_em IS NULL ORDER BY id LIMIT 1`, [email]);

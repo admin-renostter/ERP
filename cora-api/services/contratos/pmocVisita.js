@@ -10,6 +10,7 @@
  * - Portal do cliente: lista e baixa relatórios e ART dos próprios contratos.
  */
 const crypto = require('crypto');
+const Config = require('../../config');
 
 const RESULTADOS = { ok: 'Conforme', corrigido: 'Corrigido na visita', nao_conforme: 'Não conforme', nao_aplica: 'Não se aplica' };
 const ITENS_PADRAO = [
@@ -34,7 +35,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': 
 const quem = (u) => (u && (u.userName || u.nome || u.userId)) || 'equipe';
 
 async function itensDoChecklist(db) {
-    const tipo = process.env.PMOC_CHECKLIST_TIPO || 'Mensal';
+    const tipo = Config.texto('PMOC_CHECKLIST_TIPO');
     const rows = await db.dbAll(`SELECT id, item_descricao, item_categoria FROM checklist_pmoc WHERE tipo_manutencao = ? AND ativo = 1 ORDER BY item_ordem, id`, [tipo]).catch(() => []);
     if (rows.length) return rows.map((r) => ({ chave: `cp${r.id}`, descricao: r.item_descricao, categoria: r.item_categoria || '' }));
     return ITENS_PADRAO.map(([categoria, descricao], i) => ({ chave: `p${i + 1}`, descricao, categoria }));
