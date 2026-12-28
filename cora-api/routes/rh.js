@@ -14,6 +14,7 @@ const ColabDados = require('../services/rh/colaboradoresDados');
 const CertDados = require('../services/rh/certificacoesDados');
 const DesempDados = require('../services/rh/desempenhoDados');
 const CandDados = require('../services/rh/candidatosDados');
+const ContrDados = require('../services/rh/contratosDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -568,12 +569,8 @@ router.post('/banco-talentos/:candidatoId/convidar', soStaff, h(async (req, res)
 }));
 
 // ─────────────────────────── contratos (Fase 3b) ───────────────────────────
-const COLS_CONTRATO = `id, colaborador_id, candidatura_id, template_slug, tipo, situacao, pdf_arquivo_id, assinado_arquivo_id, autentique_link,
-    enviado_em, assinado_em, aprovado_por, ultimo_lembrete_em, erro, created_at, updated_at, origem_id, aditivo_numero, texto_editado_em,
-    CASE WHEN html_personalizado IS NULL THEN 0 ELSE 1 END AS personalizado`;
-
 async function carregarContrato(req, id) {
-    const c = await dbGet(`SELECT * FROM rh_contratos WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
+    const c = await ContrDados.buscarContrato(db, { id, tenantId: tenantOf(req) });
     if (!c) throw new RhError('RH_CONTRATO_NAO_ENCONTRADO', 404, 'Contrato não encontrado.');
     await carregarColaborador(req, c.colaborador_id);
     return c;
@@ -583,12 +580,12 @@ async function carregarContrato(req, id) {
 // Junto: histórico (contrato + aditivos) e dados da ficha que mudaram depois da assinatura.
 router.get('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
-    const todos = await dbAll(`SELECT ${COLS_CONTRATO}, texto_editado_por FROM rh_contratos WHERE colaborador_id = ? ORDER BY created_at DESC`, [c.id]);
+    const todos = await ContrDados.contratosDoColaborador(db, c.id);
     const ctr = todos.find((x) => Contratos.ABERTAS.includes(x.situacao)) || todos.find((x) => x.situacao === 'assinado') || todos[0];
     if (!ctr) return res.json({ success: true, data: null });
     let editadoPor = null;
     if (ctr.texto_editado_por) {
-        const u = await dbGet(`SELECT COALESCE(name, nome) AS nome FROM usuarios WHERE id = ?`, [ctr.texto_editado_por]);
+        const u = await ContrDados.nomeDoUsuario(db, ctr.texto_editado_por);
         editadoPor = u ? u.nome : null;
     }
     const historico = todos.filter((x) => x.situacao === 'assinado' || Contratos.ABERTAS.includes(x.situacao) || x.tipo === 'aditivo').map((x) => ({
@@ -613,28 +610,28 @@ router.put('/contratos/:id/texto', soStaff, h(async (req, res) => {
     if (typeof b.html !== 'string') throw new RhError('RH_TEXTO_INVALIDO', 400, 'Envie o texto do contrato.');
     const r = await Contratos.salvarTexto(db, { contrato: ctr, html: b.html, autorId: req.auditInfo.userId, autorNome: req.auditInfo.userName,
         confirmarCancelamento: b.confirmar_cancelamento === true });
-    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [r.contrato.id]), cancelou_assinatura: r.cancelouAssinatura });
+    res.json({ success: true, data: await ContrDados.contratoPublico(db, r.contrato.id), cancelou_assinatura: r.cancelouAssinatura });
 }));
 
 // Voltar ao modelo padrão (descarta o texto personalizado)
 router.delete('/contratos/:id/texto', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);
     const atual = await Contratos.restaurarModelo(db, { contrato: ctr, autorId: req.auditInfo.userId, autorNome: req.auditInfo.userName });
-    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [atual.id]) });
+    res.json({ success: true, data: await ContrDados.contratoPublico(db, atual.id) });
 }));
 
 // "Alterar contrato" (depois de assinado): cria o termo aditivo
 router.post('/colaboradores/:id/aditivo', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
     const ctr = await Contratos.criarAditivo(db, { colaborador: c, tenantId: tenantOf(req), autorId: req.auditInfo.userId });
-    res.status(201).json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+    res.status(201).json({ success: true, data: await ContrDados.contratoPublico(db, ctr.id) });
 }));
 
 // "Não precisa de aditivo": o RH conferiu que a mudança na ficha não altera o contrato (ex.: correção de digitação)
 router.delete('/colaboradores/:id/contrato/pendencias', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
     const lista = Texto.lerPendencias(c.contrato_pendencias);
-    await dbRun(`UPDATE rh_colaboradores SET contrato_pendencias = NULL WHERE id = ?`, [c.id]);
+    await ContrDados.dispensarPendencias(db, c.id);
     if (lista.length) await auditar(req, 'RH_CONTRATO_PENDENCIAS_DISPENSADAS', 'rh_colaboradores', c.id, { campos: lista.map((p) => p.campo) });
     res.json({ success: true, data: { dispensadas: lista.length } });
 }));
@@ -643,7 +640,7 @@ router.delete('/colaboradores/:id/contrato/pendencias', soStaff, h(async (req, r
 router.post('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
     if (c.situacao !== 'em_admissao') throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'Contrato automático só para colaborador em admissão.');
-    const aberto = await dbGet(`SELECT id FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')`, [c.id]);
+    const aberto = await ContrDados.contratoAbertoDoColaborador(db, c.id);
     if (aberto) throw new RhError('RH_CONTRATO_EXISTENTE', 409, 'Já existe um contrato em andamento para este colaborador.');
     const ctr = await Contratos.criarRascunho(db, { colaborador: c, candidaturaId: c.candidatura_id, tenantId: tenantOf(req) });
     if (!ctr) throw new RhError('RH_CONTRATO_SEM_MODELO', 400, 'Não há modelo automático para este tipo de contrato.');
@@ -653,7 +650,7 @@ router.post('/colaboradores/:id/contrato', soStaff, h(async (req, res) => {
 router.post('/contratos/:id/gerar', soStaff, h(async (req, res) => {
     const ctr = await Contratos.gerarPdf(db, { contrato: await carregarContrato(req, req.params.id), autorId: req.auditInfo.userId });
     await auditar(req, 'RH_CONTRATO_GERADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, modelo: ctr.template_slug });
-    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+    res.json({ success: true, data: await ContrDados.contratoPublico(db, ctr.id) });
 }));
 
 // Aviso de e-mail possivelmente digitado errado (antes de enviar o contrato)
@@ -665,28 +662,28 @@ router.get('/colaboradores/:id/conferir-email', soStaff, h(async (req, res) => {
 
 router.post('/contratos/:id/enviar', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);
-    const eu = await dbGet(`SELECT id, COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [req.auditInfo.userId]);
+    const eu = await ContrDados.aprovador(db, req.auditInfo.userId);
     const r = await Contratos.enviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName }, aprovadorEhAdmin: ehAdmin(req),
         revisado: !!(req.body && req.body.revisado === true) });
     await auditar(req, 'RH_CONTRATO_ENVIADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, signatarios: r.signatarios.length });
-    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+    res.json({ success: true, data: await ContrDados.contratoPublico(db, ctr.id) });
 }));
 
 // Corrigir e reenviar: cancela o documento na Autentique e envia de novo com os dados atuais da ficha
 router.post('/contratos/:id/reenviar', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);
-    const eu = await dbGet(`SELECT id, COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [req.auditInfo.userId]);
+    const eu = await ContrDados.aprovador(db, req.auditInfo.userId);
     const r = await Contratos.reenviar(db, { contrato: ctr, aprovador: eu || { id: req.auditInfo.userId, nome: req.auditInfo.userName },
         aprovadorEhAdmin: ehAdmin(req), autorId: req.auditInfo.userId });
     await auditar(req, 'RH_CONTRATO_ENVIADO', 'rh_contratos', ctr.id, { colaborador: ctr.colaborador_id, signatarios: r.signatarios.length, reenvio: true });
-    res.json({ success: true, data: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) });
+    res.json({ success: true, data: await ContrDados.contratoPublico(db, ctr.id) });
 }));
 
 // Conferir na Autentique (ex.: as duas pessoas assinaram e o aviso não chegou)
 router.post('/contratos/:id/verificar', soStaff, h(async (req, res) => {
     const ctr = await carregarContrato(req, req.params.id);
     const r = await Contratos.verificarNaAutentique(db, { contrato: ctr });
-    res.json({ success: true, data: { ...r, contrato: await dbGet(`SELECT ${COLS_CONTRATO} FROM rh_contratos WHERE id = ?`, [ctr.id]) } });
+    res.json({ success: true, data: { ...r, contrato: await ContrDados.contratoPublico(db, ctr.id) } });
 }));
 
 // Cancelar (antes de assinar): desfaz a contratação como na recusa, sem evento para o n8n
