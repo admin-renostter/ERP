@@ -3,13 +3,14 @@
  *
  * Os valores ficam na tabela config_sistema; segredos (tokens do WhatsApp) são criptografados com
  * a mesma chave dos dados bancários (crypto.js, DB_ENCRYPTION_KEY) e nunca voltam para o navegador.
- * Na partida e a cada gravação, o que está salvo passa por cima de process.env: o resto do código
- * continua lendo process.env.X como antes e a mudança vale na hora, sem reiniciar.
+ * Na partida e a cada gravação, o que está salvo passa por cima do ambiente do processo: o resto do código
+ * continua lendo pelo módulo config/index.js, que lê na hora, e a mudança vale sem reiniciar.
  * O .env segue como padrão: "voltar ao .env" apaga o valor da tela e restaura o do arquivo.
  */
 const crypto = require('crypto');
 const { encrypt, decrypt } = require('../crypto');
 const Auditoria = require('./auditoria');
+const Config = require('../config');
 
 const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 const DOMINIO = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
@@ -44,7 +45,7 @@ const ORIGINAL = {};   // valores do .env na partida (para "voltar ao .env")
 let carregado = false;
 function guardarOriginal() {
     if (carregado) return;
-    for (const k of Object.keys(CHAVES)) ORIGINAL[k] = process.env[k];
+    for (const k of Object.keys(CHAVES)) ORIGINAL[k] = Config.bruto(k);
     carregado = true;
 }
 
@@ -89,7 +90,7 @@ function normalizar(chave, bruto) {
     }
 }
 
-/** Lê o banco e aplica em process.env (partida do servidor). */
+/** Lê o banco e aplica no ambiente do processo (partida do servidor). */
 async function carregar(db) {
     guardarOriginal();
     const linhas = await db.dbAll(`SELECT chave, valor, segredo FROM config_sistema`);
@@ -97,7 +98,7 @@ async function carregar(db) {
     for (const l of linhas) {
         if (!CHAVES[l.chave]) continue;
         try {
-            process.env[l.chave] = Number(l.segredo) ? decrypt(l.valor) : l.valor;
+            Config.definir(l.chave, Number(l.segredo) ? decrypt(l.valor) : l.valor);
             n++;
         } catch (e) {
             console.error(`[config] não consegui ler ${l.chave} (chave de criptografia mudou?): ${e.message}`);
@@ -112,7 +113,7 @@ async function listar(db) {
     const linhas = await db.dbAll(`SELECT chave, atualizado_em, atualizado_por FROM config_sistema`);
     const naTela = new Map(linhas.map((l) => [l.chave, l]));
     return Object.entries(CHAVES).map(([chave, c]) => {
-        const atual = process.env[chave];
+        const atual = Config.bruto(chave);
         const t = naTela.get(chave);
         const origem = t ? 'tela' : (ORIGINAL[chave] ? 'env' : 'padrao');
         return {
@@ -149,7 +150,7 @@ async function salvar(db, valores, usuario = {}) {
         await db.dbRun(`INSERT INTO config_sistema (chave, valor, segredo, atualizado_em, atualizado_por) VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
             ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, segredo = EXCLUDED.segredo, atualizado_em = CURRENT_TIMESTAMP, atualizado_por = EXCLUDED.atualizado_por`,
         [k, segredo ? encrypt(v) : v, segredo ? 1 : 0, usuario.userName || usuario.userId || null]);
-        process.env[k] = v;
+        Config.definir(k, v);
         await auditar(db, usuario, 'config_alterada', k);
     }
     return { salvas: prontos.map(([k]) => k) };
@@ -160,7 +161,7 @@ async function voltarAoEnv(db, chave, usuario = {}) {
     guardarOriginal();
     if (!CHAVES[chave]) throw erro('Configuração não encontrada.', 404);
     await db.dbRun(`DELETE FROM config_sistema WHERE chave = ?`, [chave]);
-    if (ORIGINAL[chave] === undefined) delete process.env[chave]; else process.env[chave] = ORIGINAL[chave];
+    if (ORIGINAL[chave] === undefined) Config.remover(chave); else Config.definir(chave, ORIGINAL[chave]);
     await auditar(db, usuario, 'config_voltou_env', chave);
     return { chave, origem: ORIGINAL[chave] ? 'env' : 'padrao' };
 }
@@ -176,9 +177,9 @@ async function gerarVerifyToken(db, usuario = {}) {
 let http = (...a) => fetch(...a);
 function _usarHttp(f) { http = f || ((...a) => fetch(...a)); }
 async function testarWhatsapp() {
-    const id = process.env.WHATSAPP_PHONE_NUMBER_ID, token = process.env.WHATSAPP_TOKEN;
+    const id = Config.bruto('WHATSAPP_PHONE_NUMBER_ID'), token = Config.bruto('WHATSAPP_TOKEN');
     if (!id || !token) throw erro('Preencha o ID do número e o token antes de testar.');
-    const v = process.env.WHATSAPP_API_VERSION || 'v21.0';
+    const v = Config.texto('WHATSAPP_API_VERSION');
     let r;
     try {
         r = await http(`https://graph.facebook.com/${v}/${id}?fields=display_phone_number,verified_name,quality_rating`, {

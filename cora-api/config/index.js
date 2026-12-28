@@ -208,6 +208,22 @@ const CATALOGO = {
     CRM_WEBHOOK_SECRET: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'CRM', descricao: 'Segredo que assina os webhooks do CRM (vazio recusa todos)' },
     CRM_WEBHOOK_TENANT: { tipo: 'texto', padrao: 'tnt_default', grupo: 'CRM', descricao: 'Empresa (tenant) que recebe as vendas ganhas vindas do CRM' },
     INADIMPLENCIA_DIAS: { tipo: 'acimaDeZero', padrao: 5, grupo: 'Comercial', descricao: 'Dias de atraso para contar o cliente novo como inadimplente no painel comercial' },
+
+    // ---- WhatsApp, Asaas e gateway de cobranca (services/configSistema.js, mensagens.js, pagamentos/gateways.js) ----
+    WHATSAPP_ATIVO: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Liga o envio pelo WhatsApp oficial ("true" liga)' },
+    WHATSAPP_PHONE_NUMBER_ID: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'ID do numero de telefone na Meta' },
+    WHATSAPP_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'WhatsApp', descricao: 'Token permanente do WhatsApp oficial' },
+    WHATSAPP_APP_SECRET: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'WhatsApp', descricao: 'Chave secreta do app da Meta (confere a assinatura do webhook)' },
+    WHATSAPP_VERIFY_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'WhatsApp', descricao: 'Token de verificacao do webhook da Meta' },
+    WHATSAPP_API_VERSION: { tipo: 'texto', padrao: 'v21.0', grupo: 'WhatsApp', descricao: 'Versao da API da Meta' },
+    WHATSAPP_IDIOMA: { tipo: 'texto', padrao: 'pt_BR', grupo: 'WhatsApp', descricao: 'Idioma dos modelos de mensagem' },
+    WHATSAPP_MODELO_VISITA_AGENDADA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
+    WHATSAPP_MODELO_LEMBRETE_VISITA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
+    WHATSAPP_MODELO_COBRANCA_EMITIDA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
+    WHATSAPP_MODELO_NPS_CONVITE: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
+    ASAAS_API_KEY: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Cobranca', descricao: 'Chave da API do Asaas (reserva da cadastrada em Admin > Bancos)' },
+    ASAAS_WEBHOOK_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Cobranca', descricao: 'Token que o Asaas envia no webhook (reserva do cadastrado em Admin > Bancos)' },
+    CONTRATOS_COBRANCA_GATEWAY: { tipo: 'texto', padrao: '', grupo: 'Cobranca', descricao: 'Gateway das cobrancas de contrato: asaas ou cora (vazio escolhe sozinho)' },
 };
 
 function declarada(nome, tipo) {
@@ -283,6 +299,21 @@ function emProducao(env = process.env) {
     return env.NODE_ENV === 'production';
 }
 
+/**
+ * Grava no ambiente (so variavel declarada). E o unico jeito de a tela de Configuracoes mudar um valor
+ * em tempo de execucao: os leitores acima leem na hora, entao a mudanca vale sem reiniciar.
+ */
+function definir(nome, valor, env = process.env) {
+    declarada(nome);
+    env[nome] = valor;
+}
+
+/** Tira a variavel do ambiente (volta ao que o leitor usa quando ela nao existe). */
+function remover(nome, env = process.env) {
+    declarada(nome);
+    delete env[nome];
+}
+
 /** Padrão declarado no catálogo (para `leitor(nome) || padrao(nome)`). */
 function padrao(nome) {
     return declarada(nome).padrao;
@@ -340,4 +371,4 @@ function validar(env = process.env) {
     return avisos;
 }
 
-module.exports = { bruto, texto, numero, positivo, inteiro, naoZero, numeroOuNaN, acimaDeZero, naoNegativo, emProducao, padrao, validar, CATALOGO, TIPOS };
+module.exports = { bruto, texto, numero, positivo, inteiro, naoZero, numeroOuNaN, acimaDeZero, naoNegativo, emProducao, padrao, definir, remover, validar, CATALOGO, TIPOS };

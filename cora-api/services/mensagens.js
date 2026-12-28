@@ -13,6 +13,7 @@
  *       WHATSAPP_API_VERSION (v21.0), WHATSAPP_IDIOMA (pt_BR).
  */
 const crypto = require('crypto');
+const Config = require('../config');
 
 const MODELOS = {
     visita_agendada: {
@@ -46,8 +47,11 @@ function telefoneE164(v) {
     if (d.length === 10 || d.length === 11) d = '55' + d; // DDD + número brasileiro
     return d.length >= 12 && d.length <= 13 && d.startsWith('55') ? d : null;
 }
-function whatsappAtivo() { return process.env.WHATSAPP_ATIVO === 'true' && !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_PHONE_NUMBER_ID; }
-function nomeTemplate(modelo) { return process.env[`WHATSAPP_MODELO_${modelo.toUpperCase()}`] || MODELOS[modelo].template; }
+function whatsappAtivo() { return Config.texto('WHATSAPP_ATIVO') === 'true' && !!Config.texto('WHATSAPP_TOKEN') && !!Config.texto('WHATSAPP_PHONE_NUMBER_ID'); }
+function nomeTemplate(modelo) {
+    const variavel = `WHATSAPP_MODELO_${modelo.toUpperCase()}`; // uma por modelo, todas declaradas no catálogo
+    return Config.texto(variavel) || MODELOS[modelo].template;
+}
 
 let carteiro = (m) => require('./Mailer').enviarEmail(m);
 let http = (...a) => fetch(...a);
@@ -99,15 +103,15 @@ async function enviar(db, { modelo, cliente_id = null, cliente = null, dados = {
 }
 
 async function enviarWhatsapp(msg) {
-    const v = process.env.WHATSAPP_API_VERSION || 'v21.0';
+    const v = Config.texto('WHATSAPP_API_VERSION');
     const params = JSON.parse(msg.parametros_json || '[]');
     const corpo = {
         messaging_product: 'whatsapp', to: msg.destino, type: 'template',
-        template: { name: nomeTemplate(msg.modelo), language: { code: process.env.WHATSAPP_IDIOMA || 'pt_BR' },
+        template: { name: nomeTemplate(msg.modelo), language: { code: Config.texto('WHATSAPP_IDIOMA') },
             components: params.length ? [{ type: 'body', parameters: params.map((t) => ({ type: 'text', text: t || '-' })) }] : [] },
     };
-    const r = await http(`https://graph.facebook.com/${v}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-        method: 'POST', headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+    const r = await http(`https://graph.facebook.com/${v}/${Config.bruto('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
+        method: 'POST', headers: { Authorization: `Bearer ${Config.bruto('WHATSAPP_TOKEN')}`, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -143,7 +147,7 @@ const PALAVRAS_SAIR = /^\s*(sair|parar|pare|stop|cancelar|descadastrar)\s*$/i;
 
 /** Webhook da Meta: verificação (GET) e eventos (POST, assinado com WHATSAPP_APP_SECRET). */
 function verificarAssinatura(rawBody, assinatura) {
-    const segredo = process.env.WHATSAPP_APP_SECRET;
+    const segredo = Config.bruto('WHATSAPP_APP_SECRET');
     if (!segredo || !assinatura || !rawBody) return false;
     const esperado = 'sha256=' + crypto.createHmac('sha256', segredo).update(rawBody).digest('hex');
     const a = Buffer.from(String(assinatura)), b = Buffer.from(esperado);
