@@ -14,7 +14,9 @@
  *   console.log(getStats());  // { total, slow, avgMs, p95Ms, slowest }
  */
 
-const SLOW_THRESHOLD_MS = parseInt(process.env.SLOW_QUERY_THRESHOLD_MS || '100');
+const Config = require('../config');
+
+const SLOW_THRESHOLD_MS = parseInt(Config.texto('SLOW_QUERY_THRESHOLD_MS') || '100');
 const MAX_HISTORY = 200;  // mantém últimas N queries lentas em memória
 
 const stats = {

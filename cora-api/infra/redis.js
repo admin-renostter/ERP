@@ -12,14 +12,15 @@
  */
 
 const redis = require('redis');
+const Config = require('../config');
 
 let _client = null;
 let _available = false;
 let _connecting = false;
 
-const REDIS_URL = process.env.REDIS_URL || process.env.REDIS_CONNECTION_STRING || null;
-const REDIS_PREFIX = (process.env.REDIS_PREFIX || 'renostter:') + (process.env.NODE_ENV || 'dev') + ':';
-const IS_PROD = process.env.NODE_ENV === 'production';
+const REDIS_URL = Config.texto('REDIS_URL') || Config.texto('REDIS_CONNECTION_STRING') || null;
+const REDIS_PREFIX = (Config.texto('REDIS_PREFIX') || 'renostter:') + (Config.texto('NODE_ENV') || 'dev') + ':';
+const IS_PROD = Config.emProducao();
 
 function getRedis() {
     if (_client) return _client;

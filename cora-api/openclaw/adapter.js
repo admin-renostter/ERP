@@ -22,9 +22,10 @@
 
 const { TOOLS } = require('../mcp/tools');
 const axios = require('axios');
+const Config = require('../config');
 
-const RENOSTTER_API_URL = process.env.RENOSTTER_API_URL || 'http://localhost:3000';
-const MCP_SERVICE_TOKEN = process.env.MCP_SERVICE_TOKEN || '';
+const RENOSTTER_API_URL = Config.texto('RENOSTTER_API_URL') || 'http://localhost:3000';
+const MCP_SERVICE_TOKEN = Config.texto('MCP_SERVICE_TOKEN') || '';
 
 /**
  * Converte tools do MCP para o formato de tools do OpenClaw.
@@ -96,7 +97,7 @@ async function executeFromOpenClaw(toolName, args, serviceToken) {
     const { handleToolCall } = require('../mcp/tools');
     const { auditMcpInvocation } = require('../mcp/audit');
 
-    if (serviceToken !== MCP_SERVICE_TOKEN && serviceToken !== process.env.MCP_SERVICE_TOKEN) {
+    if (serviceToken !== MCP_SERVICE_TOKEN && serviceToken !== Config.bruto('MCP_SERVICE_TOKEN')) {
         const e = new Error('Service token inválido');
         e.code = 'AUTH_FAILED';
         throw e;

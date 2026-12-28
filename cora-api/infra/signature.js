@@ -21,12 +21,14 @@
 const fetch = globalThis.fetch;
 const FormData = globalThis.FormData;
 
-const AUTENTIQUE_API_URL = process.env.AUTENTIQUE_API_URL || 'https://api.autentique.com.br/v2/graphql';
-const AUTENTIQUE_TOKEN = process.env.AUTENTIQUE_TOKEN || null;
-const AUTENTIQUE_FOLDER_ID = process.env.AUTENTIQUE_FOLDER_ID || null;
-const IS_SANDBOX = process.env.AUTENTIQUE_SANDBOX === 'true' || process.env.NODE_ENV !== 'production';
+const Config = require('../config');
 
-const IS_PROD = process.env.NODE_ENV === 'production';
+const AUTENTIQUE_API_URL = Config.texto('AUTENTIQUE_API_URL') || 'https://api.autentique.com.br/v2/graphql';
+const AUTENTIQUE_TOKEN = Config.texto('AUTENTIQUE_TOKEN') || null;
+const AUTENTIQUE_FOLDER_ID = Config.texto('AUTENTIQUE_FOLDER_ID') || null;
+const IS_SANDBOX = Config.texto('AUTENTIQUE_SANDBOX') === 'true' || !Config.emProducao();
+
+const IS_PROD = Config.emProducao();
 
 function isSignatureAvailable() {
     return !!AUTENTIQUE_TOKEN;

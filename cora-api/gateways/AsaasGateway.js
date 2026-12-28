@@ -16,6 +16,7 @@
  */
 const crypto = require('crypto');
 const PaymentGatewayInterface = require('./PaymentGatewayInterface');
+const Config = require('../config');
 
 const URLS = { production: 'https://api.asaas.com/v3', sandbox: 'https://api-sandbox.asaas.com/v3' };
 const CICLOS = { monthly: 'MONTHLY', bimonthly: 'BIMONTHLY', quarterly: 'QUARTERLY', semiannual: 'SEMIANNUALLY', annual: 'YEARLY' };
@@ -43,7 +44,7 @@ class AsaasGateway extends PaymentGatewayInterface {
         this.baseUrl = config.baseUrl || URLS[this.ambiente];
         this.apiKey = config.apiKey || null;
         this._fetch = config.fetch || ((...a) => fetch(...a));
-        this._forceMock = !!config.forceMock || (!this.apiKey && process.env.NODE_ENV !== 'production');
+        this._forceMock = !!config.forceMock || (!this.apiKey && !Config.emProducao());
         this.timeoutMs = Number(config.timeoutMs) || 20000;
     }
 

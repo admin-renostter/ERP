@@ -20,15 +20,16 @@
  */
 
 const crypto = require('crypto');
+const Config = require('../config');
 
 // Cache de embeddings (reindexa sob demanda)
 let _index = null; // { entries: [{ id, title, content, embedding }], builtAt }
 
-const EMBEDDING_PROVIDER = process.env.EMBEDDING_PROVIDER || 'openai';
-const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || 'text-embedding-3-small';
-const EMBEDDING_API_KEY = process.env.EMBEDDING_API_KEY || process.env.LLM_API_KEY;
-const RAG_TOP_K = parseInt(process.env.RAG_TOP_K || '4', 10);
-const RAG_MIN_SIMILARITY = parseFloat(process.env.RAG_MIN_SIMILARITY || '0.65', 10);
+const EMBEDDING_PROVIDER = Config.texto('EMBEDDING_PROVIDER') || 'openai';
+const EMBEDDING_MODEL = Config.texto('EMBEDDING_MODEL') || 'text-embedding-3-small';
+const EMBEDDING_API_KEY = Config.bruto('EMBEDDING_API_KEY') || Config.bruto('LLM_API_KEY');
+const RAG_TOP_K = parseInt(Config.texto('RAG_TOP_K') || '4', 10);
+const RAG_MIN_SIMILARITY = parseFloat(Config.texto('RAG_MIN_SIMILARITY') || '0.65', 10);
 
 /**
  * Gera embedding de um texto via API.

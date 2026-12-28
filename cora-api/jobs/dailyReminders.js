@@ -16,10 +16,11 @@
 
 const cron = require('node-cron');
 const ReminderService = require('../services/ReminderService');
+const Config = require('../config');
 
-const CRON_ENABLED = process.env.REMINDERS_CRON_ENABLED !== 'false';
-const REMINDERS_HOUR = parseInt(process.env.REMINDERS_HOUR || '8', 10);
-const REMINDERS_TZ = process.env.TZ || 'America/Sao_Paulo';
+const CRON_ENABLED = Config.texto('REMINDERS_CRON_ENABLED') !== 'false';
+const REMINDERS_HOUR = parseInt(Config.texto('REMINDERS_HOUR') || '8', 10);
+const REMINDERS_TZ = Config.texto('TZ') || 'America/Sao_Paulo';
 
 let scheduled = null;
 

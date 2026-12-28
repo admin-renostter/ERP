@@ -26,14 +26,15 @@
  */
 
 const crypto = require('crypto');
+const Config = require('../config');
 
 // ─── Configuração ───
-const LLM_PROVIDER = process.env.LLM_PROVIDER || 'anthropic';
-const LLM_API_KEY = process.env.LLM_API_KEY || null;
-const LLM_MODEL = process.env.LLM_MODEL || 'claude-sonnet-4-5-20250929';
-const LLM_MAX_TOKENS = parseInt(process.env.LLM_MAX_TOKENS || '4096', 10);
-const LLM_TEMPERATURE = parseFloat(process.env.LLM_TEMPERATURE || '0.3');
-const LLM_DAILY_BUDGET_USD = parseFloat(process.env.LLM_DAILY_BUDGET_USD || '10.00');
+const LLM_PROVIDER = Config.texto('LLM_PROVIDER') || 'anthropic';
+const LLM_API_KEY = Config.texto('LLM_API_KEY') || null;
+const LLM_MODEL = Config.texto('LLM_MODEL') || 'claude-sonnet-4-5-20250929';
+const LLM_MAX_TOKENS = parseInt(Config.texto('LLM_MAX_TOKENS') || '4096', 10);
+const LLM_TEMPERATURE = parseFloat(Config.texto('LLM_TEMPERATURE') || '0.3');
+const LLM_DAILY_BUDGET_USD = parseFloat(Config.texto('LLM_DAILY_BUDGET_USD') || '10.00');
 
 // Preços por 1M tokens (out/2024) — atualizar conforme tabela oficial
 const PRICING = {

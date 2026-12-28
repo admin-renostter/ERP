@@ -15,6 +15,7 @@ const fs = require('fs');
 const https = require('https');
 const crypto = require('crypto');
 const { dbGet, dbRun } = require('../database');
+const Config = require('../config');
 
 const CORA_URLS = {
     stage: 'https://matls-clients.api.stage.cora.com.br',
@@ -25,15 +26,15 @@ class CoraGateway extends PaymentGatewayInterface {
     constructor(config = {}) {
         super(config);
         this.providerName = 'cora';
-        this.env = config.env || process.env.CORA_ENV || 'stage';
-        this.clientId = config.clientId || process.env.CORA_CLIENT_ID;
-        this.certPath = config.certPath || process.env.CORA_CERT_PATH || './certs/certificate.pem';
-        this.keyPath = config.keyPath || process.env.CORA_KEY_PATH || './certs/private-key.key';
+        this.env = config.env || Config.bruto('CORA_ENV') || 'stage';
+        this.clientId = config.clientId || Config.bruto('CORA_CLIENT_ID');
+        this.certPath = config.certPath || Config.texto('CORA_CERT_PATH') || './certs/certificate.pem';
+        this.keyPath = config.keyPath || Config.texto('CORA_KEY_PATH') || './certs/private-key.key';
         this.baseUrl = CORA_URLS[this.env] || CORA_URLS.stage;
 
         // [FIX] O 2º argumento do construtor (forceMock) ativa o modo MOCK
         // sem precisar de cert. Usado por getGateway('mock') em server.js.
-        this._forceMock = config === null || config.forceMock === true || process.env.CORA_FORCE_MOCK === 'true';
+        this._forceMock = config === null || config.forceMock === true || Config.texto('CORA_FORCE_MOCK') === 'true';
         // 2º argumento posicional (`null, true`) — retrocompat com código antigo
         if (arguments.length >= 2 && arguments[1] === true) this._forceMock = true;
 
@@ -57,7 +58,7 @@ class CoraGateway extends PaymentGatewayInterface {
             } catch (error) {
                 // Hotfix Camada 1 (C7): modo MOCK só pode existir fora de produção.
                 // Em produção, falta de cert = bloqueio total (não envia cobrança sem mTLS).
-                if (process.env.NODE_ENV === 'production') {
+                if (Config.emProducao()) {
                     console.error('[Cora mTLS] ✗ Certificados não encontrados em produção — bloqueando operação.');
                     throw new Error(`Certificados mTLS não encontrados (cert: ${this.certPath}, key: ${this.keyPath}). Em produção, é obrigatório ter os arquivos para autenticação.`);
                 }
