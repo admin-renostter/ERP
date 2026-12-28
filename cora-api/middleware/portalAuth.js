@@ -110,7 +110,7 @@ async function portalAuthMiddleware(req, res, next) {
     }
 
     // Carrega dados completos do portal_user
-    const { dbGet } = require('../database');
+    const { dbGet } = require('../db/provedor');
     const user = await dbGet(
         'SELECT id, cliente_id, email, nome, telefone, ativo FROM portal_users WHERE id = ?',
         [payload.portalUserId]

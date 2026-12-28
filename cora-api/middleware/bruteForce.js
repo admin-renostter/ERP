@@ -23,7 +23,7 @@
  *   }
  */
 
-const { dbGet, dbRun } = require('../database');
+const { dbGet, dbRun } = require('../db/provedor');
 const SecurityLogger = require('../services/SecurityLogger');
 
 const MAX_ATTEMPTS = 5;

@@ -15,7 +15,7 @@
  * cria lazy.
  */
 
-const { dbRun, dbAll } = require('../database');
+const { dbRun, dbAll } = require('../db/provedor');
 
 let _tableEnsured = false;
 async function ensureTable() {

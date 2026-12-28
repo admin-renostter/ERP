@@ -132,7 +132,7 @@ async function search(query, options = {}) {
 
     if (!_index) {
         // Lazy: constrói sob demanda
-        const { dbAll } = require('../database');
+        const { dbAll } = require('../db/provedor');
         await buildIndex(dbAll);
     }
     if (!_index || _index.entries.length === 0) {

@@ -3,7 +3,7 @@
 // Cálculo de carga térmica baseado em norma brasileira (ABNT NBR 16401)
 // ═══════════════════════════════════════════════════════════════
 
-const { dbRun, dbGet, dbAll } = require('./database');
+const { dbRun, dbGet, dbAll } = require('./db/provedor');
 // Sprint 13.8: wrappers tenant-aware
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 const { randomUUID } = require('crypto');

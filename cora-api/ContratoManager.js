@@ -11,7 +11,7 @@
  */
 
 const crypto = require('crypto');
-const { dbRun, dbGet, dbAll } = require('./database');
+const { dbRun, dbGet, dbAll } = require('./db/provedor');
 const { dbGetTenant } = require('./infra/tenantAwareDb');
 const Valor = require('./services/contratos/valor');
 

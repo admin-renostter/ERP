@@ -4,7 +4,7 @@
  *   LeadCreated → pontua automaticamente → converte em Cliente
  *   LeadConverted → pubblica evento de domínio
  */
-const db = require('./database');
+const db = require('./db/provedor');
 // Sprint 13.8: wrappers tenant-aware
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 const crypto = require('crypto');

@@ -1,4 +1,4 @@
-const { dbAll, dbRun } = require('./database');
+const { dbAll, dbRun } = require('./db/provedor');
 const NotificationService = require('./NotificationService');
 const WhatsAppService = require('./WhatsAppService');
 
