@@ -9,10 +9,11 @@
  *   - despesas diretas: contas a pagar pagas ligadas ao contrato;
  *   - MRR: valor mensal dos contratos ativos; churn: contrato que saiu de Ativo (contrato_eventos) no mês.
  */
+const Config = require('../config');
 const H = 3600000;
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const mesDe = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 7);
-const custoHora = () => Number(process.env.CUSTO_HORA_TECNICO || 0);
+const custoHora = () => Number(Config.bruto('CUSTO_HORA_TECNICO') || 0);
 
 function periodo({ de, ate, agora = new Date() } = {}) {
     // Sem "ate": até agora + 1 min de folga — o relógio do banco (NOW() dos lançamentos) pode estar

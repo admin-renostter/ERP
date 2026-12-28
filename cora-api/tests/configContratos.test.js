@@ -85,7 +85,7 @@ test('naoZero(): equivale a Number(v) || 10 (limite mensal da Autentique), para 
 
 test('numeroOuNaN(): equivale a Number(v ?? padrao): so o ausente usa o padrao, vazio vale 0 e texto vira NaN', () => {
     const nomes = Object.keys(Config.CATALOGO).filter((n) => Config.CATALOGO[n].tipo === 'numeroOuNaN');
-    assert.equal(nomes.length, 4, 'multa, juros, antecedencia da cobranca e da visita');
+    assert.equal(nomes.length, 5, 'multa, juros, antecedencia da cobranca e da visita, e as horas do sabado na agenda');
     for (const nome of nomes) {
         for (const v of VALORES) {
             mesmo(um(nome, v, () => Config.numeroOuNaN(nome)), Number(v ?? Config.CATALOGO[nome].padrao), `${nome}=${rotulo(v)}`);

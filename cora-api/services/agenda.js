@@ -12,6 +12,7 @@
  *   - ao agendar um chamado, o técnico vira o responsável e o cliente recebe aviso (e-mail; WhatsApp quando ligado).
  */
 const crypto = require('crypto');
+const Config = require('../config');
 
 const TIPOS = ['atendimento', 'visita', 'bloqueio'];
 const ABERTOS = ['agendado', 'em_andamento'];
@@ -26,8 +27,8 @@ function horasDoDia(dataISO, jornada = null) {
     const dow = new Date(`${dataISO}T12:00:00-03:00`).getUTCDay();
     const feriado = require('./chamados/horarioComercial').feriados(Number(dataISO.slice(0, 4))).has(dataISO);
     if (feriado || dow === 0) return 0;
-    const dia = jornada || Number(process.env.AGENDA_HORAS_DIA ?? 8);
-    if (dow === 6) return Math.min(Number(process.env.AGENDA_HORAS_SABADO ?? 4), dia);
+    const dia = jornada || Number(Config.bruto('AGENDA_HORAS_DIA') ?? Config.padrao('AGENDA_HORAS_DIA'));
+    if (dow === 6) return Math.min(Config.numeroOuNaN('AGENDA_HORAS_SABADO'), dia);
     return dia;
 }
 
