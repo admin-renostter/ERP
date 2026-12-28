@@ -13,6 +13,7 @@ const express = require('express');
 const router = express.Router();
 const { executeFromOpenClaw, toOpenClawTools, generateOpenClawConfigYaml } = require('../openclaw/adapter');
 const { TOOLS } = require('../mcp/tools');
+const Config = require('../config');
 
 // ─── Auth helper ───
 function authenticateServiceToken(req, res, next) {
@@ -59,7 +60,7 @@ router.post('/exec', authenticateServiceToken, async (req, res) => {
  * GET /mcp/tools — lista tools disponíveis (formato OpenClaw-ready)
  */
 router.get('/tools', (req, res) => {
-    const baseUrl = process.env.RENOSTTER_API_URL || `${req.protocol}://${req.get('host')}`;
+    const baseUrl = Config.texto('RENOSTTER_API_URL') || `${req.protocol}://${req.get('host')}`;
     const tools = toOpenClawTools(baseUrl);
     res.json({
         success: true,
@@ -74,7 +75,7 @@ router.get('/tools', (req, res) => {
  * GET /mcp/openclaw.yaml — gera config OpenClaw para o admin copiar
  */
 router.get('/openclaw.yaml', (req, res) => {
-    const baseUrl = process.env.RENOSTTER_API_URL || `${req.protocol}://${req.get('host')}`;
+    const baseUrl = Config.texto('RENOSTTER_API_URL') || `${req.protocol}://${req.get('host')}`;
     const yaml = generateOpenClawConfigYaml(baseUrl);
     res.type('text/yaml').send(yaml);
 });

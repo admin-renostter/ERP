@@ -22,6 +22,7 @@ const express = require('express');
 const router = express.Router();
 const { dbGet, dbAll } = require('../database');
 const { getRedis, isRedisAvailable } = require('../infra/redis');
+const Config = require('../config');
 
 const startedAt = new Date();
 let lastCheckOk = { db: false, redis: false, lastChecked: null };
@@ -61,7 +62,7 @@ router.get('/live', (req, res) => {
             heap_mb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
         },
         node: process.version,
-        env: process.env.NODE_ENV,
+        env: Config.bruto('NODE_ENV'),
     });
 });
 
@@ -85,7 +86,7 @@ router.get('/ready', async (req, res) => {
         status: allOk ? 'ready' : 'not_ready',
         checks,
         uptime_s: Math.floor((Date.now() - startedAt.getTime()) / 1000),
-        version: process.env.APP_VERSION || 'dev',
+        version: Config.texto('APP_VERSION') || 'dev',
     });
 });
 
@@ -103,8 +104,8 @@ router.get('/', async (req, res) => {
             database: dbOk ? 'ok' : 'down',
             redis: redisOk ? 'ok' : (isRedisAvailable() ? 'down' : 'not_configured'),
         },
-        version: process.env.APP_VERSION || 'dev',
-        environment: process.env.NODE_ENV,
+        version: Config.texto('APP_VERSION') || 'dev',
+        environment: Config.bruto('NODE_ENV'),
     });
 });
 

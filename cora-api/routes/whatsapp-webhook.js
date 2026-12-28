@@ -7,11 +7,12 @@
 const express = require('express');
 const db = require('../database');
 const Mensagens = require('../services/mensagens');
+const Config = require('../config');
 
 const router = express.Router();
 
 router.get('/', (req, res) => {
-    const ok = req.query['hub.mode'] === 'subscribe' && process.env.WHATSAPP_VERIFY_TOKEN && req.query['hub.verify_token'] === process.env.WHATSAPP_VERIFY_TOKEN;
+    const ok = req.query['hub.mode'] === 'subscribe' && Config.bruto('WHATSAPP_VERIFY_TOKEN') && req.query['hub.verify_token'] === Config.bruto('WHATSAPP_VERIFY_TOKEN');
     if (!ok) return res.sendStatus(403);
     res.status(200).send(String(req.query['hub.challenge'] || ''));
 });

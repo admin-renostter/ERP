@@ -24,8 +24,9 @@
  */
 
 const { DEFAULT_TENANT_ID } = require('../services/TenantService');
+const Config = require('../config');
 
-const GRACE_PERIOD_DAYS = parseInt(process.env.TENANT_EXPIRATION_GRACE_DAYS || '3', 10);
+const GRACE_PERIOD_DAYS = parseInt(Config.texto('TENANT_EXPIRATION_GRACE_DAYS') || '3', 10);
 
 function isExpired(dataExpiracao) {
     if (!dataExpiracao) return false;

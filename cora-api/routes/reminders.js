@@ -15,6 +15,7 @@ const router = express.Router();
 const { requireRole } = require('../middleware/authJWT');
 const ReminderService = require('../services/ReminderService');
 const dailyRemindersCron = require('../jobs/dailyReminders');
+const Config = require('../config');
 
 // As 4 rotas abaixo (run-daily, signature, renewals, boletos) disparam o
 // ReminderService para TODAS as empresas de uma vez só (o serviço não é
@@ -123,8 +124,8 @@ router.get('/status', requireRole('admin', 'superadmin', 'financeiro'), async (r
         success: true,
         cron: {
             enabled: dailyRemindersCron.CRON_ENABLED,
-            hour: parseInt(process.env.REMINDERS_HOUR || '8', 10),
-            timezone: process.env.TZ || 'America/Sao_Paulo',
+            hour: parseInt(Config.texto('REMINDERS_HOUR') || '8', 10),
+            timezone: Config.texto('TZ') || 'America/Sao_Paulo',
         },
         lastRun,
         pending,

@@ -32,6 +32,7 @@
 
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const Config = require('../config');
 
 // SECURITY HARDENING 2 — V09: prefixo do jti para distinguir tokens de outros sistemas
 // no unlikely caso de colisão de IDs (não esperado, mas defensivo)
@@ -40,16 +41,16 @@ const JTI_PREFIX = 'ren-';
 // SECURITY FIX V08/V19: whitelist hardcoded de algoritmos
 // Nunca aceitar 'none' ou outros algoritmos fracos
 const ALLOWED_JWT_ALGS = ['HS256', 'HS384', 'HS512'];
-const JWT_ALG = ALLOWED_JWT_ALGS.includes(process.env.JWT_ALGO)
-    ? process.env.JWT_ALGO
+const JWT_ALG = ALLOWED_JWT_ALGS.includes(Config.bruto('JWT_ALGO'))
+    ? Config.bruto('JWT_ALGO')
     : 'HS256';
-if (process.env.JWT_ALGO && !ALLOWED_JWT_ALGS.includes(process.env.JWT_ALGO)) {
-    console.warn(`[Auth] JWT_ALGO="${process.env.JWT_ALGO}" não está na whitelist. Usando HS256.`);
+if (Config.bruto('JWT_ALGO') && !ALLOWED_JWT_ALGS.includes(Config.bruto('JWT_ALGO'))) {
+    console.warn(`[Auth] JWT_ALGO="${Config.bruto('JWT_ALGO')}" não está na whitelist. Usando HS256.`);
 }
 
 // SECURITY FIX V17: TTL reduzido para 15min (era 2h)
-const ACCESS_TOKEN_TTL = process.env.JWT_ACCESS_TTL || '15m';
-const REFRESH_TOKEN_TTL = process.env.JWT_REFRESH_TTL || '7d';
+const ACCESS_TOKEN_TTL = Config.texto('JWT_ACCESS_TTL') || '15m';
+const REFRESH_TOKEN_TTL = Config.texto('JWT_REFRESH_TTL') || '7d';
 
 // Rotas que NÃO exigem JWT (públicas)
 const PUBLIC_PATHS = new Set([
@@ -82,13 +83,13 @@ const CUSTOM_AUTH_PATHS = [
 ];
 
 function getAuthMode() {
-    return process.env.AUTH_MODE || (process.env.NODE_ENV === 'production' ? 'jwt' : 'legacy');
+    return Config.texto('AUTH_MODE') || (Config.emProducao() ? 'jwt' : 'legacy');
 }
 
 function getJwtSecret() {
-    const secret = process.env.JWT_SECRET;
+    const secret = Config.bruto('JWT_SECRET');
     if (!secret) {
-        if (process.env.NODE_ENV === 'production') {
+        if (Config.emProducao()) {
             throw new Error(
                 '[Auth] JWT_SECRET não configurado em produção. ' +
                 'Defina a env var (≥ 32 bytes) e reinicie. Veja SECURITY.md.'
@@ -130,9 +131,9 @@ function getJwtSecret() {
  */
 function getJwtSecrets() {
     const current = getJwtSecret();
-    const previous = process.env.JWT_SECRET_PREVIOUS || null;
+    const previous = Config.texto('JWT_SECRET_PREVIOUS') || null;
     if (previous) {
-        if (process.env.NODE_ENV === 'production') {
+        if (Config.emProducao()) {
             console.log('[Auth] JWT key rotation ATIVA — tolerância para secret anterior: JWT_SECRET_PREVIOUS definido');
         }
     }
@@ -324,7 +325,7 @@ function authMiddleware(req, res, next) {
     if (authMode === 'legacy' || authMode === 'dual') {
         const legacy = readLegacyHeaders(req);
         if (legacy) {
-            if (authMode === 'legacy' && process.env.NODE_ENV === 'production') {
+            if (authMode === 'legacy' && Config.emProducao()) {
                 console.error('[Auth] LEGACY auth em produção — isso é uma falha de segurança.');
                 return res.status(500).json({ success: false, error: 'Auth mode misconfigured' });
             }
