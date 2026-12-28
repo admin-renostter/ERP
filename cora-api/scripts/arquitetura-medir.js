@@ -60,8 +60,14 @@ function medir() {
     telasComFetchDireto: telas.filter((f) => /fetch\(/.test(ler(f))).length,
   };
   // So informativos (nao entram na catraca): o menor nao e necessariamente melhor.
+  // Fase 2: arquivos (fora o proprio barramento) que publicam ou ouvem eventos por services/eventos.js. O caminho do
+  // require e resolvido a partir do arquivo, para nao contar o services/rh/eventos.js (fila de saida do RH para o n8n).
+  const barramento = path.join(API, 'services', 'eventos');
+  const usaBarramento = (f) => f !== barramento + '.js'
+    && [...ler(f).matchAll(/require\((['"`])(\.[^'"`]*)\1\)/g)]
+      .some((m) => path.resolve(path.dirname(f), m[2]).replace(/\.js$/, '') === barramento);
   const informativos = {
-    arquivosQuePublicamEventos: todosApi.filter((f) => /EventEmitter|\.emit\(|eventBus/.test(ler(f))).length,
+    arquivosQueUsamEventos: todosApi.filter(usaBarramento).length,
     sqlNosServicos: servicos.reduce((s, f) => s + conta(ler(f), SQL), 0),
     linhasDoDatabaseJs: linhas(ler(path.join(API, 'database.js'))),
     migracoesVersionadas: fs.existsSync(path.join(RAIZ, 'migrations')) ? fs.readdirSync(path.join(RAIZ, 'migrations')).length : 0,

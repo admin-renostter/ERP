@@ -9,13 +9,13 @@
     "telasComFetchDireto": 60
   },
   "informativos": {
-    "arquivosQuePublicamEventos": 0,
+    "arquivosQueUsamEventos": 0,
     "sqlNosServicos": 1061,
     "linhasDoDatabaseJs": 1750,
     "migracoesVersionadas": 1,
-    "arquivosDeTeste": 125,
+    "arquivosDeTeste": 126,
     "telasTotal": 84
   },
   "medidoEm": "2026-12-28",
-  "commit": "cbb2b00"
+  "commit": "8c0dc89"
 }
