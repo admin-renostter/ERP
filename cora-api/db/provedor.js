@@ -46,6 +46,12 @@ module.exports = {
     dbGet: (...args) => obterBanco().dbGet(...args),
     dbAll: (...args) => obterBanco().dbAll(...args),
     dbRun: (...args) => obterBanco().dbRun(...args),
+    // so o banco PostgreSQL tem transacao
+    transacao: (...args) => {
+        const banco = obterBanco();
+        if (typeof banco.transacao !== 'function') throw new Error('[db/provedor] este banco nao tem transacao (so o PostgreSQL tem)');
+        return banco.transacao(...args);
+    },
     close: (...args) => obterBanco().close(...args),
     get driver() { return obterBanco().driver; },
 };

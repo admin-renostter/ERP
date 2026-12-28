@@ -261,6 +261,37 @@ async function dbAll(sql, params = []) {
 }
 
 /**
+ * Roda `fn` numa transação, numa conexão só: BEGIN, fn(tx), COMMIT. Qualquer erro desfaz tudo (ROLLBACK) e é repassado.
+ *
+ * `tx` tem dbGet/dbAll/dbRun com a mesma forma do banco, mas todos na MESMA conexão. Para travar linhas e evitar duas
+ * pessoas alterando o mesmo registro ao mesmo tempo, use `SELECT ... FOR UPDATE` dentro de `fn`.
+ * Não grave auditoria dentro da transação: uma falha ali aborta a transação inteira; audite depois do COMMIT.
+ */
+async function transacao(fn) {
+    const client = await pool.connect();
+    const pronto = (sql) => adaptSqliteToPostgres(convertPlaceholders(sql));
+    const tx = {
+        dbGet: async (sql, params = []) => (await client.query(pronto(sql), params)).rows[0],
+        dbAll: async (sql, params = []) => (await client.query(pronto(sql), params)).rows,
+        dbRun: async (sql, params = []) => {
+            const res = await client.query(pronto(sql), params);
+            return { lastID: null, changes: res.rowCount || 0, rows: res.rows };
+        },
+    };
+    try {
+        await client.query('BEGIN');
+        const resultado = await fn(tx);
+        await client.query('COMMIT');
+        return resultado;
+    } catch (e) {
+        try { await client.query('ROLLBACK'); } catch (_) { /* a conexão já caiu: o banco desfaz sozinho */ }
+        throw e;
+    } finally {
+        client.release();
+    }
+}
+
+/**
  * Fecha o pool (usar em scripts de migração / shutdown).
  */
 async function close() {
@@ -275,6 +306,7 @@ module.exports = {
     dbRun,
     dbGet,
     dbAll,
+    transacao,
     close,
     adaptSqliteToPostgres,
     convertPlaceholders,
