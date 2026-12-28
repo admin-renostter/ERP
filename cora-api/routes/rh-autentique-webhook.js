@@ -10,8 +10,9 @@
  */
 const express = require('express');
 const crypto = require('crypto');
-const db = require('../database');
+const db = require('../db/provedor');
 const Contratos = require('../services/rh/contratos');
+const IntegDados = require('../services/rh/integracaoDados');
 const Config = require('../config');
 
 const router = express.Router();
@@ -48,7 +49,7 @@ router.post('/', async (req, res, next) => {
         const { tipo, candidatos, urlAssinado } = lerEvento(req);
         let contrato = null;
         for (const id of candidatos) {
-            contrato = await db.dbGet(`SELECT * FROM rh_contratos WHERE autentique_id = ?`, [id]);
+            contrato = await IntegDados.contratoPorAutentiqueId(db, id);
             if (contrato) break;
         }
         if (!contrato) {

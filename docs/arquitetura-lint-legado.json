@@ -109,12 +109,6 @@
     "cora-api/routes/reunioes.js": [
       "importa-database"
     ],
-    "cora-api/routes/rh-autentique-webhook.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/rh-integracao.js": [
-      "importa-database"
-    ],
     "cora-api/routes/saude.js": [
       "importa-database"
     ],
