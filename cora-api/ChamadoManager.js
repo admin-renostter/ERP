@@ -12,6 +12,7 @@
 
 const crypto = require('crypto');
 const { dbRun, dbGet, dbAll } = require('./db/provedor');
+const Eventos = require('./services/eventos');
 // Sprint 13.8: wrappers tenant-aware
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 
@@ -185,6 +186,13 @@ class ChamadoManager {
 
         await this._logGarantia(id, usuarioId, 'Resolução',
             `Chamado resolvido — garantia até ${dataGarantiaFim.toLocaleDateString('pt-BR')} (${diasPadrao} dias)`);
+
+        // Fase 2.2: o fato ja esta gravado; quem reage (contratos: visita realizada e relatorio PMOC) escuta o evento.
+        // publicar() nunca lanca: um ouvinte com erro vai para a auditoria e nao desfaz a resolucao.
+        await Eventos.publicar({ dbRun }, 'chamado.resolvido', {
+            chamadoId: id, tenantId: chamado.tenant_id || null, tecnicoId: chamado.tecnico_id || null,
+            usuarioId: usuarioId || null, origem: 'legado', em: dataConclusao,
+        });
 
         return this.buscarChamado(id);
     }
