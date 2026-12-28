@@ -1,7 +1,7 @@
 {
   "indicadores": {
     "sqlNasRotas": 225,
-    "arquivosQueImportamDatabase": 46,
+    "arquivosQueImportamDatabase": 45,
     "copiasDoInsertDeAuditoria": 1,
     "servicosQueLeemProcessEnv": 0,
     "arquivosQueLeemProcessEnv": 0,
@@ -13,9 +13,9 @@
     "sqlNosServicos": 1100,
     "linhasDoDatabaseJs": 1750,
     "migracoesVersionadas": 1,
-    "arquivosDeTeste": 142,
+    "arquivosDeTeste": 143,
     "telasTotal": 84
   },
   "medidoEm": "2026-12-28",
-  "commit": "6ef7753"
+  "commit": "d22360f"
 }

@@ -100,9 +100,6 @@
     "cora-api/routes/pmoc-visitas.js": [
       "importa-database"
     ],
-    "cora-api/routes/portal.js": [
-      "importa-database"
-    ],
     "cora-api/routes/problemas.js": [
       "importa-database"
     ],
