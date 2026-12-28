@@ -88,7 +88,7 @@ test('GET /: repassa os filtros da consulta e responde com o total da pagina', a
     assert.deepEqual(r.body.data, ALL_TENANT);
     assert.equal(chamadas.length, 1);
     assert.equal(chamadas[0].via, 'dbAllTenant');
-    assert.ok(chamadas[0].sql.includes('WHERE status = ? AND tipo_contrato = ? ORDER BY c.created_at DESC LIMIT ? OFFSET ?'), chamadas[0].sql);
+    assert.ok(chamadas[0].sql.includes('WHERE c.status = ? AND c.tipo_contrato = ? ORDER BY c.created_at DESC LIMIT ? OFFSET ?'), chamadas[0].sql);
     assert.deepEqual(chamadas[0].params, ['Ativo', 'pmoc', 10, 20]);
 });
 

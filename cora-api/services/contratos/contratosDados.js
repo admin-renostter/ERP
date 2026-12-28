@@ -22,15 +22,19 @@ const CAMPOS_EDITAVEIS = ['titulo', 'valor_mensal', 'valor_anual', 'frequencia_c
     'renovacao_automatica', 'qtd_equipamentos_inclusos', 'percentual_desconto',
     'sla_resposta_horas', 'sla_resolucao_horas', 'status', 'data_inicio', 'data_fim', 'observacoes'];
 
-/** Lista contratos com o cliente, com filtros opcionais e paginacao. */
+/**
+ * Lista contratos com o cliente, com filtros opcionais e paginacao.
+ * Toda coluna de filtro leva o prefixo `c.` (a tabela de contratos): a consulta faz JOIN com `clientes`,
+ * que no Postgres tambem tem a coluna `status`, e sem o prefixo o banco recusa o filtro por coluna ambigua.
+ */
 async function listar(db, { cliente_id, status, tipo, dataInicio, dataFim, limit = 100, offset = 0 } = {}) {
     const where = [];
     const params = [];
-    if (cliente_id) { where.push('cliente_id = ?'); params.push(cliente_id); }
-    if (status) { where.push('status = ?'); params.push(status); }
-    if (tipo) { where.push('tipo_contrato = ?'); params.push(tipo); }
-    if (dataInicio) { where.push('data_inicio >= ?'); params.push(dataInicio); }
-    if (dataFim) { where.push('data_fim <= ?'); params.push(dataFim); }
+    if (cliente_id) { where.push('c.cliente_id = ?'); params.push(cliente_id); }
+    if (status) { where.push('c.status = ?'); params.push(status); }
+    if (tipo) { where.push('c.tipo_contrato = ?'); params.push(tipo); }
+    if (dataInicio) { where.push('c.data_inicio >= ?'); params.push(dataInicio); }
+    if (dataFim) { where.push('c.data_fim <= ?'); params.push(dataFim); }
     const sql = `SELECT c.*, cl.nome as cliente_nome, cl.cnpj as cnpj_cpf, cl.email as cliente_email, cl.telefone as cliente_telefone
                  FROM contratos c
                  LEFT JOIN clientes cl ON cl.id = c.cliente_id
