@@ -19,6 +19,8 @@ async function criarChamado(status = 'Aberto', tecnico = 'u_cp1') {
     return id;
 }
 const linha = (id) => db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [id]);
+// jsonb volta como objeto e text volta como string: le os dois do mesmo jeito
+const lerJson = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 
 before(async () => {
     if (!disponivel) return;
@@ -47,7 +49,7 @@ T('ciclo PG: resolver grava status, conclusao e garantia, audita e publica o fat
     assert.ok(Number(c.dias_garantia) > 0);
     assert.equal(fatos.length, 1); assert.equal(fatos[0].f.chamadoId, id); assert.equal(fatos[0].temDbAll, true);
     const aud = await db.dbGet(`SELECT detalhes_json FROM logs_auditoria WHERE acao = 'status_chamado' AND entidade_id = ?`, [id]);
-    assert.deepEqual([JSON.parse(aud.detalhes_json).de, JSON.parse(aud.detalhes_json).para], ['Em Andamento', 'Resolvido']);
+    assert.deepEqual([lerJson(aud.detalhes_json).de, lerJson(aud.detalhes_json).para], ['Em Andamento', 'Resolvido']);
 });
 
 T('ciclo PG: duas mudancas de status ao mesmo tempo, so uma vence e a outra volta 409', async () => {
@@ -80,7 +82,7 @@ T('ciclo PG: transferir troca o tecnico, deixa o comentario interno e a auditori
     assert.equal((await linha(id)).tecnico_id, 'u_cp2');
     const com = await db.dbGet(`SELECT texto, interno, dados_json FROM chamado_comentarios WHERE chamado_id = ?`, [id]);
     assert.match(com.texto, /Tec Dois/); assert.equal(Number(com.interno), 1);
-    assert.equal(JSON.parse(com.dados_json).tipo, 'transferencia');
+    assert.equal(lerJson(com.dados_json).tipo, 'transferencia');
     const aud = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'transferir_chamado' AND entidade_id = ?`, [id]);
     assert.equal(Number(aud.n), 1);
     const h = await Ciclo.historico(db, admin, id);
