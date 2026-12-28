@@ -449,9 +449,29 @@
             if (hint) hint.style.display = v ? 'block' : 'none';
         }
 
-        function changeStatus() {
+        async function changeStatus() {
             const t = db.find('tickets', currentDetailId); if (!t) return;
-            const newStatus = document.getElementById('detailStatusSelect').value;
+            const seletor = document.getElementById('detailStatusSelect');
+            const newStatus = seletor.value;
+            const fechando = ['resolvido', 'fechado'].includes(newStatus) && !['resolvido', 'fechado'].includes(t.status);
+            // Fase 3.4: a pergunta do estoque vem antes de qualquer gravacao; cancelar nao pode deixar rastro (aviso ao cliente, status).
+            if (fechando && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) {
+                seletor.value = t.status; return;
+            }
+            // Fase 3.4: o servidor confere a tabela de transicoes, avisa se alguem mexeu antes, audita e publica "chamado resolvido".
+            // Se ele recusar, nada muda aqui. Se nao responder (sem rede, sem sessao), a tela segue pelo caminho de sempre.
+            const mapa = window.dbRemote && window.dbRemote.map;
+            const de = mapa && mapa.statusUiParaDb ? mapa.statusUiParaDb(t.status) : null;
+            const para = mapa && mapa.statusUiParaDb ? mapa.statusUiParaDb(newStatus) : null;
+            if (window.ChamadosApi && de && para && de !== para) {
+                const r = await ChamadosApi.mudarStatus(t.id, para, ChamadosApi.vistoSeguro(de));
+                if (r.bloqueado) {
+                    toast('Status não alterado', r.mensagem, 'error');
+                    seletor.value = t.status;
+                    if (r.codigo === 'CONFLITO' && window.dbRemote && window.dbRemote.recarregar) { window.dbRemote.recarregar(); loadKpis(); renderTable(); }
+                    return;
+                }
+            }
             const update = { status: newStatus };
             if (['resolvido', 'fechado'].includes(newStatus) && !t.closedAt) update.closedAt = new Date().toISOString();
             // Fire CSAT notification to client (only once)
@@ -470,12 +490,12 @@
                 });
                 logAudit('ticket_resolved', `Chamado ${t.num} marcado como ${newStatus} por ${session.name}`);
             }
-            const fechando = ['resolvido', 'fechado'].includes(newStatus) && !['resolvido', 'fechado'].includes(t.status);
-            if (fechando && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) {
-                document.getElementById('detailStatusSelect').value = t.status; return;
+            try { db.update('tickets', t.id, update); } catch (e) {
+                // o aviso de erro ja foi dado; se o servidor chegou a mudar o status, a tela volta a refletir o que ele tem
+                if (window.dbRemote && window.dbRemote.recarregar) window.dbRemote.recarregar();
+                loadKpis(); renderTable(); return;
             }
-            db.update('tickets', currentDetailId, update);
-            if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
+            if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', t.id), session);
             toast('Status atualizado', TICKET_STATUS[newStatus]?.label, 'success');
             loadKpis(); renderTable();
             if (window.updateTicketBadge) window.updateTicketBadge();
