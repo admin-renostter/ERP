@@ -164,7 +164,7 @@
       <td>${badgeTicketStatus(t.status)}</td>
       <td>${badgePriority(t.priority)}</td>
       <td class="td-muted" style="font-size:0.8rem">${t.assignedName ? esc(t.assignedName) : '<span style="color:var(--text-muted)">—</span>'}</td>
-      <td>${renderSLABar(t)}</td>
+      <td data-sla-id="${esc(t.id)}">${renderSLABar(t)}</td>
       <td class="td-muted">${fmt.relative(t.createdAt)}</td>
     </tr>`;
             }).join('') : `<tr><td colspan="10"><div class="empty-state"><h4>Nenhum chamado encontrado</h4></div></td></tr>`;
@@ -173,6 +173,9 @@
             document.getElementById('paginInfo').textContent = `${Math.min(start + 1, data.length)}–${Math.min(start + PER_PAGE, data.length)} de ${data.length}`;
             document.getElementById('paginBtns').innerHTML = Array.from({ length: pages }, (_, i) => `<button class="page-btn ${i + 1 === currentPage ? 'active' : ''}" data-on-click="currentPage=${i + 1};renderTable()">${i + 1}</button>`).join('');
             updatePillCounts();
+            // Fase 3.3: troca a barra de SLA de cada linha pela do servidor (contrato, horario comercial, pausa).
+            // Se o servidor nao responder, a barra local desenhada acima continua valendo.
+            if (window.ChamadosApi) ChamadosApi.aplicarNaLista(document.getElementById('ticketsTable'));
         }
 
         // ─── Ticket Detail ───

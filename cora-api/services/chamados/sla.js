@@ -226,12 +226,35 @@ async function resumo(db, tenant, { dias = 30, agora = new Date() } = {}) {
     };
 }
 
-async function doChamado(db, tenant, id, { agora = new Date() } = {}) {
-    const ch = await db.dbGet(`SELECT * FROM chamados WHERE id = ? AND COALESCE(tenant_id, ?) = ?`, [id, tenant, tenant]);
-    if (!ch) { const e = new Error('Chamado não encontrado.'); e.status = 404; e.code = 'NAO_ENCONTRADO'; throw e; }
+/** Situação do SLA de um chamado já lido do banco: a mesma conta para a ficha de um chamado e para a lista. */
+function slaDaLinha(ch, agora) {
     if (ch.sla_estado === 'nao_aplica') return { aplica: false, motivo: 'Visita preventiva agendada pelo contrato.' };
     if (!ch.sla_resposta_ate) return { aplica: true, calculado: false };
     return { aplica: true, calculado: true, contrato_id: ch.sla_contrato_id, tolerancia_horas: ch.sla_tolerancia_horas == null ? null : Number(ch.sla_tolerancia_horas), critico: critico(ch.prioridade), ...situacaoAgora(ch, agora) };
 }
 
-module.exports = { rotina, resumo, doChamado, situacaoAgora, regraDoChamado, tolerancia, _usarMailer };
+async function doChamado(db, tenant, id, { agora = new Date() } = {}) {
+    const ch = await db.dbGet(`SELECT * FROM chamados WHERE id = ? AND COALESCE(tenant_id, ?) = ?`, [id, tenant, tenant]);
+    if (!ch) { const e = new Error('Chamado não encontrado.'); e.status = 404; e.code = 'NAO_ENCONTRADO'; throw e; }
+    return slaDaLinha(ch, agora);
+}
+
+const ID_LISTA_RE = /^[A-Za-z0-9_-]{2,64}$/;
+const MAX_LISTA = 200;
+
+/**
+ * SLA de vários chamados de uma vez (a lista da tela mostra uma página inteira). Devolve { [id]: situação };
+ * id inexistente, de outra empresa ou excluído simplesmente não aparece. Mais de 200 ids de uma vez volta 400.
+ */
+async function dosChamados(db, tenant, ids, { agora = new Date() } = {}) {
+    const lista = [...new Set((Array.isArray(ids) ? ids : []).map((i) => String(i).trim()).filter((i) => ID_LISTA_RE.test(i)))];
+    if (lista.length > MAX_LISTA) { const e = new Error(`Peça no máximo ${MAX_LISTA} chamados por vez.`); e.status = 400; e.code = 'LISTA_GRANDE'; throw e; }
+    if (!lista.length) return {};
+    const marcas = lista.map(() => '?').join(', ');
+    const linhas = await db.dbAll(`SELECT * FROM chamados WHERE id IN (${marcas}) AND COALESCE(tenant_id, ?) = ? AND COALESCE(deleted, 0) = 0`, [...lista, tenant, tenant]);
+    const out = {};
+    for (const ch of linhas) out[ch.id] = slaDaLinha(ch, agora);
+    return out;
+}
+
+module.exports = { rotina, resumo, doChamado, dosChamados, situacaoAgora, regraDoChamado, tolerancia, _usarMailer };
