@@ -1,7 +1,7 @@
 {
   "indicadores": {
-    "sqlNasRotas": 235,
-    "arquivosQueImportamDatabase": 47,
+    "sqlNasRotas": 225,
+    "arquivosQueImportamDatabase": 46,
     "copiasDoInsertDeAuditoria": 1,
     "servicosQueLeemProcessEnv": 0,
     "arquivosQueLeemProcessEnv": 0,
@@ -10,12 +10,12 @@
   },
   "informativos": {
     "arquivosQueUsamEventos": 7,
-    "sqlNosServicos": 1091,
+    "sqlNosServicos": 1100,
     "linhasDoDatabaseJs": 1750,
     "migracoesVersionadas": 1,
-    "arquivosDeTeste": 140,
+    "arquivosDeTeste": 142,
     "telasTotal": 84
   },
   "medidoEm": "2026-12-28",
-  "commit": "ff22fc4"
+  "commit": "6ef7753"
 }
