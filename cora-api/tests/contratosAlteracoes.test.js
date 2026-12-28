@@ -141,7 +141,9 @@ T('reajuste: Admin aprova, cliente é avisado e o valor muda na data; IPCA negat
 });
 
 T('termo sem resposta em 15 dias expira; contrato não ativo não recebe alteração', async () => {
-    const a = await Alt.criar(db, TN, 'CT-V', { tipo: 'renovacao' }, ANA);
+    // relogio fixo: criar() usa a data real por padrao e empurra a vigencia para hoje quando ela ja passou,
+    // entao sem isso o teste so valia ate o dia 27/12/2026
+    const a = await Alt.criar(db, TN, 'CT-V', { tipo: 'renovacao' }, ANA, { agora: new Date('2026-12-17T12:00:00Z') });
     assert.equal(a.depois.data_fim, '2027-12-26');
     assert.equal(a.vigencia_em, '2026-12-27');
     await Alt.aprovar(db, TN, a.id, BETO, { agora: AGORA });
