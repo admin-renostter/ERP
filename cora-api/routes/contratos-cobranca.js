@@ -5,7 +5,7 @@
  *   POST /api/contratos/:id/cobranca/pausar     { motivo }
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Cobranca = require('../services/contratos/cobranca');
 

@@ -5,7 +5,7 @@
  * Detalhes: services/crm/vendaGanha.js e docs/CRM-INTEGRACAO.md.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const Venda = require('../services/crm/vendaGanha');
 const Config = require('../config');
 

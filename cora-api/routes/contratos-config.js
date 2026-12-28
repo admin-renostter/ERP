@@ -14,7 +14,7 @@
  * *Super Admin aprova qualquer versao; Admin so a que nao escreveu.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Catalogo = require('../services/contratos/catalogo');
 const Modelos = require('../services/contratos/modelos');

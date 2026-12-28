@@ -17,7 +17,8 @@
  *   GET  /api/contratos/:id/documento/:tipo         PDF guardado: enviado | assinado
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
+const AssinaturaDados = require('../services/contratos/assinaturaDados');
 const { requireRole } = require('../middleware/authJWT');
 const Catalogo = require('../services/contratos/catalogo');
 const Modelos = require('../services/contratos/modelos');
@@ -72,7 +73,7 @@ router.post('/rascunho', EQUIPE, rota(async (req, tenant, usuario) => {
 
 /** Painel + situacao da assinatura digital (documentos guardados e uso do plano gratis da Autentique). */
 async function comAssinatura(p) {
-    const docs = await db.dbAll('SELECT tipo, nome, tamanho, criado_em FROM contrato_documentos WHERE contrato_id = ? ORDER BY criado_em', [p.contrato.id]);
+    const docs = await AssinaturaDados.documentosDoContrato(db, p.contrato.id);
     let aceite = null;
     try { aceite = p.contrato.aceite_json ? JSON.parse(p.contrato.aceite_json) : null; } catch { aceite = null; }
     return { ...p, assinatura: { documentos: docs || [], aceite, uso: await Assinatura.usoDoMes(db), prazoDias: Assinatura.prazoDoContrato(p.contrato), prazoPadrao: Assinatura.prazoPadrao() } };

@@ -4,7 +4,7 @@
  *   POST /api/contratos/:id/visitas/configurar   { frequencia: mensal|bimestral|trimestral|semestral|anual|nenhuma, dia: 1..28 }
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Visitas = require('../services/contratos/visitas');
 
