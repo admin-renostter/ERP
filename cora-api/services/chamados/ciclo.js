@@ -1,0 +1,200 @@
+'use strict';
+/**
+ * Ciclo de vida do chamado no servidor (Fase 3, PR 3.2 do plano de melhoria continua).
+ *
+ * Os chamados ja ficam na tabela `chamados` (a tela grava em /api/crm/chamados), mas as regras do ciclo estavam espalhadas:
+ * a tela aceitava qualquer mudanca de status, a regra da garantia existia em tres copias (ChamadoManager, CampoService e
+ * routes/crm.js) e o fato `chamado.resolvido` so era publicado pelo legado e pelo app do tecnico: resolver pela tela nao
+ * fechava a visita do contrato nem gerava o relatorio PMOC. Aqui ficam, num lugar so:
+ *
+ *   - quais mudancas de status sao validas (e quais so o admin pode fazer);
+ *   - o inicio da garantia na primeira resolucao;
+ *   - a publicacao de `chamado.resolvido` depois de gravar;
+ *   - a transferencia entre tecnicos, com comentario interno no chamado;
+ *   - o historico do chamado (status, transferencias, reabertura), lido da auditoria.
+ *
+ * O servico recebe o banco como argumento e nao conhece Express. A troca de status usa um UPDATE condicionado ao status
+ * visto (se outra pessoa mexeu antes, volta 409 em vez de sobrescrever).
+ */
+const crypto = require('crypto');
+const Auditoria = require('../auditoria');
+const Eventos = require('../eventos');
+
+const STATUS = ['Aberto', 'Em Andamento', 'Aguardando Peça', 'Resolvido', 'Fechado', 'Cancelado', 'Reaberto', 'Em Garantia'];
+const FINAIS = ['Fechado', 'Cancelado'];
+const TRANSICOES = {
+    'Aberto': ['Em Andamento', 'Aguardando Peça', 'Resolvido', 'Cancelado'],
+    'Em Andamento': ['Aberto', 'Aguardando Peça', 'Resolvido', 'Cancelado'],
+    'Aguardando Peça': ['Aberto', 'Em Andamento', 'Resolvido', 'Cancelado'],
+    'Resolvido': ['Fechado', 'Em Andamento', 'Reaberto'],
+    'Fechado': ['Reaberto'],
+    'Cancelado': ['Aberto'],
+    'Reaberto': ['Em Andamento', 'Aguardando Peça', 'Resolvido', 'Cancelado'],
+    'Em Garantia': ['Em Andamento', 'Resolvido', 'Cancelado'],
+};
+// voltar atras em chamado concluido ou cancelado e decisao do escritorio, nao do tecnico
+const SO_ADMIN = new Set(['Resolvido>Reaberto', 'Fechado>Reaberto', 'Cancelado>Aberto']);
+const ADMINS = ['superadmin', 'admin'];
+const EQUIPE = [...ADMINS, 'financeiro', 'tech'];
+const ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
+const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'excluir_chamado'];
+
+function erro(status, mensagem, codigo, extra) {
+    return Object.assign(new Error(mensagem), { status, code: codigo }, extra || {});
+}
+const papelDe = (ctx) => (ctx && (ctx.papel === 'tecnico' ? 'tech' : ctx.papel)) || '';
+const ehAdmin = (ctx) => ADMINS.includes(papelDe(ctx));
+const tenantDe = (ctx) => (ctx && ctx.tenantId) || 'tnt_default';
+const json = (s) => { try { return s ? (typeof s === 'object' ? s : JSON.parse(s)) : {}; } catch (_) { return {}; } };
+
+async function carregar(db, ctx, id) {
+    if (!ID_RE.test(String(id || ''))) throw erro(400, 'Chamado inválido.', 'CHAMADO_INVALIDO');
+    const ch = await db.dbGet(`SELECT * FROM chamados WHERE id = ? AND tenant_id = ? AND COALESCE(deleted, 0) = 0`, [id, tenantDe(ctx)]);
+    if (!ch) throw erro(404, 'Chamado não encontrado.', 'CHAMADO_NAO_ENCONTRADO');
+    return ch;
+}
+
+/** Tecnico so mexe no chamado dele; o escritorio (admin) mexe em qualquer um. */
+function exigirDono(ctx, ch) {
+    if (ehAdmin(ctx)) return;
+    if (papelDe(ctx) === 'tech' && ch.tecnico_id && ch.tecnico_id === ctx.usuarioId) return;
+    throw erro(403, 'Você só pode alterar chamados atribuídos a você.', 'SEM_PERMISSAO');
+}
+
+/** A garantia comeca na primeira vez que o chamado e resolvido. Uma regra so, usada por todos os caminhos. */
+async function garantiaDaResolucao(db, agora = new Date()) {
+    let dias = 90;
+    try {
+        const r = await db.dbGet(`SELECT valor FROM configuracoes_garantia WHERE nome = 'dias_padrao_garantia'`);
+        dias = parseInt(r && r.valor, 10) || 90;
+    } catch (_) { /* tabela ainda nao existe: usa o padrao */ }
+    return {
+        data_conclusao: agora.toISOString(),
+        data_garantia_fim: new Date(agora.getTime() + dias * 86400000).toISOString(),
+        dias_garantia: dias,
+    };
+}
+
+/**
+ * Publica o fato da resolucao. Quem resolve (tela, app, legado, esta API) chama o mesmo ponto.
+ * Nunca lanca: um ouvinte com erro vai para a auditoria e nao desfaz a resolucao.
+ */
+async function publicarResolvido(db, ctx, ch, { origem, em }) {
+    await Eventos.publicar(db, 'chamado.resolvido', {
+        chamadoId: ch.id, tenantId: ch.tenant_id || tenantDe(ctx), tecnicoId: ch.tecnico_id || null,
+        usuarioId: ctx.usuarioId || null, origem, em,
+    });
+}
+
+/**
+ * Muda o status de um chamado seguindo a tabela de transicoes.
+ * p = { id, para, statusVisto?, origem? }. Devolve { chamado, de, para, semMudanca, sla }.
+ */
+async function mudarStatus(db, ctx, p) {
+    const para = String((p && p.para) || '');
+    if (!STATUS.includes(para)) throw erro(400, `Status inválido. Use: ${STATUS.join(', ')}.`, 'STATUS_INVALIDO');
+    const ch = await carregar(db, ctx, p.id);
+    exigirDono(ctx, ch);
+    const de = ch.status;
+    if (p.statusVisto && p.statusVisto !== de) {
+        throw erro(409, `O chamado já está em "${de}": alguém o alterou antes de você.`, 'CONFLITO', { statusAtual: de });
+    }
+    if (para === de) return { chamado: ch, de, para, semMudanca: true };
+    if (!(TRANSICOES[de] || []).includes(para)) {
+        throw erro(409, `Não é possível passar de "${de}" para "${para}". Permitido: ${(TRANSICOES[de] || []).join(', ') || 'nenhum'}.`, 'TRANSICAO_INVALIDA', { statusAtual: de });
+    }
+    if (SO_ADMIN.has(`${de}>${para}`) && !ehAdmin(ctx)) {
+        throw erro(403, `Só o escritório pode passar um chamado de "${de}" para "${para}".`, 'SEM_PERMISSAO');
+    }
+
+    const agora = new Date();
+    const sets = ['status = ?', 'updated_at = CURRENT_TIMESTAMP'];
+    const params = [para];
+    const primeiraResolucao = para === 'Resolvido' && !ch.data_conclusao;
+    if (primeiraResolucao) {
+        const g = await garantiaDaResolucao(db, agora);
+        sets.push('data_conclusao = ?', 'data_garantia_fim = ?', 'dias_garantia = ?');
+        params.push(g.data_conclusao, g.data_garantia_fim, g.dias_garantia);
+    }
+    if (para === 'Resolvido') {
+        const dados = json(ch.dados_json);
+        if (!dados.closedAt) dados.closedAt = agora.toISOString();
+        dados.status = 'resolvido';
+        sets.push('dados_json = ?'); params.push(JSON.stringify(dados));
+    }
+    const r = await db.dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ? AND status = ?`, [...params, ch.id, tenantDe(ctx), de]);
+    if (!r || !r.changes) throw erro(409, 'O chamado foi alterado por outra pessoa. Atualize a tela e tente de novo.', 'CONFLITO');
+
+    const origem = (p && p.origem) || 'api';
+    await Auditoria.registrar(db, {
+        acao: 'status_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',
+        entidade: 'chamado', entidadeId: ch.id, detalhes: { de, para, origem },
+    });
+    if (para === 'Resolvido') await publicarResolvido(db, ctx, ch, { origem, em: agora.toISOString() });
+
+    const chamado = await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]);
+    return { chamado, de, para, semMudanca: false, sla: await slaDe(db, ctx, ch.id) };
+}
+
+/** Situacao do prazo (SLA) do chamado; nunca derruba a resposta principal. */
+async function slaDe(db, ctx, id) {
+    try { return await require('./sla').doChamado(db, tenantDe(ctx), id); } catch (_) { return null; }
+}
+
+/**
+ * Passa o chamado para outro tecnico. p = { id, paraTecnicoId, motivo }.
+ * O motivo e obrigatorio, vira comentario interno no chamado e vai para o historico.
+ */
+async function transferir(db, ctx, p) {
+    const paraId = String((p && p.paraTecnicoId) || '');
+    if (!ID_RE.test(paraId)) throw erro(400, 'Informe para quem transferir.', 'DESTINO_INVALIDO');
+    const motivo = String((p && p.motivo) || '').trim().slice(0, 500);
+    if (motivo.length < 3) throw erro(400, 'Informe o motivo da transferência.', 'MOTIVO_OBRIGATORIO');
+    const ch = await carregar(db, ctx, p.id);
+    exigirDono(ctx, ch);
+    if (FINAIS.includes(ch.status)) throw erro(409, `Chamado ${ch.status.toLowerCase()} não pode ser transferido.`, 'CHAMADO_ENCERRADO');
+    if (ch.tecnico_id === paraId) throw erro(400, 'O chamado já está com esse técnico.', 'MESMO_TECNICO');
+
+    const alvo = await db.dbGet(`SELECT id, name, nome, role, ativo FROM usuarios WHERE id = ?`, [paraId]);
+    const ativo = alvo && !(alvo.ativo === 0 || alvo.ativo === false || alvo.ativo === '0');
+    if (!alvo || !ativo || !['tech', 'tecnico', 'admin', 'superadmin'].includes(alvo.role)) {
+        throw erro(400, 'Esse usuário não pode receber chamados (inexistente, inativo ou sem perfil de técnico).', 'DESTINO_INVALIDO');
+    }
+    const nomeAlvo = alvo.name || alvo.nome || alvo.id;
+
+    const r = await db.dbRun(
+        `UPDATE chamados SET tecnico_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND COALESCE(tecnico_id, '') = ?`,
+        [paraId, ch.id, tenantDe(ctx), ch.tecnico_id || '']);
+    if (!r || !r.changes) throw erro(409, 'O chamado foi alterado por outra pessoa. Atualize a tela e tente de novo.', 'CONFLITO');
+
+    const de = ch.tecnico_id || null;
+    const cid = 'cm_' + crypto.createHash('sha256').update(`${ch.id}:${paraId}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 14);
+    await db.dbRun(
+        `INSERT INTO chamado_comentarios (id, chamado_id, autor_id, autor_nome, autor_papel, texto, interno, dados_json, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        [cid, ch.id, ctx.usuarioId || '', ctx.nome || '', ctx.papel || '',
+            `Chamado transferido para ${nomeAlvo}. Motivo: ${motivo}`, JSON.stringify({ tipo: 'transferencia', de, para: paraId }), tenantDe(ctx)]);
+    await Auditoria.registrar(db, {
+        acao: 'transferir_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',
+        entidade: 'chamado', entidadeId: ch.id, detalhes: { de, para: paraId, motivo },
+    });
+    require('../PushService').avisarSemErro(db, paraId, {
+        titulo: 'Chamado transferido para você', texto: [ch.numero, ch.titulo].filter(Boolean).join(' · ').slice(0, 160),
+        url: 'tech/tickets.html', tag: 'chamado-' + ch.id,
+    });
+    return { chamado: await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]), de, para: paraId, paraNome: nomeAlvo };
+}
+
+/** Linha do tempo do chamado (criacao, status, transferencias, reabertura), da mais antiga para a mais nova. */
+async function historico(db, ctx, id) {
+    const ch = await carregar(db, ctx, id);
+    if (!EQUIPE.includes(papelDe(ctx))) throw erro(403, 'Seu perfil não pode ver o histórico do chamado.', 'SEM_PERMISSAO');
+    if (papelDe(ctx) === 'tech' && ch.tecnico_id !== ctx.usuarioId) throw erro(403, 'Você só vê o histórico dos seus chamados.', 'SEM_PERMISSAO');
+    const linhas = await db.dbAll(
+        `SELECT user_id, user_name, acao, detalhes_json, created_at FROM logs_auditoria
+         WHERE entidade = 'chamado' AND entidade_id = ? AND acao IN (${ACOES_HISTORICO.map(() => '?').join(', ')})
+         ORDER BY created_at ASC, id ASC LIMIT 500`, [ch.id, ...ACOES_HISTORICO]);
+    return linhas.map((l) => ({ em: l.created_at, acao: l.acao, usuarioId: l.user_id, usuarioNome: l.user_name, detalhes: json(l.detalhes_json) }));
+}
+
+module.exports = { mudarStatus, transferir, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };

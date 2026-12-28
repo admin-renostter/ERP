@@ -13,7 +13,7 @@
 const crypto = require('crypto');
 const App = require('./AppTecnicoService');
 const Auditoria = require('../auditoria');
-const Eventos = require('../eventos');
+const Ciclo = require('../chamados/ciclo');
 
 const ABERTOS_FORA = ['Fechado', 'Cancelado'];
 const STATUS_TECNICO = ['Em Andamento', 'Aguardando Peça', 'Resolvido'];
@@ -130,10 +130,8 @@ async function aplicar(db, ctx, a) {
     const dados = json(ch.dados_json);
     if (novo === 'Resolvido') {
         if (!ch.data_conclusao) {
-            let dias = 90;
-            try { const r = await db.dbGet(`SELECT valor FROM configuracoes_garantia WHERE nome = 'dias_padrao_garantia'`); dias = parseInt(r && r.valor, 10) || 90; } catch (_) { /* padrão */ }
-            const fim = new Date(new Date(em).getTime() + dias * 86400000).toISOString();
-            sets.push('data_conclusao = ?', 'data_garantia_fim = ?', 'dias_garantia = ?'); params.push(em, fim, dias);
+            const g = await Ciclo.garantiaDaResolucao(db, new Date(em));
+            sets.push('data_conclusao = ?', 'data_garantia_fim = ?', 'dias_garantia = ?'); params.push(g.data_conclusao, g.data_garantia_fim, g.dias_garantia);
         }
         if (!dados.closedAt) dados.closedAt = em;
         dados.status = 'resolvido';
@@ -152,10 +150,7 @@ async function aplicar(db, ctx, a) {
     });
     if (novo === 'Resolvido') {
         // Fase 2.2: aviso para quem reage ao fato (contratos: visita realizada e relatorio PMOC); nunca derruba a acao do tecnico
-        await Eventos.publicar(db, 'chamado.resolvido', {
-            chamadoId: ch.id, tenantId: ch.tenant_id || ctx.tenantId || null, tecnicoId: ch.tecnico_id || null,
-            usuarioId: ctx.usuarioId, origem: 'modo-campo', em,
-        });
+        await Ciclo.publicarResolvido(db, ctx, ch, { origem: 'modo-campo', em });
     }
     return { ok: true, statusAtual: novo };
 }

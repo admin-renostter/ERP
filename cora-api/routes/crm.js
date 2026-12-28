@@ -19,6 +19,7 @@ const crypto = require('crypto');
 const { dbAll, dbGet, dbRun } = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
+const Ciclo = require('../services/chamados/ciclo');
 
 const router = express.Router();
 
@@ -390,13 +391,6 @@ function chamadoCampos(b) {
     return c;
 }
 
-async function diasGarantia() {
-    try {
-        const r = await dbGet(`SELECT valor FROM configuracoes_garantia WHERE nome = 'dias_padrao_garantia'`);
-        return parseInt(r && r.valor, 10) || 90;
-    } catch (_) { return 90; }
-}
-
 const Push = require('../services/PushService');
 /** Aviso no navegador ao técnico; nunca atrasa nem derruba a resposta. */
 function avisarTecnico(tecnicoId, ch, titulo) {
@@ -439,18 +433,25 @@ router.patch('/chamados/:id', ESCREVER, async (req, res) => {
             if ((k === 'titulo' || k === 'cliente_id') && !v) continue;
             sets.push(`${k} = ?`); params.push(v);
         }
-        // Resolvido pela primeira vez: comeca a garantia (mesma regra do ChamadoManager)
-        if (c.status === 'Resolvido' && atual.status !== 'Resolvido' && !atual.data_conclusao) {
-            const dias = await diasGarantia();
-            const agora = new Date();
-            const fim = new Date(agora.getTime() + dias * 86400000);
+        // Resolvido pela primeira vez: comeca a garantia (regra unica em services/chamados/ciclo.js)
+        const resolvendo = c.status === 'Resolvido' && atual.status !== 'Resolvido';
+        const agora = new Date();
+        if (resolvendo && !atual.data_conclusao) {
+            const g = await Ciclo.garantiaDaResolucao({ dbGet }, agora);
             sets.push('data_conclusao = ?', 'data_garantia_fim = ?', 'dias_garantia = ?');
-            params.push(agora.toISOString(), fim.toISOString(), dias);
+            params.push(g.data_conclusao, g.data_garantia_fim, g.dias_garantia);
         }
         if (!sets.length) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
         sets.push('updated_at = CURRENT_TIMESTAMP');
         await dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
         if (c.status && c.status !== atual.status) await audit(req, 'status_chamado', 'chamado', id, { de: atual.status, para: c.status });
+        // Fase 3.2: resolver pela tela tambem publica o fato (antes so o legado e o app do tecnico publicavam),
+        // entao a visita do contrato fecha e o relatorio PMOC sai. publicar() nunca lanca.
+        if (resolvendo) {
+            await Ciclo.publicarResolvido({ dbRun, dbGet, dbAll }, { tenantId: tenantOf(req), usuarioId: req.auditInfo.userId },
+                { id, tenant_id: atual.tenant_id, tecnico_id: c.tecnico_id !== undefined ? c.tecnico_id : atual.tecnico_id },
+                { origem: 'tela', em: agora.toISOString() });
+        }
         if (c.tecnico_id && c.tecnico_id !== atual.tecnico_id) avisarTecnico(c.tecnico_id, { id, numero: atual.numero, titulo: atual.titulo }, 'Chamado atribuído a você');
         res.json({ success: true, data: await dbGet('SELECT * FROM chamados WHERE id = ?', [id]) });
     } catch (e) { fail(res, e); }
