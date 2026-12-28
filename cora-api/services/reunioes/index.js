@@ -19,6 +19,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const Auditoria = require('../auditoria');
+const Eventos = require('../eventos');
 const Ata = require('./ata');
 const Transcricao = require('./transcricao');
 
@@ -219,13 +220,22 @@ async function aprovar(db, { tenant = 'tnt_default', id, ata, usuario = {}, agor
     await db.dbRun(`UPDATE reunioes SET ata_revisada_json = ?, status = 'aprovada', aprovada_por = ?, aprovada_em = ?, tentativas = 0, erro = NULL, proxima_em = NULL, atualizado_em = ?
         WHERE tenant_id = ? AND id = ?`, [JSON.stringify(final), usuario.nome || usuario.id || null, agora, agora, tenant, id]);
     await auditar(db, tenant, id, 'ata_aprovada', usuario, `${final.acoes.filter((a) => a.lado === 'renostter').length} ação(ões) da Renostter`);
-    await enviarTarefas(db, { tenant, id, agora });
-    // fase 3: rascunho do e-mail de resumo ao cliente (só fica na tela; você revisa e envia)
-    try {
-        const dataR = r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : hojeSP(agora);
-        await require('./formalizacao').prepararRascunho(db, { tenant, id, prazoProposta: final.pedido_proposta && final.pedido_proposta.pedido ? diasUteis(dataR, 3) : null });
-    } catch (e) { console.warn('[reunioes] rascunho do e-mail:', e.message); }
+    // o que acontece depois da aprovacao (tarefas no CRM, rascunho do e-mail ao cliente) e de quem escuta: services/ouvintes.js
+    await Eventos.publicar(db, 'reuniao.ata_aprovada', { reuniaoId: id, tenantId: tenant, usuario, em: agora.toISOString() });
     return obter(db, { tenant, id });
+}
+
+/**
+ * Fase 3: rascunho do e-mail de resumo ao cliente (so fica na tela; voce revisa e envia).
+ * Ouvinte de reuniao.ata_aprovada. O prazo da proposta e 3 dias uteis depois da reuniao, so se o cliente pediu proposta.
+ */
+async function prepararRascunhoDaAprovacao(db, { tenant = 'tnt_default', id, agora = new Date() }) {
+    const r = await db.dbGet(`SELECT data_reuniao, ata_revisada_json FROM reunioes WHERE tenant_id = ? AND id = ?`, [tenant, id]);
+    if (!r) return null;
+    let ata = null; try { ata = JSON.parse(r.ata_revisada_json); } catch (_) { ata = null; }
+    const dataR = r.data_reuniao ? String(r.data_reuniao instanceof Date ? r.data_reuniao.toISOString() : r.data_reuniao).slice(0, 10) : hojeSP(agora);
+    const pedeProposta = !!(ata && ata.pedido_proposta && ata.pedido_proposta.pedido);
+    return require('./formalizacao').prepararRascunho(db, { tenant, id, prazoProposta: pedeProposta ? diasUteis(dataR, 3) : null });
 }
 
 /** Volta uma reunião com erro para a fila. */
@@ -504,4 +514,4 @@ async function retencao(db, { agora = new Date() } = {}) {
     return { audios_apagados: velhos.length, transcricoes_apagadas: (r && (r.changes ?? r.rowCount)) || 0 };
 }
 
-module.exports = { chamarCrm, criar, agendar, cancelarAgendamento, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };
+module.exports = { chamarCrm, criar, agendar, cancelarAgendamento, listar, obter, salvarAta, aprovar, reprocessar, apagar, rotina, processarUma, enviarTarefas, prepararRascunhoDaAprovacao, buscarNegocios, resumoParaCrm, diasUteis, retencao, leadDoTexto, chaveIdempotencia, STATUS, _usar };
