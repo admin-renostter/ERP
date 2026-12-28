@@ -7,6 +7,7 @@
  */
 const crypto = require('crypto');
 const AsaasGateway = require('../../gateways/AsaasGateway');
+const Eventos = require('../eventos');
 
 const parser = new AsaasGateway({ forceMock: true });
 const iso = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
@@ -94,14 +95,10 @@ async function processar(db, body = {}) {
     // Onda 2: conta a receber + caixa realizado acompanham a cobrança
     await require('../financeiro/recebiveis').sincronizarCobranca(db, cob.id);
 
-    if (novo === 'PAID' && cob.status !== 'PAID' && cob.contract_id) {
-        const c = await db.dbGet('SELECT tenant_id FROM contratos WHERE id = ?', [cob.contract_id]);
-        if (c) {
-            const forma = { BOLETO: 'boleto', PIX: 'Pix', CREDIT_CARD: 'cartão', DEBIT_CARD: 'débito' }[ev.billingType] || ev.billingType || '';
-            await require('../contratos/esteira').registrarEvento(db, c.tenant_id || 'tnt_default', cob.contract_id, 'pagamento_recebido', {
-                usuario: { nome: 'Asaas' }, nota: `Cobrança de ${Number(cob.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} (venc. ${iso(cob.data_vencimento)}) paga${forma ? ` por ${forma}` : ''}.`,
-            }).catch(() => {});
-        }
+    if (novo === 'PAID' && cob.status !== 'PAID') {
+        const forma = { BOLETO: 'boleto', PIX: 'Pix', CREDIT_CARD: 'cartão', DEBIT_CARD: 'débito' }[ev.billingType] || ev.billingType || '';
+        // o historico do contrato (pagamento_recebido) e de quem escuta pagamento.confirmado (services/ouvintes.js)
+        await Eventos.publicar(db, 'pagamento.confirmado', { cobrancaId: cob.id, contratoId: cob.contract_id || null, valor: Number(cob.valor), vencimento: iso(cob.data_vencimento), forma, gateway: 'Asaas', em: new Date().toISOString() });
     }
     return { recebido: true, evento: ev.evento, cobranca: cob.id, status: novo || cob.status };
 }

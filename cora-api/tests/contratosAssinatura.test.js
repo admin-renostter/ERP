@@ -42,6 +42,7 @@ before(async () => {
     banco = await prepararBanco();
     db = require('../db/postgres');
     await require('../db/ensureSchema').ensureSchema(db.dbRun);
+    require('../services/ouvintes').registrarOuvintes();
     await Catalogo.garantirCatalogo(db, TN, Modelos.CLAUSULAS_INICIAIS);
     await Modelos.garantirModeloBase(db);
     await Catalogo.salvar(db, 'servicos', TN, { slug: 'manutencao_preventiva', nome: 'Manutenção Preventiva', unidade: 'aparelho', preco_base: 300, desconto_max_pct: 10 }, 'u');
