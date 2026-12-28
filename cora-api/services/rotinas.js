@@ -17,7 +17,7 @@ const Config = require('../config');
 
 const registradas = new Map(); // nome -> { fn, diaria, opts }
 let dbPadrao = null;
-function _db() { return dbPadrao || (dbPadrao = require('../database')); }
+function _db() { return dbPadrao || (dbPadrao = require('../db/provedor')); }
 function _usarDb(db) { dbPadrao = db; }
 
 const HORAS_RECUPERAR = () => Config.naoZero('ROTINAS_RECUPERAR_HORAS');

@@ -26,7 +26,7 @@
  */
 
 const crypto = require('crypto');
-const { dbGet, dbAll, dbRun } = require('../database');
+const { dbGet, dbAll, dbRun } = require('../db/provedor');
 const { ContratoManager } = require('../ContratoManager');
 const contratoManager = new ContratoManager();
 

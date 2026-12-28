@@ -3,7 +3,7 @@
  * Usado por /api/crm/equipe (tela Usuários) e pela ativação de colaborador do RH.
  */
 const crypto = require('crypto');
-const { dbGet, dbRun } = require('../database');
+const { dbGet, dbRun } = require('../db/provedor');
 const PasswordPolicy = require('./PasswordPolicy');
 const AccessInvite = require('./AccessInviteService');
 

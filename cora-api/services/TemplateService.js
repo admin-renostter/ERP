@@ -24,7 +24,7 @@
  */
 
 const crypto = require('crypto');
-const { dbRun, dbGet, dbAll } = require('../database');
+const { dbRun, dbGet, dbAll } = require('../db/provedor');
 
 /**
  * Lista templates ativos (com filtro opcional por categoria).

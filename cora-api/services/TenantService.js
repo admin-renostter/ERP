@@ -32,7 +32,7 @@
  */
 
 const crypto = require('crypto');
-const { dbGet, dbAll, dbRun } = require('../database');
+const { dbGet, dbAll, dbRun } = require('../db/provedor');
 
 const DEFAULT_TENANT_ID = 'tnt_default';
 const DEFAULT_TENANT_SLUG = 'default';

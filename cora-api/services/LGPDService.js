@@ -30,7 +30,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { dbGet, dbAll, dbRun } = require('../database');
+const { dbGet, dbAll, dbRun } = require('../db/provedor');
 
 const LGPD_RESPONSE_DAYS = 15;  // Prazo legal
 const ANON_HASH_SALT = 'renostter-lgpd-2026';  // Para gerar hashes únicos por cliente

@@ -30,7 +30,7 @@
  */
 
 const crypto = require('crypto');
-const { dbRun, dbGet, dbAll } = require('../database');
+const { dbRun, dbGet, dbAll } = require('../db/provedor');
 
 // Cache LRU em memória (2000 entradas, TTL alinhado com JWT TTL)
 const CACHE_MAX = 2000;
