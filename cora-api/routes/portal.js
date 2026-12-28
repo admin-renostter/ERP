@@ -42,7 +42,7 @@ const Config = require('../config');
 const { portalAuthMiddleware, generateTokensForPortal, verifyToken, signAccessToken } = require('../middleware/portalAuth');
 const { requireRole } = require('../middleware/authJWT');
 const { validate, schemas } = require('../middleware/validate');
-const { dbGet } = require('../database');
+const db = require('../db/provedor');
 
 function getClientIp(req) {
     return req.ip || req.socket.remoteAddress;
@@ -168,7 +168,7 @@ router.get('/contracts', portalAuthMiddleware, asyncHandler(async (req, res) => 
     const contracts = await PortalService.getContracts(req.portalUser.id);
     // o aceite de contrato novo vai por assinatura própria (dentro do ERP) quando há quem assine pela Renostter
     let propria = false;
-    try { propria = !!(await Assinatura.representantePropria(require('../database'))); } catch (_) { /* usa a Autentique */ }
+    try { propria = !!(await Assinatura.representantePropria(db)); } catch (_) { /* usa a Autentique */ }
     const data = contracts.map((c) => (c.status === 'Enviado' ? { ...c, assinatura_propria: propria } : c));
     return res.json({ success: true, data, total: data.length });
 }));
@@ -176,7 +176,7 @@ router.get('/contracts', portalAuthMiddleware, asyncHandler(async (req, res) => 
 /** Fase 3: PDF do contrato (o assinado, ou o enviado para aceite). */
 router.get('/contracts/:id/pdf', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
-        const d = await Assinatura.pdfParaCliente(require('../database'), req.portalUser.cliente_id, req.params.id);
+        const d = await Assinatura.pdfParaCliente(db, req.portalUser.cliente_id, req.params.id);
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${d.nome.replace(/[^\w.-]+/g, '_')}"`);
         res.setHeader('Cache-Control', 'private, no-store');
@@ -188,7 +188,7 @@ router.get('/contracts/:id/pdf', portalAuthMiddleware, asyncHandler(async (req, 
 
 /** IA-2: resumo do contrato em linguagem simples, só se a Renostter aprovou e o contrato não mudou. */
 router.get('/contracts/:id/resumo', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    const r = await require('../services/ia/contratos').resumoParaPortal(require('../database'), { clienteId: req.portalUser.cliente_id, contratoId: req.params.id });
+    const r = await require('../services/ia/contratos').resumoParaPortal(db, { clienteId: req.portalUser.cliente_id, contratoId: req.params.id });
     return res.json({ success: true, data: r });
 }));
 
@@ -196,7 +196,7 @@ router.get('/contracts/:id/resumo', portalAuthMiddleware, asyncHandler(async (re
 router.post('/contracts/:id/aceitar', portalAuthMiddleware, asyncHandler(async (req, res) => {
     if (req.body?.concordo !== true) return res.status(400).json({ success: false, error: 'Confirme que leu e concorda com o contrato.', code: 'SEM_CONCORDANCIA' });
     try {
-        const r = await Assinatura.aceitar(require('../database'), {
+        const r = await Assinatura.aceitar(db, {
             portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id,
             ip: getClientIp(req), userAgent: req.headers['user-agent'],
         });
@@ -214,17 +214,17 @@ function respostaAssinaturaPropria(res, e) {
     return res.status(status).json({ success: false, error: (e.status || e.statusCode) ? e.message : 'Não foi possível concluir agora. Tente de novo.', code: e.code });
 }
 router.get('/contracts/:id/assinatura', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    try { return res.json({ success: true, data: await Assinatura.situacaoPropria(require('../database'), req.portalUser.cliente_id, req.params.id) }); }
+    try { return res.json({ success: true, data: await Assinatura.situacaoPropria(db, req.portalUser.cliente_id, req.params.id) }); }
     catch (e) { return respostaAssinaturaPropria(res, e); }
 }));
 router.post('/contracts/:id/assinatura/codigo', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    try { return res.json({ success: true, data: await Assinatura.pedirCodigoPropria(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id }) }); }
+    try { return res.json({ success: true, data: await Assinatura.pedirCodigoPropria(db, { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id }) }); }
     catch (e) { return respostaAssinaturaPropria(res, e); }
 }));
 router.post('/contracts/:id/assinatura/assinar', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
         const b = req.body || {};
-        const r = await Assinatura.assinarPropria(require('../database'), {
+        const r = await Assinatura.assinarPropria(db, {
             portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id,
             codigo: b.codigo, nomeDigitado: b.nome, concordo: b.concordo === true, ip: getClientIp(req), userAgent: req.headers['user-agent'],
         });
@@ -233,7 +233,7 @@ router.post('/contracts/:id/assinatura/assinar', portalAuthMiddleware, asyncHand
 }));
 router.post('/contracts/:id/assinatura/recusar', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
-        const r = await Assinatura.recusarPropria(require('../database'), {
+        const r = await Assinatura.recusarPropria(db, {
             portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.id, motivo: (req.body || {}).motivo, ip: getClientIp(req),
         });
         return res.json({ success: true, data: r });
@@ -247,15 +247,15 @@ function respostaFase4(res, e) {
     return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Não foi possível concluir agora. Tente de novo.', code: e.code });
 }
 router.get('/contracts/alteracoes', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    try { return res.json({ success: true, data: await Alteracoes.doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+    try { return res.json({ success: true, data: await Alteracoes.doCliente(db, req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));
 // Onda 2: relatórios PMOC das visitas e ART do contrato
 router.get('/contracts/pmoc-documentos', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    try { return res.json({ success: true, data: await require('../services/contratos/pmocVisita').doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+    try { return res.json({ success: true, data: await require('../services/contratos/pmocVisita').doCliente(db, req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));
 router.get('/contracts/pmoc-documentos/:id/pdf', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
-        const d = await require('../services/contratos/pmocVisita').pdfDoCliente(require('../database'), req.portalUser.cliente_id, req.params.id);
+        const d = await require('../services/contratos/pmocVisita').pdfDoCliente(db, req.portalUser.cliente_id, req.params.id);
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${d.nome.replace(/[^\w.-]+/g, '_')}"`);
         res.setHeader('Cache-Control', 'private, no-store');
@@ -263,21 +263,21 @@ router.get('/contracts/pmoc-documentos/:id/pdf', portalAuthMiddleware, asyncHand
     } catch (e) { return res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Erro ao abrir o documento', code: e.code }); }
 }));
 router.get('/contracts/visitas', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    try { return res.json({ success: true, data: await require('../services/contratos/visitas').doCliente(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+    try { return res.json({ success: true, data: await require('../services/contratos/visitas').doCliente(db, req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));
 router.get('/contracts/servicos', portalAuthMiddleware, asyncHandler(async (req, res) => {
-    try { return res.json({ success: true, data: await Alteracoes.servicosPortal(require('../database'), req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
+    try { return res.json({ success: true, data: await Alteracoes.servicosPortal(db, req.portalUser.cliente_id) }); } catch (e) { return respostaFase4(res, e); }
 }));
 router.post('/contracts/pedidos', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
         const b = req.body || {};
-        const r = await Alteracoes.criarPedido(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, servico: b.servico, contratoId: b.contrato_id || null, descricao: b.descricao });
+        const r = await Alteracoes.criarPedido(db, { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, servico: b.servico, contratoId: b.contrato_id || null, descricao: b.descricao });
         return res.status(201).json({ success: true, data: r });
     } catch (e) { return respostaFase4(res, e); }
 }));
 router.get('/contracts/alteracoes/:altId/pdf', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
-        const d = await Alteracoes.pdfPortal(require('../database'), req.portalUser.cliente_id, req.params.altId);
+        const d = await Alteracoes.pdfPortal(db, req.portalUser.cliente_id, req.params.altId);
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `${req.query.baixar ? 'attachment' : 'inline'}; filename="${d.nome.replace(/[^\w.-]+/g, '_')}"`);
         res.setHeader('Cache-Control', 'private, no-store');
@@ -287,13 +287,13 @@ router.get('/contracts/alteracoes/:altId/pdf', portalAuthMiddleware, asyncHandle
 router.post('/contracts/alteracoes/:altId/aceitar', portalAuthMiddleware, asyncHandler(async (req, res) => {
     if (req.body?.concordo !== true) return res.status(400).json({ success: false, error: 'Confirme que leu e concorda com o termo.', code: 'SEM_CONCORDANCIA' });
     try {
-        const r = await Alteracoes.aceitarPortal(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.altId, ip: getClientIp(req), userAgent: req.headers['user-agent'] });
+        const r = await Alteracoes.aceitarPortal(db, { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.altId, ip: getClientIp(req), userAgent: req.headers['user-agent'] });
         return res.json({ success: true, data: r });
     } catch (e) { return respostaFase4(res, e); }
 }));
 router.post('/contracts/alteracoes/:altId/recusar', portalAuthMiddleware, asyncHandler(async (req, res) => {
     try {
-        const r = await Alteracoes.recusarPortal(require('../database'), { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.altId, motivo: req.body?.motivo });
+        const r = await Alteracoes.recusarPortal(db, { portalUser: req.portalUser, clienteId: req.portalUser.cliente_id, id: req.params.altId, motivo: req.body?.motivo });
         return res.json({ success: true, data: r });
     } catch (e) { return respostaFase4(res, e); }
 }));
@@ -365,7 +365,7 @@ router.post('/tickets', portalAuthMiddleware, validate(schemas.portalTicket), as
         titulo, descricao, categoria, prioridade, equipamento_id,
     });
     // IA-1: sugestão de categoria e prioridade para a equipe (não muda o chamado; não atrasa a resposta)
-    require('../services/ia/chamados').classificarEmSegundoPlano(require('../database'), { chamadoId: result && result.id });
+    require('../services/ia/chamados').classificarEmSegundoPlano(db, { chamadoId: result && result.id });
     return res.status(201).json({ success: true, data: result });
 }));
 
