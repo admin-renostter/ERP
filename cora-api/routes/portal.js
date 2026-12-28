@@ -38,6 +38,7 @@ const router = express.Router();
 const PortalService = require('../services/PortalService');
 const Assinatura = require('../services/contratos/assinatura');
 const LGPDService = require('../services/LGPDService');
+const Config = require('../config');
 const { portalAuthMiddleware, generateTokensForPortal, verifyToken, signAccessToken } = require('../middleware/portalAuth');
 const { requireRole } = require('../middleware/authJWT');
 const { validate, schemas } = require('../middleware/validate');
@@ -87,7 +88,7 @@ router.post('/auth/forgot', validate(schemas.portalForgot), asyncHandler(async (
     const { email } = req.body;
     const result = await PortalService.requestPasswordReset(email);
     if (result.token) {
-        const base = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+        const base = String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
         const link = `${base}/crm/portal/#redefinir=${encodeURIComponent(result.token)}`;
         try {
             await require('../services/Mailer').enviarEmail({

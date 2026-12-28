@@ -35,6 +35,7 @@ const AutentiqueService = require('../services/AutentiqueService');
 const { dbGet, dbRun, dbAll } = require('../database');
 const { dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareDb');
 const crypto = require('crypto');
+const Config = require('../config');
 
 // ═══════════════════════════════════════════════════════════════════════
 // ROTAS ESTÁTICAS (DEVEM VIR ANTES DAS DINÂMICAS /:id)
@@ -150,11 +151,11 @@ router.post('/gerar', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'
         const contrato = contrato_id ? await dbGetTenant('SELECT * FROM contratos WHERE id = ?', [contrato_id]) : null;
 
         const empresa = {
-            nome: process.env.COMPANY_NAME || 'Renostter Climatização',
-            cnpj: process.env.COMPANY_CNPJ || '11.222.333/0001-44',
-            endereco: process.env.COMPANY_ADDRESS || 'Av. Brasil, 1000',
-            cidade: process.env.COMPANY_CITY || 'São Paulo',
-            estado: process.env.COMPANY_STATE || 'SP',
+            nome: Config.bruto('COMPANY_NAME') || 'Renostter Climatização',
+            cnpj: Config.texto('COMPANY_CNPJ') || '11.222.333/0001-44',
+            endereco: Config.texto('COMPANY_ADDRESS') || 'Av. Brasil, 1000',
+            cidade: Config.texto('COMPANY_CITY') || 'São Paulo',
+            estado: Config.texto('COMPANY_STATE') || 'SP',
         };
         const hoje = new Date();
         const ctx = {

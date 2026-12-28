@@ -38,6 +38,7 @@ const {
 } = require('../middleware/authJWT');
 const { validate, schemas } = require('../middleware/validate');
 const JWTBlacklist = require('../services/JWTBlacklistService');
+const Config = require('../config');
 const Auditoria = require('../services/auditoria');
 
 const TenantService = require('../services/TenantService');
@@ -65,7 +66,7 @@ const BCRYPT_PREFIX_RE = /^\$2[aby]\$\d{2}\$.{53}$/;
 
 // Hash fixo para igualar o tempo de resposta quando a conta não existe
 // (evita descobrir e-mails cadastrados pelo tempo de resposta).
-const DUMMY_HASH = bcrypt.hashSync('renostter-timing-equalizer', parseInt(process.env.BCRYPT_ROUNDS || '10', 10));
+const DUMMY_HASH = bcrypt.hashSync('renostter-timing-equalizer', parseInt(Config.texto('BCRYPT_ROUNDS'), 10));
 
 function clientIp(req) {
     return String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').replace(/^::ffff:/, '');
@@ -141,7 +142,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
             throw new Error('Plano trial não configurado (config/plans.js)');
         }
 
-        const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS || '10', 10));
+        const passwordHash = await bcrypt.hash(password, parseInt(Config.texto('BCRYPT_ROUNDS'), 10));
         const userId = `usr_${crypto.randomBytes(8).toString('hex')}`;
 
         await dbRun(
@@ -196,7 +197,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
             accessToken,
             refreshToken,
             tokenType: 'Bearer',
-            expiresIn: process.env.JWT_ACCESS_TTL || '2h',
+            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
             user: {
                 id: userId,
                 username: emailNorm,
@@ -283,7 +284,7 @@ async function buildSession(user, ip) {
         refreshToken,
         deviceToken: LoginGuard.issueDeviceToken(user.id), // dispositivo confiável (ver LoginGuard)
         tokenType: 'Bearer',
-        expiresIn: process.env.JWT_ACCESS_TTL || '2h',
+        expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
         user: {
             id: user.id,
             username: user.username,
@@ -411,7 +412,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
  * A senha atual continua valendo até a pessoa criar a nova.
  */
 const forgotLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 5, message: 'Muitos pedidos de redefinição. Aguarde alguns minutos.' });
-const FORGOT_TTL = process.env.FORGOT_TOKEN_TTL || '1h';
+const FORGOT_TTL = Config.texto('FORGOT_TOKEN_TTL') || '1h';
 const forgotUltimoEnvio = new Map(); // e-mail → timestamp (1 envio a cada 2 min por conta)
 router.post('/forgot-password', forgotLimiter.middleware(), async (req, res) => {
     const ip = clientIp(req);
@@ -560,7 +561,7 @@ router.post('/refresh', validate(schemas.authRefresh), async (req, res) => {
             success: true,
             accessToken: newAccess,
             tokenType: 'Bearer',
-            expiresIn: process.env.JWT_ACCESS_TTL || '2h',
+            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
         });
     } catch (err) {
         console.error('[Auth] Erro no refresh:', err);
@@ -617,7 +618,7 @@ router.post('/logout', async (req, res) => {
     try {
         // 1. Adiciona o token à blacklist (revoga imediatamente)
         if (jti && userId) {
-            const expiresAt = Math.floor(Date.now() / 1000) + parseTTL(process.env.JWT_ACCESS_TTL || '15m');
+            const expiresAt = Math.floor(Date.now() / 1000) + parseTTL(Config.texto('JWT_ACCESS_TTL') || '15m');
             await JWTBlacklist.revokeToken(jti, userId, expiresAt, 'logout', userId);
         }
 
@@ -758,7 +759,7 @@ router.post('/switch-tenant', async (req, res) => {
             success: true,
             accessToken: newAccess,
             tokenType: 'Bearer',
-            expiresIn: process.env.JWT_ACCESS_TTL || '2h',
+            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
             tenantId,
             tenantRole,
         });

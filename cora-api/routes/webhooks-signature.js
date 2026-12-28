@@ -26,8 +26,9 @@ const crypto = require('crypto');
 const router = express.Router();
 
 const ContractAutomation = require('../services/ContractAutomation');
+const Config = require('../config');
 
-const WEBHOOK_SECRET = process.env.AUTENTIQUE_WEBHOOK_SECRET || null;
+const WEBHOOK_SECRET = Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null;
 
 /**
  * Verifica a assinatura HMAC do webhook.
@@ -35,7 +36,7 @@ const WEBHOOK_SECRET = process.env.AUTENTIQUE_WEBHOOK_SECRET || null;
 function verifyAutentiqueSignature(rawBody, signature) {
     if (!WEBHOOK_SECRET) {
         // Se secret não configurado em prod, rejeita
-        if (process.env.NODE_ENV === 'production') {
+        if (Config.emProducao()) {
             return { ok: false, error: 'AUTENTIQUE_WEBHOOK_SECRET não configurado' };
         }
         // Em dev, permite sem verificação

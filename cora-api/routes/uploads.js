@@ -20,6 +20,7 @@ const {
     generateKey,
 } = require('../infra/s3');
 const { safePathMiddleware } = require('../middleware/pathValidator');
+const Config = require('../config');
 
 const router = express.Router();
 
@@ -89,7 +90,7 @@ router.post('/sign', requireRole(...ALLOWED_ROLES), async (req, res) => {
             publicUrl,
             method: 'PUT',
             headers: { 'Content-Type': contentType },
-            expiresIn: parseInt(process.env.S3_TTL_PRESIGN || '900', 10),
+            expiresIn: parseInt(Config.texto('S3_TTL_PRESIGN') || '900', 10),
         });
     } catch (e) {
         console.error('[Uploads] Erro ao gerar URL:', e);
@@ -171,7 +172,7 @@ router.get(/^\/url\/(.+)$/, requireRole('admin', 'superadmin', 'financeiro', 'te
         const url = req.query.public === '1'
             ? getPublicUrl(key)
             : getPresignedDownloadUrl(key);
-        return res.json({ success: true, url, expiresIn: parseInt(process.env.S3_TTL_PRESIGN || '900', 10) });
+        return res.json({ success: true, url, expiresIn: parseInt(Config.texto('S3_TTL_PRESIGN') || '900', 10) });
     } catch (e) {
         return res.status(500).json({ success: false, error: e.message });
     }

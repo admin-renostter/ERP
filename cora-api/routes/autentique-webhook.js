@@ -17,8 +17,9 @@ const express = require('express');
 const router = express.Router();
 const { dbRun, dbGet } = require('../database');
 const Auditoria = require('../services/auditoria');
+const Config = require('../config');
 
-const WEBHOOK_SECRET = process.env.AUTENTIQUE_WEBHOOK_SECRET || null;
+const WEBHOOK_SECRET = Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null;
 
 /**
  * Mapeia evento do Autentique → status interno

@@ -224,6 +224,24 @@ const CATALOGO = {
     ASAAS_API_KEY: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Cobranca', descricao: 'Chave da API do Asaas (reserva da cadastrada em Admin > Bancos)' },
     ASAAS_WEBHOOK_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Cobranca', descricao: 'Token que o Asaas envia no webhook (reserva do cadastrado em Admin > Bancos)' },
     CONTRATOS_COBRANCA_GATEWAY: { tipo: 'texto', padrao: '', grupo: 'Cobranca', descricao: 'Gateway das cobrancas de contrato: asaas ou cora (vazio escolhe sozinho)' },
+
+    // ---- Middleware e rotas: login, tokens, webhooks, saude e lembretes (middleware/*, routes/*) ----
+    JWT_ALGO: { tipo: 'texto', padrao: '', grupo: 'Login', descricao: 'Algoritmo de assinatura do token (HS256, HS384 ou HS512; vazio usa HS256)' },
+    JWT_ACCESS_TTL: { tipo: 'texto', padrao: '', grupo: 'Login', descricao: 'Validade do token de acesso (vazio usa o padrao de cada ponto: 15m no ERP, 2h no portal)' },
+    JWT_REFRESH_TTL: { tipo: 'texto', padrao: '', grupo: 'Login', descricao: 'Validade do token de renovacao (vazio usa 7d)' },
+    AUTH_MODE: { tipo: 'texto', padrao: '', grupo: 'Login', descricao: 'Modo de autenticacao: jwt ou legacy (vazio: jwt em producao, legacy fora dela)' },
+    JWT_SECRET: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Login', descricao: 'Segredo que assina os tokens de login' },
+    JWT_SECRET_PREVIOUS: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Login', descricao: 'Segredo anterior, aceito durante a troca de chave' },
+    FORGOT_TOKEN_TTL: { tipo: 'texto', padrao: '', grupo: 'Login', descricao: 'Validade do link de esqueci a senha (vazio usa 1h)' },
+    TENANT_EXPIRATION_GRACE_DAYS: { tipo: 'texto', padrao: '', grupo: 'Empresa e enderecos', descricao: 'Dias de tolerancia apos o vencimento do plano da empresa (vazio usa 3)' },
+    WEBHOOK_REPLAY_WINDOW_SEC: { tipo: 'texto', padrao: '', grupo: 'Webhooks', descricao: 'Janela em segundos para aceitar a mesma assinatura de webhook (vazio usa 300)' },
+    WEBHOOK_SIGNATURE_BYPASS: { tipo: 'texto', padrao: '', grupo: 'Webhooks', descricao: 'Desliga a conferencia da assinatura fora de producao ("true" liga o desvio)' },
+    WEBHOOK_WEBHOOK_SECRET: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Webhooks', descricao: 'Segredo padrao da assinatura dos webhooks' },
+    APP_VERSION: { tipo: 'texto', padrao: '', grupo: 'Sistema', descricao: 'Versao mostrada na saude do sistema (vazio mostra dev)' },
+    RENOSTTER_API_URL: { tipo: 'texto', padrao: '', grupo: 'Sistema', descricao: 'Endereco da API usado nos manifestos do MCP (vazio usa o endereco da requisicao)' },
+    REMINDERS_HOUR: { tipo: 'texto', padrao: '', grupo: 'Sistema', descricao: 'Hora do disparo dos lembretes (vazio usa 8)' },
+    TZ: { tipo: 'texto', padrao: '', grupo: 'Sistema', descricao: 'Fuso horario das rotinas (vazio usa America/Sao_Paulo)' },
+    S3_TTL_PRESIGN: { tipo: 'texto', padrao: '', grupo: 'Arquivos', descricao: 'Validade em segundos do link assinado de arquivo (vazio usa 900)' },
 };
 
 function declarada(nome, tipo) {

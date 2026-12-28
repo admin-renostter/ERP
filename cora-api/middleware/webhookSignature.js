@@ -20,6 +20,7 @@
  */
 
 const crypto = require('crypto');
+const Config = require('../config');
 
 function timingSafeEqualHex(a, b) {
     if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -42,12 +43,12 @@ function verifyWebhookSignature(opts = {}) {
     const required = opts.required !== false;
     const headerName = (opts.headerName || 'x-cora-signature').toLowerCase();
     // SECURITY FIX V04: janela de replay attack
-    const REPLAY_WINDOW_SEC = parseInt(process.env.WEBHOOK_REPLAY_WINDOW_SEC || '300');  // 5 min
+    const REPLAY_WINDOW_SEC = parseInt(Config.texto('WEBHOOK_REPLAY_WINDOW_SEC') || '300');  // 5 min
 
     return (req, res, next) => {
-        const isProd = process.env.NODE_ENV === 'production';
-        const bypass = process.env.WEBHOOK_SIGNATURE_BYPASS === 'true';
-        const secret = opts.secret || process.env.WEBHOOK_WEBHOOK_SECRET;
+        const isProd = Config.emProducao();
+        const bypass = Config.texto('WEBHOOK_SIGNATURE_BYPASS') === 'true';
+        const secret = opts.secret || Config.bruto('WEBHOOK_WEBHOOK_SECRET');
 
         // Em dev + bypass explícito, deixa passar (útil para testes E2E locais)
         if (!isProd && bypass) {

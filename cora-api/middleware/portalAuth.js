@@ -14,15 +14,16 @@
 
 const jwt = require('jsonwebtoken');
 const PortalService = require('../services/PortalService');
+const Config = require('../config');
 
-const JWT_ALG = process.env.JWT_ALGO || 'HS256';
-const ACCESS_TOKEN_TTL = process.env.JWT_ACCESS_TTL || '2h';
-const REFRESH_TOKEN_TTL = process.env.JWT_REFRESH_TTL || '7d';
+const JWT_ALG = Config.texto('JWT_ALGO') || 'HS256';
+const ACCESS_TOKEN_TTL = Config.texto('JWT_ACCESS_TTL') || '2h';
+const REFRESH_TOKEN_TTL = Config.texto('JWT_REFRESH_TTL') || '7d';
 
 function getJwtSecret() {
-    const secret = process.env.JWT_SECRET;
+    const secret = Config.bruto('JWT_SECRET');
     if (!secret) {
-        if (process.env.NODE_ENV === 'production') {
+        if (Config.emProducao()) {
             throw new Error('[PortalAuth] JWT_SECRET não configurado em produção.');
         }
         return 'dev-only-insecure-jwt-secret-do-not-use-in-prod';

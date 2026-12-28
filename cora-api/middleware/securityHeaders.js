@@ -22,6 +22,7 @@
  */
 
 const crypto = require('crypto');
+const Config = require('../config');
 
 /**
  * V23: Gera nonce por request para CSP strict
@@ -35,7 +36,7 @@ function cspNonce() {
         // Adiciona nonce ao header CSP (override do helmet)
         const origSetHeader = res.setHeader.bind(res);
         res.setHeader = function (name, value) {
-            if (name.toLowerCase() === 'content-security-policy' && process.env.NODE_ENV === 'production') {
+            if (name.toLowerCase() === 'content-security-policy' && Config.emProducao()) {
                 // Adiciona 'nonce-<value>' a script-src
                 value = String(value).replace(
                     /script-src([^;]*)/,

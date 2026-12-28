@@ -27,6 +27,7 @@
  */
 
 const crypto = require('crypto');
+const Config = require('../config');
 
 /**
  * V16: Aplica flags de segurança em cookies SET via res.cookie()
@@ -40,14 +41,14 @@ function applySecureCookieFlags() {
         res.cookie = function(name, value, options = {}) {
             // Defaults seguros
             const secureOpts = {
-                secure: process.env.NODE_ENV === 'production',  // HTTPS só em prod
+                secure: Config.emProducao(),  // HTTPS só em prod
                 httpOnly: true,                                  // JS não lê
                 sameSite: 'lax',                                 // CSRF protection
                 path: options.path || '/',
                 ...options,
             };
             // Em produção, força Secure e SameSite=strict para cookies sensíveis
-            if (process.env.NODE_ENV === 'production' && (
+            if (Config.emProducao() && (
                 name.includes('auth') || name.includes('session') || name.includes('csrf')
             )) {
                 secureOpts.sameSite = 'strict';
@@ -72,7 +73,7 @@ function issueCsrfToken(req, res) {
     const token = crypto.randomBytes(24).toString('base64url');
     res.cookie('_csrf', token, {
         httpOnly: false,  // precisa ser lido por JS para meta tag ou similar
-        secure: process.env.NODE_ENV === 'production',
+        secure: Config.emProducao(),
         sameSite: 'strict',
         path: '/',
     });

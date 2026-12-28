@@ -4,6 +4,7 @@
  * O código abaixo é o mesmo de antes; só recebe do server.js os objetos compartilhados.
  */
 const RAIZ = require('path').join(__dirname, '..', '..'); // pasta cora-api (era o __dirname do server.js)
+const Config = require('../../config');
 
 module.exports = function registrar(app, { path, requireRole, dbAll, dbGet, dbRun, encrypt, decrypt, syncBanks, verifyWebhookSignature, getGateway, limparCacheGateways, manager, CoraGateway, ItauGateway, AsaasGateway }) {
 
@@ -526,7 +527,7 @@ app.post('/api/bancos/testar', requireRole('admin', 'superadmin', 'financeiro'),
             let chave = client_secret;
             if (!chave) {
                 const cfg = await require('../../services/pagamentos/gateways').configAsaas(require('../../database'));
-                chave = cfg && cfg.client_secret_encrypted ? decrypt(cfg.client_secret_encrypted) : process.env.ASAAS_API_KEY;
+                chave = cfg && cfg.client_secret_encrypted ? decrypt(cfg.client_secret_encrypted) : Config.bruto('ASAAS_API_KEY');
             }
             if (!chave) return res.status(400).json({ success: false, error: 'Informe a chave de API do Asaas (Integrações > Chave de API no painel do Asaas).' });
             const r = await new AsaasGateway({ apiKey: chave, ambiente: ambiente || 'sandbox' }).authenticate();
