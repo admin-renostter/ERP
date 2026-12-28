@@ -8,7 +8,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db/provedor');
-const { dbAll, dbGet, dbRun } = db;
+const { dbRun } = db;
 const VagasDados = require('../services/rh/vagasDados');
 const ColabDados = require('../services/rh/colaboradoresDados');
 const CertDados = require('../services/rh/certificacoesDados');
@@ -17,6 +17,7 @@ const CandDados = require('../services/rh/candidatosDados');
 const ContrDados = require('../services/rh/contratosDados');
 const BancoDados = require('../services/rh/bancoTalentosDados');
 const EquipeDados = require('../services/rh/equipeDados');
+const CandidaturasDados = require('../services/rh/candidaturasDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -700,7 +701,7 @@ function mascararTelefone(t) {
 
 /** Carrega a candidatura do tenant cuja vaga o usuário pode ver; senão 404. */
 async function carregarCandidatura(req, id) {
-    const c = await dbGet(`SELECT * FROM rh_candidaturas WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
+    const c = await CandidaturasDados.candidaturaDaEmpresa(db, { id, tenantId: tenantOf(req) });
     if (!c) throw new RhError('RH_CANDIDATURA_NAO_ENCONTRADA', 404, 'Candidatura não encontrada.');
     try { await carregarVaga(req, c.vaga_id); } catch (e) {
         throw new RhError('RH_CANDIDATURA_NAO_ENCONTRADA', 404, 'Candidatura não encontrada.');
@@ -710,13 +711,7 @@ async function carregarCandidatura(req, id) {
 
 router.get('/vagas/:id/candidaturas', h(async (req, res) => {
     const v = await carregarVaga(req, req.params.id);
-    const rows = await dbAll(
-        `SELECT c.id, c.etapa, c.etapa_desde, c.nota_aderencia, c.origem, c.created_at,
-                p.id AS candidato_id, p.nome, p.email, p.telefone, p.cidade
-         FROM rh_candidaturas c JOIN rh_candidatos p ON p.id = c.candidato_id
-         WHERE c.vaga_id = ? AND c.tenant_id = ? AND p.anonimizado_em IS NULL ORDER BY c.created_at DESC`,
-        [v.id, tenantOf(req)]
-    );
+    const rows = await CandidaturasDados.listarDaVaga(db, { vagaId: v.id, tenantId: tenantOf(req) });
     res.json({ success: true, data: rows.map((r) => ({
         id: r.id, etapa: r.etapa, etapa_desde: r.etapa_desde, origem: r.origem, created_at: r.created_at,
         nota_aderencia: r.nota_aderencia === null ? null : Number(r.nota_aderencia),
@@ -741,14 +736,9 @@ router.post('/vagas/:id/candidaturas', soStaff, Storage.uploadCurriculo, h(async
 
 router.get('/candidaturas/:id', h(async (req, res) => {
     const c = await carregarCandidatura(req, req.params.id);
-    const candidato = await dbGet(`SELECT id, nome, email, telefone, cidade, linkedin, banco_talentos FROM rh_candidatos WHERE id = ?`, [c.candidato_id]);
-    const eventos = await dbAll(
-        `SELECT e.*, COALESCE(u.name, u.nome) AS autor_nome, COALESCE(i.name, i.nome) AS entrevistador_nome
-         FROM rh_eventos e LEFT JOIN usuarios u ON u.id = e.autor_id LEFT JOIN usuarios i ON i.id = e.entrevistador_id
-         WHERE e.candidatura_id = ? ORDER BY e.created_at, e.id`, [c.id]);
-    const arquivos = await dbAll(
-        `SELECT id, categoria, nome_original, mime, tamanho, created_at FROM rh_arquivos
-         WHERE dono_tipo = 'candidatura' AND dono_id = ? AND removido_em IS NULL ORDER BY created_at`, [c.id]);
+    const candidato = await CandidaturasDados.candidatoDoDetalhe(db, c.candidato_id);
+    const eventos = await CandidaturasDados.eventosComNomes(db, c.id);
+    const arquivos = await CandidaturasDados.arquivosDaCandidatura(db, c.id);
     const { curriculo_texto, ...resto } = c;
     res.json({ success: true, data: { ...resto, nota_aderencia: c.nota_aderencia === null ? null : Number(c.nota_aderencia), candidato, eventos, arquivos } });
 }));
@@ -758,8 +748,8 @@ router.post('/candidaturas/:id/etapa', h(async (req, res) => {
     const b = req.body || {};
     const atual = await Cand.moverEtapa(db, { candidatura: c, para: b.para, motivo: b.motivo, autorId: req.auditInfo.userId });
     if (b.para === 'reprovado' && b.enviarRetorno === true) {
-        const candidato = await dbGet(`SELECT nome, email FROM rh_candidatos WHERE id = ?`, [c.candidato_id]);
-        const vaga = await dbGet(`SELECT titulo FROM rh_vagas WHERE id = ?`, [c.vaga_id]);
+        const candidato = await CandidaturasDados.contatoDoCandidato(db, c.candidato_id);
+        const vaga = await CandidaturasDados.tituloDaVaga(db, c.vaga_id);
         const r = await Emails.retornoCandidato(candidato, vaga);
         await Cand.inserirEvento(db, c.tenant_id, c.id, { tipo: 'email_enviado', texto: `Retorno ao candidato (${r.mode})`, autor_id: req.auditInfo.userId });
     }
@@ -771,8 +761,8 @@ router.post('/candidaturas/:id/etapa', h(async (req, res) => {
 // Contratação (Fase 3): candidatura → colaborador em admissão. O usuário do ERP só nasce na ativação.
 router.post('/candidaturas/:id/contratar', soStaff, h(async (req, res) => {
     const c = await carregarCandidatura(req, req.params.id);
-    const vaga = await dbGet(`SELECT * FROM rh_vagas WHERE id = ?`, [c.vaga_id]);
-    const candidato = await dbGet(`SELECT nome, email, telefone FROM rh_candidatos WHERE id = ?`, [c.candidato_id]);
+    const vaga = await CandidaturasDados.vagaPorId(db, c.vaga_id);
+    const candidato = await CandidaturasDados.candidatoParaContratar(db, c.candidato_id);
     const { colaborador, vagaPreenchida } = await Colab.contratar(db, {
         candidatura: c, vaga, candidato, dados: req.body || {}, autorId: req.auditInfo.userId, tenantId: tenantOf(req),
     });
@@ -796,7 +786,7 @@ router.post('/candidaturas/:id/eventos', h(async (req, res) => {
 
 // ─────────────────────────── arquivos ───────────────────────────
 router.get('/arquivos/:id', h(async (req, res) => {
-    const meta = await dbGet(`SELECT dono_tipo, dono_id FROM rh_arquivos WHERE id = ? AND tenant_id = ? AND removido_em IS NULL`, [req.params.id, tenantOf(req)]);
+    const meta = await CandidaturasDados.donoDoArquivo(db, { id: req.params.id, tenantId: tenantOf(req) });
     const naoAchou = () => new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
     if (!meta) throw naoAchou();
     if (meta.dono_tipo === 'candidatura') {
