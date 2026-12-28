@@ -17,10 +17,11 @@
  * SLA_PAUSA_ALERTA_DIAS (padrão 5) dias corridos gera um aviso único à equipe.
  */
 const Relogio = require('./horarioComercial');
+const Config = require('../../config');
 
 const ABERTOS_FIM = ['Resolvido', 'Fechado', 'Cancelado'];
 const PAUSA = ['Aguardando Peça', 'Aguardando Peca'];
-const pausaAlertaDias = () => { const n = Number(process.env.SLA_PAUSA_ALERTA_DIAS); return Number.isFinite(n) && n > 0 ? n : 5; };
+const pausaAlertaDias = () => Config.positivo('SLA_PAUSA_ALERTA_DIAS');
 const H = 3600000;
 
 function quando(v) {
@@ -44,8 +45,7 @@ function ehVisitaPreventiva(ch) {
 
 /** Prazo extra para atendimento sem contrato (imprevistos e atrasos intercorrentes), em horas úteis. */
 function tolerancia() {
-    const n = (v, padrao) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? x : padrao; };
-    return { resposta: n(process.env.SLA_SEM_CONTRATO_TOLERANCIA_RESPOSTA_HORAS, 8), solucao: n(process.env.SLA_SEM_CONTRATO_TOLERANCIA_SOLUCAO_HORAS, 24) };
+    return { resposta: Config.naoNegativo('SLA_SEM_CONTRATO_TOLERANCIA_RESPOSTA_HORAS'), solucao: Config.naoNegativo('SLA_SEM_CONTRATO_TOLERANCIA_SOLUCAO_HORAS') };
 }
 
 /** Prazos que valem para o chamado (contrato ativo mais recente do cliente). */
@@ -56,8 +56,8 @@ async function regraDoChamado(db, ch) {
     const t = tolerancia();
     return {
         contrato_id: null,
-        resposta: (Number(process.env.SLA_SEM_CONTRATO_RESPOSTA_HORAS) || 24) + t.resposta,
-        solucao: (Number(process.env.SLA_SEM_CONTRATO_SOLUCAO_HORAS) || 72) + t.solucao,
+        resposta: Config.naoZero('SLA_SEM_CONTRATO_RESPOSTA_HORAS') + t.resposta,
+        solucao: Config.naoZero('SLA_SEM_CONTRATO_SOLUCAO_HORAS') + t.solucao,
         tolerancia: t.solucao, tolerancia_resposta: t.resposta,
         corrido: critico(ch.prioridade),
     };
@@ -85,10 +85,10 @@ function situacaoAgora(ch, agora = new Date()) {
 }
 
 async function avisarEquipe(linhas) {
-    const para = String(process.env.CHAMADOS_AVISOS_EMAIL || process.env.CONTRATOS_AVISOS_EMAIL || process.env.CONTRATOS_REPRESENTANTE_EMAIL || '')
+    const para = String(Config.texto('CHAMADOS_AVISOS_EMAIL') || Config.texto('CONTRATOS_AVISOS_EMAIL') || Config.texto('CONTRATOS_REPRESENTANTE_EMAIL'))
         .split(/[,;\s]+/).filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
     if (!para.length || !linhas.length) return { mode: 'sem_destinatario' };
-    const url = `${String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '')}/crm/admin/tickets.html`;
+    const url = `${String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '')}/crm/admin/tickets.html`;
     const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:600px;margin:auto;color:#12303f">
 <p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0088cc;font-weight:700">Renostter</p>
 <h2 style="margin:4px 0 12px">SLA dos chamados</h2><ul>${linhas.map((l) => `<li style="margin-bottom:6px">${l}</li>`).join('')}</ul>
@@ -222,7 +222,7 @@ async function resumo(db, tenant, { dias = 30, agora = new Date() } = {}) {
         resposta: taxa(comEstado, 'r_res'), solucao: taxa(comEstado, 'r_sol'),
         atencao, por_cliente: agrupa('cliente', 'cliente'), por_tecnico: agrupa('tecnico', 'tecnico'),
         regra: 'Horário comercial: seg–sex 8h–18h, sábado 8h–12h, sem feriados nacionais. Crítica conta 24h.',
-        sem_contrato: (() => { const t = tolerancia(); return { resposta: (Number(process.env.SLA_SEM_CONTRATO_RESPOSTA_HORAS) || 24) + t.resposta, solucao: (Number(process.env.SLA_SEM_CONTRATO_SOLUCAO_HORAS) || 72) + t.solucao, tolerancia: t }; })(),
+        sem_contrato: (() => { const t = tolerancia(); return { resposta: Config.naoZero('SLA_SEM_CONTRATO_RESPOSTA_HORAS') + t.resposta, solucao: Config.naoZero('SLA_SEM_CONTRATO_SOLUCAO_HORAS') + t.solucao, tolerancia: t }; })(),
     };
 }
 

@@ -25,7 +25,7 @@
  * recebiam o ambiente por parâmetro (ex.: empresaDoAmbiente(env)).
  */
 
-const TIPOS = ['texto', 'numero', 'positivo', 'inteiro', 'naoZero', 'numeroOuNaN', 'acimaDeZero'];
+const TIPOS = ['texto', 'numero', 'positivo', 'inteiro', 'naoZero', 'numeroOuNaN', 'acimaDeZero', 'naoNegativo'];
 
 /**
  * tipo:
@@ -37,6 +37,7 @@ const TIPOS = ['texto', 'numero', 'positivo', 'inteiro', 'naoZero', 'numeroOuNaN
  *   numeroOuNaN -> `Number(v ?? padrao)`: só o AUSENTE usa o padrão; vazio vale 0 e texto vira NaN
  *                  (comportamento antigo mantido; validar() avisa quando acontece)
  *   acimaDeZero -> `Number(v) > 0 ? Number(v) : padrao`: como `positivo`, mas aceita Infinity
+ *   naoNegativo -> número finito MAIOR OU IGUAL a zero, senão o padrão ('' vale 0; negativo e texto caem no padrão)
  */
 const CATALOGO = {
     // ---- Custo da mão de obra e agenda (services/custoTecnico.js; editáveis em Configurações) ----
@@ -69,6 +70,15 @@ const CATALOGO = {
     // ---- Contratos: representante, avisos e assinatura (services/contratos/*) ----
     CONTRATOS_AVISOS_EMAIL: { tipo: 'texto', padrao: '', grupo: 'Contratos', descricao: 'E-mails da equipe que recebem avisos de alteração (separados por vírgula)' },
     CONTRATOS_REPRESENTANTE_EMAIL: { tipo: 'texto', padrao: '', grupo: 'Contratos', descricao: 'E-mail de quem assina pela Renostter' },
+    CHAMADOS_AVISOS_EMAIL: { tipo: 'texto', padrao: '', grupo: 'Chamados', descricao: 'E-mails (separados por vírgula) que recebem os avisos de SLA e de cliente insatisfeito; vazio usa os avisos de contratos' },
+    NPS_ATIVO: { tipo: 'texto', padrao: '', grupo: 'Chamados', descricao: "Escreva false para parar de enviar o convite de avaliação (NPS) ao encerrar o chamado" },
+    NPS_VALIDADE_DIAS: { tipo: 'naoZero', padrao: 30, grupo: 'Chamados', descricao: 'Dias de validade do link de avaliação (NPS)' },
+    NPS_JANELA_HORAS: { tipo: 'naoZero', padrao: 72, grupo: 'Chamados', descricao: 'Só convida chamados encerrados nas últimas horas (NPS)' },
+    SLA_PAUSA_ALERTA_DIAS: { tipo: 'positivo', padrao: 5, grupo: 'Chamados', descricao: 'Dias aguardando peça até avisar a equipe' },
+    SLA_SEM_CONTRATO_RESPOSTA_HORAS: { tipo: 'naoZero', padrao: 24, grupo: 'Chamados', descricao: 'Prazo de resposta (horas úteis) do cliente sem contrato' },
+    SLA_SEM_CONTRATO_SOLUCAO_HORAS: { tipo: 'naoZero', padrao: 72, grupo: 'Chamados', descricao: 'Prazo de solução (horas úteis) do cliente sem contrato' },
+    SLA_SEM_CONTRATO_TOLERANCIA_RESPOSTA_HORAS: { tipo: 'naoNegativo', padrao: 8, grupo: 'Chamados', descricao: 'Tolerância extra na resposta do cliente sem contrato (0 vale zero)' },
+    SLA_SEM_CONTRATO_TOLERANCIA_SOLUCAO_HORAS: { tipo: 'naoNegativo', padrao: 24, grupo: 'Chamados', descricao: 'Tolerância extra na solução do cliente sem contrato (0 vale zero)' },
     CONTRATOS_REPRESENTANTE_NOME: { tipo: 'texto', padrao: '', grupo: 'Contratos', descricao: 'Nome de quem assina pela Renostter' },
     RH_REPRESENTANTE_EMAIL: { tipo: 'texto', padrao: '', grupo: 'RH', descricao: 'E-mail do representante nos contratos do RH (reserva dos contratos comerciais)' },
     RH_REPRESENTANTE_NOME: { tipo: 'texto', padrao: '', grupo: 'RH', descricao: 'Nome do representante nos contratos do RH (reserva dos contratos comerciais)' },
@@ -189,6 +199,13 @@ function acimaDeZero(nome, env = process.env) {
     return Number(env[nome]) > 0 ? Number(env[nome]) : d.padrao;
 }
 
+/** Número finito maior ou igual a zero, senão o padrão (o '' vira 0, como sempre foi). */
+function naoNegativo(nome, env = process.env) {
+    const d = declarada(nome, 'naoNegativo');
+    const n = Number(env[nome]);
+    return Number.isFinite(n) && n >= 0 ? n : d.padrao;
+}
+
 /** `Number(v ?? padrao)`: só o ausente usa o padrão; texto inválido vira NaN (como antes). */
 function numeroOuNaN(nome, env = process.env) {
     const d = declarada(nome, 'numeroOuNaN');
@@ -240,6 +257,12 @@ function validar(env = process.env) {
             if (!vazio && !(Number(v) > 0)) {
                 avisos.push({ nome, problema: `${mostrado} precisa ser um número maior que zero: vale o padrão ${d.padrao}` });
             }
+        } else if (d.tipo === 'naoNegativo') {
+            if (vazio) {
+                avisos.push({ nome, problema: `está vazia: vale 0, não o padrão ${d.padrao} (apague a linha para voltar ao padrão)` });
+            } else if (!(Number.isFinite(Number(v)) && Number(v) >= 0)) {
+                avisos.push({ nome, problema: `${mostrado} precisa ser um número maior ou igual a zero: vale o padrão ${d.padrao}` });
+            }
         } else if (d.tipo === 'numeroOuNaN') {
             if (vazio) {
                 avisos.push({ nome, problema: `está vazia: vale 0, não o padrão ${d.padrao} (apague a linha para voltar ao padrão)` });
@@ -251,4 +274,4 @@ function validar(env = process.env) {
     return avisos;
 }
 
-module.exports = { bruto, texto, numero, positivo, inteiro, naoZero, numeroOuNaN, acimaDeZero, emProducao, padrao, validar, CATALOGO, TIPOS };
+module.exports = { bruto, texto, numero, positivo, inteiro, naoZero, numeroOuNaN, acimaDeZero, naoNegativo, emProducao, padrao, validar, CATALOGO, TIPOS };
