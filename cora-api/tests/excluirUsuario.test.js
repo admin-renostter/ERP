@@ -15,8 +15,13 @@ test('rotas da lixeira exigem Super Admin', () => {
 });
 
 test('excluir é reversível; restaurar força nova senha; travas mantidas', () => {
-    assert.match(bloco, /excluido_em = CURRENT_TIMESTAMP/, 'exclusão marca, não apaga');
-    assert.match(bloco, /excluido_em = NULL[\s\S]{0,120}must_change_password = 1/, 'restaurar exige troca de senha');
+    // o SQL da lixeira mora em services/usuarios/usuariosDados.js (PR 4.18); a rota so o chama
+    assert.match(bloco, /UsuariosDados\.moverParaLixeira\(/, 'exclusão marca (não apaga) pelo serviço');
+    assert.match(bloco, /UsuariosDados\.restaurar\(/, 'restaurar passa pelo serviço');
+    const dados = fs.readFileSync(path.join(__dirname, '..', 'services', 'usuarios', 'usuariosDados.js'), 'utf8');
+    assert.match(dados, /excluido_em = CURRENT_TIMESTAMP/, 'exclusão marca, não apaga');
+    assert.match(dados, /excluido_em = NULL[\s\S]{0,120}must_change_password = 1/, 'restaurar exige troca de senha');
+    assert.ok(!/DELETE FROM usuarios/.test(dados.slice(0, dados.indexOf('async function apagarDefinitivo'))), 'só apagarDefinitivo apaga a linha');
     assert.match(bloco, /id === req\.auditInfo\.userId/, 'não exclui a própria conta');
     assert.match(bloco, /último Super Admin/);
     assert.match(bloco, /revokeAllForUser/);

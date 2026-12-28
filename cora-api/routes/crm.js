@@ -17,13 +17,14 @@
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db/provedor');
-const { dbAll, dbGet, dbRun } = db;
+const { dbRun } = db;
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
 const Ciclo = require('../services/chamados/ciclo');
 const ClientesDados = require('../services/clientes/clientesDados');
 const ComentariosDados = require('../services/chamados/comentariosDados');
 const ChamadosDados = require('../services/chamados/chamadosDados');
+const UsuariosDados = require('../services/usuarios/usuariosDados');
 
 const router = express.Router();
 
@@ -74,19 +75,8 @@ async function audit(req, acao, entidade, entidadeId, detalhes) {
 }
 
 // ─────────────────────────── Equipe ───────────────────────────
-// Lista de usuarios para atribuir chamados (sem senha nem dados sensiveis).
+// Lista de usuarios para atribuir chamados (sem senha nem dados sensiveis) vem de UsuariosDados.listar.
 // ?todos=1 (tela de Usuarios): inclui inativos e o status do primeiro acesso.
-async function listarUsuarios() {
-    try {
-        return await dbAll('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password, excluido_em, excluido_por FROM usuarios');
-    } catch (e0) { /* colunas da lixeira ainda nao existem */ }
-    try {
-        return await dbAll('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password FROM usuarios');
-    } catch (e) {
-        // must_change_password ainda nao existe (ensureSchema nao rodou): lista sem ela
-        return dbAll('SELECT id, name, nome, email, role, client_id, ativo, created_at FROM usuarios');
-    }
-}
 function ativoDe(u) { return !(u.ativo === 0 || u.ativo === false || u.ativo === '0'); }
 function usuarioPublico(u) {
     return {
@@ -102,17 +92,9 @@ function usuarioPublico(u) {
     };
 }
 function excluidoDe(u) { return !!(u && u.excluido_em); }
-// Linha de exclusão do usuário (null se não está na lixeira ou a coluna não existe)
-async function infoExclusao(id) {
-    try {
-        const r = await dbGet('SELECT excluido_em, excluido_por FROM usuarios WHERE id = ?', [id]);
-        return r && r.excluido_em ? r : null;
-    } catch (e) { return null; }
-}
-
 router.get('/equipe', LER, async (req, res) => {
     try {
-        const rows = await listarUsuarios();
+        const rows = await UsuariosDados.listar(db);
         // ?excluidos=1 → lixeira (só Super Admin)
         if (req.query.excluidos === '1') {
             if (!req.auditInfo || req.auditInfo.role !== 'superadmin') {
@@ -165,35 +147,33 @@ router.post('/equipe', ADMIN, async (req, res) => {
 router.patch('/equipe/:id', ADMIN, async (req, res) => {
     try {
         const id = req.params.id;
-        const alvo = await dbGet('SELECT id, role FROM usuarios WHERE id = ?', [id]);
+        const alvo = await UsuariosDados.resumo(db, id);
         if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-        if (await infoExclusao(id)) return res.status(409).json({ success: false, error: 'Usuário excluído. Restaure-o antes de alterar.' });
+        if (await UsuariosDados.infoExclusao(db, id)) return res.status(409).json({ success: false, error: 'Usuário excluído. Restaure-o antes de alterar.' });
         if (alvo.role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode alterar um Super Admin.' });
 
         const b = req.body || {};
-        const sets = []; const vals = [];
-        if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 200); if (!n) return res.status(400).json({ success: false, error: 'Nome obrigatório.' }); sets.push('name = ?', 'nome = ?'); vals.push(n, n); }
+        const alteracoes = {};
+        if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 200); if (!n) return res.status(400).json({ success: false, error: 'Nome obrigatório.' }); alteracoes.name = n; alteracoes.nome = n; }
         if (b.email !== undefined) {
             const em = String(b.email).trim().toLowerCase();
             if (!EMAIL_RE.test(em)) return res.status(400).json({ success: false, error: 'E-mail inválido.' });
-            const outro = await dbGet('SELECT id FROM usuarios WHERE LOWER(email) = ? AND id <> ? LIMIT 1', [em, id]);
+            const outro = await UsuariosDados.emailEmUso(db, em, id);
             if (outro) return res.status(409).json({ success: false, error: 'E-mail já em uso.' });
-            sets.push('email = ?', 'username = ?'); vals.push(em, em);
+            alteracoes.email = em; alteracoes.username = em;
         }
         if (b.role !== undefined) {
             const r = papelDe(String(b.role));
             if (!PAPEIS.has(r)) return res.status(400).json({ success: false, error: 'Perfil inválido.' });
             if (r === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode conceder Super Admin.' });
-            sets.push('role = ?'); vals.push(r);
+            alteracoes.role = r;
         }
         if (b.ativo !== undefined) {
             if (id === req.auditInfo.userId && !b.ativo) return res.status(400).json({ success: false, error: 'Você não pode desativar a própria conta.' });
-            sets.push('ativo = ?'); vals.push(b.ativo ? 1 : 0);
+            alteracoes.ativo = b.ativo ? 1 : 0;
         }
-        if (b.clientId !== undefined) { sets.push('client_id = ?'); vals.push(str(b.clientId, 64)); }
-        if (!sets.length) return res.json({ success: true });
-        sets.push('updated_at = CURRENT_TIMESTAMP');
-        await dbRun(`UPDATE usuarios SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+        if (b.clientId !== undefined) { alteracoes.client_id = str(b.clientId, 64); }
+        if (!(await UsuariosDados.atualizar(db, id, alteracoes))) return res.json({ success: true });
         await audit(req, 'USUARIO_ALTERADO', 'usuarios', id, { campos: Object.keys(b).filter(k => k !== 'password') });
         res.json({ success: true });
     } catch (e) { fail(res, e); }
@@ -203,15 +183,15 @@ router.patch('/equipe/:id', ADMIN, async (req, res) => {
 router.post('/equipe/:id/reset-senha', ADMIN, async (req, res) => {
     try {
         const id = req.params.id;
-        const alvo = await dbGet('SELECT id, role, password, name, nome, email FROM usuarios WHERE id = ?', [id]);
+        const alvo = await UsuariosDados.paraReset(db, id);
         if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-        if (await infoExclusao(id)) return res.status(409).json({ success: false, error: 'Usuário excluído. Use "Restaurar" em Usuários excluídos.' });
+        if (await UsuariosDados.infoExclusao(db, id)) return res.status(409).json({ success: false, error: 'Usuário excluído. Use "Restaurar" em Usuários excluídos.' });
         if (alvo.role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode resetar a senha de um Super Admin.' });
         if (id === req.auditInfo.userId) return res.status(400).json({ success: false, error: 'Para trocar a sua própria senha, use o seu perfil.' });
 
         await PasswordPolicy.recordHistory(id, alvo.password);
         const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
-        await dbRun('UPDATE usuarios SET password = ?, must_change_password = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [hash, id]);
+        await UsuariosDados.definirSenhaInicial(db, id, hash);
         const convite = await AccessInvite.enviarConvite({ ...alvo, password: hash }, 'reset');
         await audit(req, 'USUARIO_SENHA_RESETADA', 'usuarios', id, { conviteEmail: convite.mode });
         res.json({ success: true, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD, conviteEmail: convite.mode });
@@ -232,11 +212,10 @@ async function revogarSessoes(id, motivo, por) {
 async function validarExclusao(req, res) {
     const id = req.params.id;
     if (id === req.auditInfo.userId) { res.status(400).json({ success: false, error: 'Você não pode excluir a própria conta.' }); return null; }
-    const alvo = await dbGet('SELECT id, name, nome, email, role, password FROM usuarios WHERE id = ?', [id]);
+    const alvo = await UsuariosDados.paraExclusao(db, id);
     if (!alvo) { res.status(404).json({ success: false, error: 'Usuário não encontrado.' }); return null; }
     if (alvo.role === 'superadmin') {
-        const r = await dbGet("SELECT COUNT(*) AS n FROM usuarios WHERE role = 'superadmin' AND ativo = 1 AND id <> ?", [id]);
-        if (!r || Number(r.n) < 1) { res.status(400).json({ success: false, error: 'Não é possível excluir o último Super Admin.' }); return null; }
+        if ((await UsuariosDados.outrosSuperAdminsAtivos(db, id)) < 1) { res.status(400).json({ success: false, error: 'Não é possível excluir o último Super Admin.' }); return null; }
     }
     return alvo;
 }
@@ -244,9 +223,8 @@ async function validarExclusao(req, res) {
 router.delete('/equipe/:id', SUPER, async (req, res) => {
     try {
         const alvo = await validarExclusao(req, res); if (!alvo) return;
-        if (await infoExclusao(alvo.id)) return res.status(409).json({ success: false, error: 'Este usuário já está em "Usuários excluídos".' });
-        await dbRun('UPDATE usuarios SET ativo = 0, excluido_em = CURRENT_TIMESTAMP, excluido_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-            [req.auditInfo.userId || null, alvo.id]);
+        if (await UsuariosDados.infoExclusao(db, alvo.id)) return res.status(409).json({ success: false, error: 'Este usuário já está em "Usuários excluídos".' });
+        await UsuariosDados.moverParaLixeira(db, alvo.id, req.auditInfo.userId);
         await revogarSessoes(alvo.id, 'user_deleted', req.auditInfo.userId);
         await audit(req, 'USUARIO_EXCLUIDO', 'usuarios', alvo.id, { email: alvo.email, nome: alvo.name || alvo.nome, role: alvo.role });
         res.json({ success: true, lixeira: true });
@@ -256,17 +234,16 @@ router.delete('/equipe/:id', SUPER, async (req, res) => {
 router.post('/equipe/:id/restaurar', SUPER, async (req, res) => {
     try {
         const id = req.params.id;
-        const alvo = await dbGet('SELECT id, name, nome, email, role, password FROM usuarios WHERE id = ?', [id]);
+        const alvo = await UsuariosDados.paraExclusao(db, id);
         if (!alvo) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
-        if (!(await infoExclusao(id))) return res.status(409).json({ success: false, error: 'Este usuário não está em "Usuários excluídos".' });
+        if (!(await UsuariosDados.infoExclusao(db, id))) return res.status(409).json({ success: false, error: 'Este usuário não está em "Usuários excluídos".' });
         // Por segurança volta com a senha inicial e troca obrigatória (a senha antiga não vale mais)
         await PasswordPolicy.recordHistory(id, alvo.password);
         const hash = await PasswordPolicy.hashPassword(PasswordPolicy.DEFAULT_PASSWORD);
-        await dbRun(`UPDATE usuarios SET ativo = 1, excluido_em = NULL, excluido_por = NULL, password = ?, must_change_password = 1,
-                     updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [hash, id]);
+        await UsuariosDados.restaurar(db, id, hash);
         const convite = await AccessInvite.enviarConvite({ ...alvo, password: hash }, 'restaurado');
         await audit(req, 'USUARIO_RESTAURADO', 'usuarios', id, { email: alvo.email, conviteEmail: convite.mode });
-        const u = await dbGet('SELECT id, name, nome, email, role, client_id, ativo, created_at, must_change_password FROM usuarios WHERE id = ?', [id]);
+        const u = await UsuariosDados.publicoPorId(db, id);
         res.json({ success: true, data: usuarioPublico(u), conviteEmail: convite.mode });
     } catch (e) { fail(res, e); }
 });
@@ -274,12 +251,9 @@ router.post('/equipe/:id/restaurar', SUPER, async (req, res) => {
 router.delete('/equipe/:id/definitivo', SUPER, async (req, res) => {
     try {
         const alvo = await validarExclusao(req, res); if (!alvo) return;
-        if (!(await infoExclusao(alvo.id))) return res.status(409).json({ success: false, error: 'Mova o usuário para "Usuários excluídos" antes de apagar de vez.' });
+        if (!(await UsuariosDados.infoExclusao(db, alvo.id))) return res.status(409).json({ success: false, error: 'Mova o usuário para "Usuários excluídos" antes de apagar de vez.' });
         await revogarSessoes(alvo.id, 'user_purged', req.auditInfo.userId);
-        for (const sql of ['DELETE FROM password_history WHERE usuario_id = ?', 'DELETE FROM tenant_users WHERE usuario_id = ?']) {
-            try { await dbRun(sql, [alvo.id]); } catch (e) { /* tabela pode não existir */ }
-        }
-        await dbRun('DELETE FROM usuarios WHERE id = ?', [alvo.id]);
+        await UsuariosDados.apagarDefinitivo(db, alvo.id);
         await audit(req, 'USUARIO_EXCLUIDO_DEFINITIVO', 'usuarios', alvo.id, { email: alvo.email, nome: alvo.name || alvo.nome, role: alvo.role });
         res.json({ success: true });
     } catch (e) {
