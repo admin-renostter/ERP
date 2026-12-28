@@ -41,15 +41,24 @@ test('listar com todos os filtros: WHERE na ordem, parametros na ordem e limit/o
     assert.equal(db.chamadas.length, 1);
     assert.equal(db.chamadas[0].via, 'dbAllTenant');
     assert.equal(db.chamadas[0].sql,
-        `${SELECT_LISTA} WHERE cliente_id = ? AND status = ? AND tipo_contrato = ? AND data_inicio >= ? AND data_fim <= ? ORDER BY c.created_at DESC LIMIT ? OFFSET ?`);
+        `${SELECT_LISTA} WHERE c.cliente_id = ? AND c.status = ? AND c.tipo_contrato = ? AND c.data_inicio >= ? AND c.data_fim <= ? ORDER BY c.created_at DESC LIMIT ? OFFSET ?`);
     assert.deepEqual(db.chamadas[0].params, ['cli-1', 'Ativo', 'pmoc', '2026-01-01', '2026-12-31', 10, 5]);
 });
 
 test('listar com um filtro so: so ele entra no WHERE', async () => {
     const db = bancoFalso();
     await Dados.listar(db, { status: 'Rascunho' });
-    assert.ok(db.chamadas[0].sql.includes(' WHERE status = ? ORDER BY'), db.chamadas[0].sql);
+    assert.ok(db.chamadas[0].sql.includes(' WHERE c.status = ? ORDER BY'), db.chamadas[0].sql);
     assert.deepEqual(db.chamadas[0].params, ['Rascunho', 100, 0]);
+});
+
+test('listar: toda coluna de filtro leva o prefixo c. (o JOIN com clientes tem coluna status no Postgres)', async () => {
+    const db = bancoFalso();
+    await Dados.listar(db, { cliente_id: 'cli-1', status: 'Ativo', tipo: 'pmoc', dataInicio: '2026-01-01', dataFim: '2026-12-31' });
+    const where = db.chamadas[0].sql.match(/ WHERE (.+) ORDER BY /)[1];
+    const condicoes = where.split(' AND ');
+    assert.equal(condicoes.length, 5);
+    for (const c of condicoes) assert.match(c, /^c\.[a-z_]+ (=|>=|<=) \?$/, `filtro sem prefixo: ${c}`);
 });
 
 test('ultimoNumeroDoAno: dbGet PURO (contador global), com o inicio do sequencial e o prefixo', async () => {
