@@ -13,6 +13,7 @@ const VagasDados = require('../services/rh/vagasDados');
 const ColabDados = require('../services/rh/colaboradoresDados');
 const CertDados = require('../services/rh/certificacoesDados');
 const DesempDados = require('../services/rh/desempenhoDados');
+const CandDados = require('../services/rh/candidatosDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -460,24 +461,18 @@ const auditarDe = (req) => (acao, entidade, id, det) => auditar(req, acao, entid
 router.get('/candidatos', soStaff, h(async (req, res) => {
     const busca = String(req.query.busca || '').trim().toLowerCase();
     if (busca.length < 2) return res.json({ success: true, data: [] });
-    const rows = await dbAll(`SELECT p.id, p.nome, p.email, p.banco_talentos, p.reter_ate, p.anonimizado_em, p.created_at,
-            (SELECT COUNT(*) FROM rh_candidaturas c WHERE c.candidato_id = p.id) AS candidaturas
-        FROM rh_candidatos p WHERE p.tenant_id = ? AND p.anonimizado_em IS NULL AND (LOWER(p.nome) LIKE ? ESCAPE '\\' OR LOWER(p.email) LIKE ? ESCAPE '\\')
-        ORDER BY p.nome LIMIT 50`, [tenantOf(req), termoLike(busca), termoLike(busca)]);
+    const rows = await CandDados.buscarPorTexto(db, { tenantId: tenantOf(req), termo: termoLike(busca) });
     res.json({ success: true, data: rows.map((r) => ({ ...r, email: mascararEmail(r.email), reter_ate: Cert.isoData(r.reter_ate), candidaturas: Number(r.candidaturas) })) });
 }));
 
 // Pedido do titular: cópia dos dados (JSON)
 router.get('/candidatos/:id/exportar', soStaff, h(async (req, res) => {
-    const p = await dbGet(`SELECT id, nome, email, telefone, cidade, linkedin, banco_talentos, consentimento_em, consentimento_versao, reter_ate, created_at
-        FROM rh_candidatos WHERE id = ? AND tenant_id = ? AND anonimizado_em IS NULL`, [req.params.id, tenantOf(req)]);
+    const p = await CandDados.dadosDoTitular(db, { id: req.params.id, tenantId: tenantOf(req) });
     if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
-    const cdts = await dbAll(`SELECT c.id, v.titulo AS vaga, c.etapa, c.origem, c.origem_ref, c.mensagem, c.curriculo_texto, c.motivo_reprovacao,
-            c.nota_aderencia, c.created_at, c.etapa_desde
-        FROM rh_candidaturas c JOIN rh_vagas v ON v.id = c.vaga_id WHERE c.candidato_id = ? ORDER BY c.created_at`, [p.id]);
+    const cdts = await CandDados.candidaturasDoTitular(db, p.id);
     for (const c of cdts) {
-        c.eventos = await dbAll(`SELECT tipo, etapa_de, etapa_para, texto, nota, entrevista_em, entrevista_local, created_at FROM rh_eventos WHERE candidatura_id = ? ORDER BY created_at`, [c.id]);
-        c.arquivos = await dbAll(`SELECT categoria, nome_original, mime, tamanho, created_at FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id = ? AND removido_em IS NULL`, [c.id]);
+        c.eventos = await CandDados.eventosDaCandidatura(db, c.id);
+        c.arquivos = await CandDados.arquivosDaCandidatura(db, c.id);
     }
     await auditar(req, 'RH_CANDIDATO_EXPORTADO', 'rh_candidatos', p.id, { candidaturas: cdts.length });
     res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="dados-candidato-${p.id}.json"`, 'Cache-Control': 'no-store' });
@@ -486,7 +481,7 @@ router.get('/candidatos/:id/exportar', soStaff, h(async (req, res) => {
 
 // Pedido do titular: exclusão (anonimização imediata)
 router.post('/candidatos/:id/anonimizar', soAdmin, h(async (req, res) => {
-    const p = await dbGet(`SELECT id FROM rh_candidatos WHERE id = ? AND tenant_id = ?`, [req.params.id, tenantOf(req)]);
+    const p = await CandDados.candidatoDaEmpresa(db, { id: req.params.id, tenantId: tenantOf(req) });
     if (!p) throw new RhError('RH_CANDIDATO_NAO_ENCONTRADO', 404, 'Candidato não encontrado.');
     const r = await Retencao.anonimizarCandidato(db, { candidatoId: p.id, motivo: 'pedido_titular', autorId: req.auditInfo.userId, auditar: auditarDe(req) });
     res.json({ success: true, data: r });
@@ -495,8 +490,7 @@ router.post('/candidatos/:id/anonimizar', soAdmin, h(async (req, res) => {
 router.get('/lgpd/retencao', soAdmin, h(async (req, res) => {
     const d = await Retencao.rodarRetencao(db, { simular: true, tenantId: tenantOf(req) });
     const ids = [...d.vencidos, ...(d.proximos || [])].map((x) => x.candidato_id);
-    const nomes = ids.length ? Object.fromEntries((await dbAll(`SELECT id, nome FROM rh_candidatos WHERE tenant_id = ? AND id IN (${ids.map(() => '?').join(',')})`,
-        [tenantOf(req), ...ids])).map((r) => [r.id, r.nome])) : {};
+    const nomes = ids.length ? Object.fromEntries((await CandDados.nomesDosCandidatos(db, { tenantId: tenantOf(req), ids })).map((r) => [r.id, r.nome])) : {};
     const comNome = (x) => ({ candidato_id: x.candidato_id, reter_ate: x.reter_ate, nome: nomes[x.candidato_id] || '' });
     res.json({ success: true, data: { avaliados: d.avaliados, vencidos: d.vencidos.map(comNome), proximos: (d.proximos || []).map(comNome) } });
 }));
