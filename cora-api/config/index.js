@@ -277,6 +277,32 @@ const CATALOGO = {
     RAG_TOP_K: { tipo: 'texto', padrao: '', grupo: 'IA', descricao: 'Quantos trechos a busca devolve (vazio usa 4)' },
     RAG_MIN_SIMILARITY: { tipo: 'texto', padrao: '', grupo: 'IA', descricao: 'Similaridade minima para usar um trecho (vazio usa 0.65)' },
     MCP_SERVICE_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'IA', descricao: 'Token de servico que protege o servidor MCP' },
+
+    // ---- Servidor, banco, WhatsApp e servicos da raiz (server.js, db/*, crypto.js, *Service.js) ----
+    WHATSAPP_PROVIDER: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Provedor de envio: mock, meta, uazapi, zapi ou twilio (vazio usa mock)' },
+    WHATSAPP_INSTANCE: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Instancia do provedor de envio' },
+    WHATSAPP_BASE_URL: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Endereco da API do provedor (vazio usa https://api.uazapi.com)' },
+    WHATSAPP_FROM: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Numero de origem das mensagens' },
+    TWILIO_ACCOUNT_SID: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Conta da Twilio' },
+    TWILIO_AUTH_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'WhatsApp', descricao: 'Token da Twilio' },
+    TWILIO_WHATSAPP_FROM: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Numero de origem na Twilio (vazio usa WHATSAPP_FROM)' },
+    ASAAS_AMBIENTE: { tipo: 'texto', padrao: '', grupo: 'Cobranca', descricao: 'Ambiente do Asaas: sandbox ou production (vazio usa sandbox)' },
+    TRUST_PROXY: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Numero de saltos de proxy ou lista de enderecos confiaveis (vazio usa 1)' },
+    FRONTEND_DIR: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Pasta das telas servidas em /crm (vazio usa public)' },
+    CRM_FRONTEND_URL: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Origens aceitas pelo CORS, separadas por virgula (vazio usa localhost:8080)' },
+    PORT: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Porta do servidor (vazio usa 3000)' },
+    CRON_SCHEDULE: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Horario das rotinas diarias no formato cron (vazio usa 0 3 * * *)' },
+    DB_DRIVER: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Banco de dados: sqlite ou postgres (vazio usa sqlite)' },
+    DB_ENCRYPTION_KEY: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Banco', descricao: 'Chave que cifra os dados sensiveis no banco (32 bytes ou mais)' },
+    DATABASE_URL: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Banco', descricao: 'Endereco de conexao do Postgres' },
+    PGHOST: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Servidor do Postgres (usado se DATABASE_URL estiver vazio)' },
+    PGUSER: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Usuario do Postgres' },
+    PGPASSWORD: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Banco', descricao: 'Senha do Postgres' },
+    PGPORT: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Porta do Postgres (vazio usa 5432)' },
+    PGDATABASE: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Nome do banco no Postgres' },
+    PGSSLMODE: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Escreva disable para desligar o SSL na conexao com o Postgres' },
+    PG_POOL_MAX: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Maximo de conexoes abertas com o Postgres (vazio usa 10)' },
+    DB_TIMESTAMP_UTC: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Escreva false para voltar a ler as horas do banco no fuso local' },
 };
 
 function declarada(nome, tipo) {

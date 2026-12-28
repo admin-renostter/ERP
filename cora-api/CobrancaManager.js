@@ -15,6 +15,7 @@ const { dbAll, dbGet, dbRun } = require('./database');
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 const NotificationService = require('./NotificationService');
 const Auditoria = require('./services/auditoria');
+const Config = require('./config');
 
 /**
  * Requisito 3: Formatação de Datas
@@ -395,7 +396,7 @@ class CobrancaManager {
      */
     async executarRecorrencias(gatewayResolver) {
         const today = new Date().toISOString().split('T')[0];
-        const antecedencia = Math.max(0, Number(process.env.CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS ?? 10) || 0);
+        const antecedencia = Math.max(0, Number(Config.bruto('CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS') ?? 10) || 0);
         const limite = new Date(Date.now() + antecedencia * 86400000).toISOString().split('T')[0];
         const pendentes = await dbAll(
             'SELECT * FROM cobrancas_recorrentes WHERE active = 1 AND next_due_date <= ?',

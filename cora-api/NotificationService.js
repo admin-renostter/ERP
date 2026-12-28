@@ -12,23 +12,24 @@
  */
 
 const nodemailer = require('nodemailer');
+const Config = require('./config');
 
 class NotificationService {
     constructor() {
-        this.smtpConfigured = !!(process.env.SMTP_HOST && process.env.SMTP_USER);
+        this.smtpConfigured = !!(Config.texto('SMTP_HOST') && Config.texto('SMTP_USER'));
         this.transporter = null;
 
         if (this.smtpConfigured) {
             this.transporter = nodemailer.createTransport({
-                host: process.env.SMTP_HOST,
-                port: parseInt(process.env.SMTP_PORT) || 587,
-                secure: (process.env.SMTP_PORT === '465'),
+                host: Config.bruto('SMTP_HOST'),
+                port: parseInt(Config.texto('SMTP_PORT')) || 587,
+                secure: (Config.texto('SMTP_PORT') === '465'),
                 auth: {
-                    user: process.env.SMTP_USER,
-                    pass: process.env.SMTP_PASS
+                    user: Config.bruto('SMTP_USER'),
+                    pass: Config.bruto('SMTP_PASS')
                 }
             });
-            console.log(`[NotificationService] SMTP configurado: ${process.env.SMTP_HOST}`);
+            console.log(`[NotificationService] SMTP configurado: ${Config.bruto('SMTP_HOST')}`);
         } else {
             console.log('[NotificationService] SMTP não configurado — modo LOG ativado (e-mails serão simulados).');
         }
@@ -106,7 +107,7 @@ class NotificationService {
         if (this.smtpConfigured && this.transporter) {
             try {
                 const info = await this.transporter.sendMail({
-                    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+                    from: Config.bruto('SMTP_FROM') || Config.bruto('SMTP_USER'),
                     to,
                     subject,
                     text: textFallback,

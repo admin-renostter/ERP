@@ -23,12 +23,13 @@
 
 const pg = require('pg');
 const { Pool } = pg;
+const Config = require('../config');
 
 // Horários: as colunas TIMESTAMP (sem fuso) guardam a hora UTC (CURRENT_TIMESTAMP/NOW() com o banco em UTC).
 // O app roda em America/Sao_Paulo; sem isto, o node-pg lia essas horas como se fossem de Brasília
 // (tudo aparecia 3 h adiantado) e gravava Date de JS na hora de Brasília. Agora lê e grava sempre em UTC.
 // DATE (dia, sem hora) não muda. Para voltar ao comportamento antigo: DB_TIMESTAMP_UTC=false.
-if (process.env.DB_TIMESTAMP_UTC !== 'false') {
+if (Config.texto('DB_TIMESTAMP_UTC') !== 'false') {
     pg.types.setTypeParser(1114, (s) => (s == null ? null : new Date(s.replace(' ', 'T') + 'Z')));
     pg.defaults.parseInputDatesAsUTC = true;
 }
@@ -44,15 +45,15 @@ let _pool = null;
 function getPool() {
     if (_pool) return _pool;
     const connectionString =
-        process.env.DATABASE_URL ||
-        (process.env.PGHOST && `postgres://${process.env.PGUSER}:${process.env.PGPASSWORD}@${process.env.PGHOST}:${process.env.PGPORT || 5432}/${process.env.PGDATABASE}`);
+        Config.bruto('DATABASE_URL') ||
+        (Config.bruto('PGHOST') && `postgres://${Config.bruto('PGUSER')}:${Config.bruto('PGPASSWORD')}@${Config.bruto('PGHOST')}:${Config.bruto('PGPORT') || 5432}/${Config.bruto('PGDATABASE')}`);
     if (!connectionString) {
         throw new Error('[Postgres] DATABASE_URL não definido. Configure no .env do cora-api.');
     }
     _pool = new Pool({
     connectionString,
-    ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false },
-    max: parseInt(process.env.PG_POOL_MAX) || 10,
+    ssl: Config.texto('PGSSLMODE') === 'disable' ? false : { rejectUnauthorized: false },
+    max: parseInt(Config.texto('PG_POOL_MAX')) || 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
     keepAlive: true,

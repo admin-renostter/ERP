@@ -28,8 +28,9 @@
  */
 
 const path = require('path');
+const Config = require('./config');
 
-const DB_DRIVER = (process.env.DB_DRIVER || 'sqlite').toLowerCase();
+const DB_DRIVER = (Config.texto('DB_DRIVER') || 'sqlite').toLowerCase();
 
 if (DB_DRIVER === 'postgres') {
     // ═══════════════════════════════════════
