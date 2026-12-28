@@ -154,7 +154,7 @@ async function getGateway(provider = null) {
 
         if (!config && provider === 'asaas') {
             // Asaas só pelo .env (ASAAS_API_KEY / ASAAS_AMBIENTE); sem chave fora de produção: simulado
-            const gw = new AsaasGateway({ apiKey: process.env.ASAAS_API_KEY || null, ambiente: process.env.ASAAS_AMBIENTE || 'sandbox' });
+            const gw = new AsaasGateway({ apiKey: Config.texto('ASAAS_API_KEY') || null, ambiente: Config.texto('ASAAS_AMBIENTE') || 'sandbox' });
             _gatewayCache.set(cacheKey, { gw, ts: Date.now() });
             return gw;
         }
@@ -163,10 +163,10 @@ async function getGateway(provider = null) {
             if (provider === 'cora' || !provider) {
                 console.warn(`[Gateway] Nenhuma configuração ativa. Usando .env como fallback.`);
                 return new CoraGateway({
-                    clientId: process.env.CORA_CLIENT_ID,
-                    certPath: path.resolve(__dirname, process.env.CORA_CERT_PATH || 'certs/certificate.pem'),
-                    keyPath: path.resolve(__dirname, process.env.CORA_KEY_PATH || 'certs/private-key.key'),
-                    isStage: process.env.NODE_ENV !== 'production'
+                    clientId: Config.bruto('CORA_CLIENT_ID'),
+                    certPath: path.resolve(__dirname, Config.texto('CORA_CERT_PATH') || 'certs/certificate.pem'),
+                    keyPath: path.resolve(__dirname, Config.texto('CORA_KEY_PATH') || 'certs/private-key.key'),
+                    isStage: !Config.emProducao()
                 });
             }
             throw new Error(`Configuração não encontrada para ${provider || 'Banco Principal'}`);
@@ -241,7 +241,7 @@ const app = express();
 // nesse cabeçalho (antes o código lia o cabeçalho cru, falsificável).
 // TRUST_PROXY aceita número de saltos ou lista de IPs/CIDRs (ex.: atrás de Cloudflare).
 (() => {
-    const tp = process.env.TRUST_PROXY;
+    const tp = Config.bruto('TRUST_PROXY');
     app.set('trust proxy', tp === undefined || tp === '' ? 1 : (/^\d+$/.test(tp) ? Number(tp) : tp.split(',').map(x => x.trim())));
 })();
 
@@ -257,7 +257,7 @@ const cspDirectives = {
         // SECURITY HARDENING 3 — V23: nonce-based CSP ao invés de unsafe-inline
         // (CSP calculado dinamicamente em middleware abaixo com nonce único por request)
         // Mantém unsafe-inline apenas em dev como fallback
-        ...(process.env.NODE_ENV === 'production' ? [] : ["'unsafe-inline'"]),
+        ...(Config.emProducao() ? [] : ["'unsafe-inline'"]),
     ],
     styleSrc: [
         "'self'",
@@ -312,7 +312,7 @@ app.use((req, res, next) => {
 // 2.5 UI estática (/crm/admin/...) — servida ANTES do authMiddleware
 //     porque o frontend faz fetch relativo para /api/... e o navegador
 //     precisa carregar o HTML/JS/CSS sem exigir Authorization.
-app.use('/crm', express.static(process.env.FRONTEND_DIR || path.join(__dirname, 'public')));
+app.use('/crm', express.static(Config.texto('FRONTEND_DIR') || path.join(__dirname, 'public')));
 
 // ═══════════════════════════════════════════════════════════════
 // ROTAS PÚBLICAS — antes do authMiddleware.
@@ -360,7 +360,7 @@ const authorize = (roles = []) => (req, res, next) => {
 //    Lista branca de origens via env CRM_FRONTEND_URL (separadas por vírgula).
 //    Em desenvolvimento, inclui localhost e 127.0.0.1 explicitamente.
 //    SECURITY FIX V05: '*' PROIBIDO mesmo em dev (causa "ACAO" abuse).
-const allowedOrigins = (process.env.CRM_FRONTEND_URL || 'http://localhost:8080,http://127.0.0.1:8080')
+const allowedOrigins = (Config.texto('CRM_FRONTEND_URL') || 'http://localhost:8080,http://127.0.0.1:8080')
     .split(',')
     .map(o => o.trim())
     .filter(Boolean)
@@ -549,7 +549,7 @@ app.use('/api/lgpd', lgpdRouter);
 // Sprint 18 — Performance & Cache (middlewares movidos para ANTES das rotas)
 // ═══════════════════════════════════════════════════════════════
 
-const PORT = process.env.PORT || 3000;
+const PORT = Config.texto('PORT') || 3000;
 
 // Sprint 4 — Conecta no Redis (best-effort; falha não bloqueia dev)
 connectRedis().then(() => {
@@ -601,7 +601,7 @@ require('./routes/legado/avaliacoes')(app, legado);
 // CRON JOB — Rotinas automáticas
 // ═══════════════════════════════════════════
 // Cada etapa é uma rotina própria: uma falha não impede as outras e cada uma fica registrada.
-const MAIN_CRON = process.env.CRON_SCHEDULE || '0 3 * * *';
+const MAIN_CRON = Config.texto('CRON_SCHEDULE') || '0 3 * * *';
 Rotinas.agendar(cron, MAIN_CRON, 'financeiro.sync_bancos_bacen', () => syncBanks(), { diaria: true });
 Rotinas.agendar(cron, MAIN_CRON, 'financeiro.recorrencias', () => manager.executarRecorrencias(getGateway), { diaria: true });
 Rotinas.agendar(cron, MAIN_CRON, 'financeiro.regua_cobranca', () => reminders.executeDailyReminders(), { diaria: true });
@@ -645,7 +645,7 @@ app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);
     const status = Number(err.status || err.statusCode) || 500;
     if (status >= 500) console.error(`[ERRO] ${req.method} ${req.originalUrl}:`, err && err.stack || err);
-    const msg = status >= 500 && process.env.NODE_ENV === 'production' ? 'Erro interno do servidor' : (err.message || 'Erro');
+    const msg = status >= 500 && Config.emProducao() ? 'Erro interno do servidor' : (err.message || 'Erro');
     res.status(status).json({ success: false, error: msg });
 });
 
@@ -653,11 +653,11 @@ app.listen(PORT, () => {
     console.log(`\n╔══════════════════════════════════════════╗`);
     console.log(`║  Renostter CRM — Middleware Cobrança     ║`);
     console.log(`║  Porta: ${String(PORT).padEnd(33)}║`);
-    console.log(`║  Ambiente: ${(process.env.CORA_ENV || 'stage').padEnd(30)}║`);
+    console.log(`║  Ambiente: ${(Config.bruto('CORA_ENV') || 'stage').padEnd(30)}║`);
     console.log(`╚══════════════════════════════════════════╝\n`);
     // Postgres: o database.js nao cria/ajusta tabelas; aplica os ajustes
     // idempotentes que as telas de Clientes e Chamados precisam.
-    if ((process.env.DB_DRIVER || 'sqlite').toLowerCase() === 'postgres') {
+    if ((Config.texto('DB_DRIVER') || 'sqlite').toLowerCase() === 'postgres') {
         require('./db/ensureSchema').ensureSchema(dbRun)
             .catch(e => console.error('[ensureSchema] erro:', e.message))
             // configurações salvas na tela passam por cima do .env (valem sem reiniciar)

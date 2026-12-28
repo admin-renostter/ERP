@@ -14,6 +14,7 @@ const axios = require('axios');
 const fs = require('fs');
 const https = require('https');
 const crypto = require('crypto');
+const Config = require('./config');
 require('dotenv').config();
 
 // ── URL Configuration ──
@@ -21,7 +22,7 @@ const CORA_URLS = {
     stage: 'https://matls-clients.api.stage.cora.com.br',
     production: 'https://matls-clients.api.cora.com.br'
 };
-const CORA_API_URL = CORA_URLS[process.env.CORA_ENV] || CORA_URLS.stage;
+const CORA_API_URL = CORA_URLS[Config.bruto('CORA_ENV')] || CORA_URLS.stage;
 
 let httpsAgent = null;
 let accessToken = null;
@@ -30,8 +31,8 @@ let tokenExpiry = null;
 // ── mTLS HTTPS Agent ──
 function getHttpsAgent() {
     if (!httpsAgent) {
-        const certPath = process.env.CORA_CERT_PATH || './certs/certificate.pem';
-        const keyPath = process.env.CORA_KEY_PATH || './certs/private-key.key';
+        const certPath = Config.texto('CORA_CERT_PATH') || './certs/certificate.pem';
+        const keyPath = Config.texto('CORA_KEY_PATH') || './certs/private-key.key';
         try {
             httpsAgent = new https.Agent({
                 cert: fs.readFileSync(certPath),
@@ -56,7 +57,7 @@ async function authenticate() {
     console.log('[Cora Auth] Solicitando novo access_token...');
     try {
         const params = new URLSearchParams();
-        params.append('client_id', process.env.CORA_CLIENT_ID);
+        params.append('client_id', Config.bruto('CORA_CLIENT_ID'));
         params.append('grant_type', 'client_credentials');
 
         const response = await axios.post(`${CORA_API_URL}/token`, params.toString(), {

@@ -24,13 +24,15 @@
 
 const fetch = globalThis.fetch;
 
-const WHATSAPP_PROVIDER = (process.env.WHATSAPP_PROVIDER || 'mock').toLowerCase();
-const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN || null;
-const WHATSAPP_INSTANCE = process.env.WHATSAPP_INSTANCE || null;
-const WHATSAPP_BASE_URL = process.env.WHATSAPP_BASE_URL || 'https://api.uazapi.com';
-const WHATSAPP_FROM = process.env.WHATSAPP_FROM || null;
+const Config = require('./config');
 
-const IS_PROD = process.env.NODE_ENV === 'production';
+const WHATSAPP_PROVIDER = (Config.texto('WHATSAPP_PROVIDER') || 'mock').toLowerCase();
+const WHATSAPP_TOKEN = Config.texto('WHATSAPP_TOKEN') || null;
+const WHATSAPP_INSTANCE = Config.texto('WHATSAPP_INSTANCE') || null;
+const WHATSAPP_BASE_URL = Config.texto('WHATSAPP_BASE_URL') || 'https://api.uazapi.com';
+const WHATSAPP_FROM = Config.texto('WHATSAPP_FROM') || null;
+
+const IS_PROD = Config.emProducao();
 
 // LGPD/termos do WhatsApp: UAZAPI e Z-API usam o WhatsApp Web de forma não oficial. Ficam bloqueados,
 // a menos que alguém ligue de propósito WHATSAPP_PERMITIR_NAO_OFICIAL=1. A API oficial (Meta) é o caminho do CRM.
@@ -141,9 +143,9 @@ async function sendViaZAPI({ to, text, mediaUrl }) {
  * Requer: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM
  */
 async function sendViaTwilio({ to, text, mediaUrl }) {
-    const accountSid = process.env.TWILIO_ACCOUNT_SID;
-    const authToken = process.env.TWILIO_AUTH_TOKEN;
-    const from = process.env.TWILIO_WHATSAPP_FROM || WHATSAPP_FROM;
+    const accountSid = Config.bruto('TWILIO_ACCOUNT_SID');
+    const authToken = Config.bruto('TWILIO_AUTH_TOKEN');
+    const from = Config.bruto('TWILIO_WHATSAPP_FROM') || WHATSAPP_FROM;
 
     if (!accountSid || !authToken) {
         throw new Error('TWILIO_ACCOUNT_SID e TWILIO_AUTH_TOKEN obrigatórios');

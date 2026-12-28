@@ -12,6 +12,7 @@
  */
 
 const crypto = require('crypto');
+const Config = require('./config');
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 16;
@@ -26,8 +27,8 @@ const KNOWN_INSECURE_DEFAULTS = [
 ];
 
 function getEncryptionKey() {
-    const raw = process.env.DB_ENCRYPTION_KEY;
-    const isProd = process.env.NODE_ENV === 'production';
+    const raw = Config.bruto('DB_ENCRYPTION_KEY');
+    const isProd = Config.emProducao();
 
     if (!raw) {
         if (isProd) {
@@ -95,7 +96,7 @@ function decrypt(encryptedText) {
     } catch (error) {
         // Se a chave mudou desde o encrypt, GCM falha no setAuthTag ou final.
         // Em prod, falhamos ruidosamente. Em dev, só logamos.
-        if (process.env.NODE_ENV === 'production') {
+        if (Config.emProducao()) {
             console.error('[Crypto] Decryption failed:', error.message, '— provável chave rotacionada sem re-encrypt.');
             throw error;
         }
