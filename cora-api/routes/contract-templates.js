@@ -32,8 +32,11 @@ const router = express.Router();
 const { requireRole } = require('../middleware/authJWT');
 const TemplateService = require('../services/TemplateService');
 const AutentiqueService = require('../services/AutentiqueService');
-const { dbGet, dbRun, dbAll } = require('../database');
+const provedor = require('../db/provedor');
 const { dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareDb');
+const ContratosGerados = require('../services/contratosGeradosDados');
+// Banco entregue ao servico de dados: variantes por empresa + dbRun puro (so apos dbGetTenant ter validado a empresa).
+const db = { dbRun: provedor.dbRun, dbGetTenant, dbAllTenant, dbRunTenant };
 const crypto = require('crypto');
 const Config = require('../config');
 
@@ -145,10 +148,10 @@ router.post('/gerar', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'
         const tpl = await TemplateService.buscarPorId(template_id);
         if (!tpl) return res.status(404).json({ success: false, error: 'Template não encontrado', code: 'TEMPLATE_NOT_FOUND' });
 
-        const cliente = await dbGetTenant('SELECT * FROM clientes WHERE id = ?', [cliente_id]);
+        const cliente = await ContratosGerados.clienteDaEmpresa(db, cliente_id);
         if (!cliente) return res.status(404).json({ success: false, error: 'Cliente não encontrado', code: 'CLIENTE_NOT_FOUND' });
 
-        const contrato = contrato_id ? await dbGetTenant('SELECT * FROM contratos WHERE id = ?', [contrato_id]) : null;
+        const contrato = contrato_id ? await ContratosGerados.contratoDaEmpresa(db, contrato_id) : null;
 
         const empresa = {
             nome: Config.bruto('COMPANY_NAME') || 'Renostter Climatização',
@@ -193,12 +196,10 @@ router.post('/gerar', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'
 
         const id = 'cgen-' + crypto.randomBytes(6).toString('hex');
         const nomeDoc = `${tpl.nome} - ${cliente.nome}`;
-        await dbRunTenant(
-            `INSERT INTO contratos_gerados
-                (id, template_id, contrato_id, cliente_id, nome_documento, status, html_renderizado, signers_json, created_by)
-             VALUES (?, ?, ?, ?, ?, 'pendente', ?, ?, ?)`,
-            [id, template_id, contrato_id || null, cliente_id, nomeDoc, htmlFinal, JSON.stringify(signers), req.auditInfo?.userId || 'system']
-        );
+        await ContratosGerados.inserirGerado(db, {
+            id, templateId: template_id, contratoId: contrato_id || null, clienteId: cliente_id, nomeDocumento: nomeDoc,
+            html: htmlFinal, signersJson: JSON.stringify(signers), criadoPor: req.auditInfo?.userId || 'system',
+        });
 
         let autentiqueResult = null;
         let aviso = null;
@@ -219,23 +220,15 @@ router.post('/gerar', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'
                         signers: finalSigners,
                     });
 
-                    await dbRun(
-                        `UPDATE contratos_gerados
-                            SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado', data_envio = datetime('now')
-                          WHERE id = ?`,
-                        [autentiqueResult.id, autentiqueResult.short_url, id]
-                    );
+                    await ContratosGerados.marcarEnviadoNaGeracao(db, { id, autentiqueId: autentiqueResult.id, shortUrl: autentiqueResult.short_url });
                 }
             } catch (e) {
-                await dbRun(
-                    `UPDATE contratos_gerados SET status = 'erro', erro = ? WHERE id = ?`,
-                    [e.message, id]
-                );
+                await ContratosGerados.marcarErroNaGeracao(db, { id, erro: e.message });
                 aviso = `Contrato gerado mas falhou ao enviar: ${e.message}`;
             }
         }
 
-        const saved = await dbGetTenant('SELECT * FROM contratos_gerados WHERE id = ?', [id]);
+        const saved = await ContratosGerados.geradoPorId(db, id);
         res.status(201).json({
             success: true,
             id,
@@ -258,19 +251,7 @@ router.post('/gerar', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'
 router.get('/contratos-gerados', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'), async (req, res) => {
     try {
         const { status, cliente_id, template_id, limit = 50 } = req.query;
-        const where = [];
-        const params = [];
-        if (status) { where.push('cg.status = ?'); params.push(status); }
-        if (cliente_id) { where.push('cg.cliente_id = ?'); params.push(cliente_id); }
-        if (template_id) { where.push('cg.template_id = ?'); params.push(template_id); }
-        const sql = `SELECT cg.*, c.nome as cliente_nome, ct.nome as template_nome, ct.slug as template_slug
-                     FROM contratos_gerados cg
-                     LEFT JOIN clientes c ON c.id = cg.cliente_id
-                     LEFT JOIN contract_templates ct ON ct.id = cg.template_id
-                     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-                     ORDER BY cg.created_at DESC LIMIT ?`;
-        params.push(parseInt(limit));
-        const data = await dbAllTenant(sql, params);
+        const data = await ContratosGerados.listarGerados(db, { status, clienteId: cliente_id, templateId: template_id, limite: parseInt(limit) });
         res.json({ success: true, data, total: data.length });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -282,14 +263,7 @@ router.get('/contratos-gerados', requireRole('admin', 'superadmin', 'financeiro'
  */
 router.get('/contratos-gerados/:id', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'), async (req, res) => {
     try {
-        const row = await dbGetTenant(
-            `SELECT cg.*, c.nome as cliente_nome, ct.nome as template_nome, ct.slug as template_slug
-             FROM contratos_gerados cg
-             LEFT JOIN clientes c ON c.id = cg.cliente_id
-             LEFT JOIN contract_templates ct ON ct.id = cg.template_id
-             WHERE cg.id = ?`,
-            [req.params.id]
-        );
+        const row = await ContratosGerados.detalheDoGerado(db, req.params.id);
         if (!row) return res.status(404).json({ success: false, error: 'Contrato gerado não encontrado' });
         if (row.signers_json) {
             try { row.signers = JSON.parse(row.signers_json); } catch { row.signers = []; }
@@ -307,13 +281,13 @@ router.get('/contratos-gerados/:id', requireRole('admin', 'superadmin', 'finance
 router.post('/contratos-gerados/:id/enviar', requireRole('admin', 'superadmin'), async (req, res) => {
     try {
         const { signers = [] } = req.body || {};
-        const row = await dbGetTenant('SELECT * FROM contratos_gerados WHERE id = ?', [req.params.id]);
+        const row = await ContratosGerados.geradoPorId(db, req.params.id);
         if (!row) return res.status(404).json({ success: false, error: 'Contrato gerado não encontrado' });
         if (row.autentique_document_id) {
             return res.status(400).json({ success: false, error: 'Já enviado ao Autentique', code: 'ALREADY_SENT' });
         }
 
-        const cliente = row.cliente_id ? await dbGetTenant('SELECT email, nome FROM clientes WHERE id = ?', [row.cliente_id]) : null;
+        const cliente = row.cliente_id ? await ContratosGerados.contatoDoCliente(db, row.cliente_id) : null;
         const finalSigners = signers.length > 0
             ? signers
             : (cliente ? [{ email: cliente.email, name: cliente.nome }] : []);
@@ -332,21 +306,14 @@ router.post('/contratos-gerados/:id/enviar', requireRole('admin', 'superadmin'),
         // dbRun puro: dbGetTenant acima já validou que este documento pertence
         // ao tenant do request (id é PK global); dbRunTenant desalinharia os
         // parâmetros aqui (SET tem placeholders próprios).
-        await dbRun(
-            `UPDATE contratos_gerados
-                SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado',
-                    data_envio = datetime('now'), signers_json = ?, updated_at = datetime('now')
-              WHERE id = ?`,
-            [result.id, result.short_url, JSON.stringify(finalSigners), req.params.id]
-        );
+        await ContratosGerados.marcarEnviado(db, {
+            id: req.params.id, autentiqueId: result.id, shortUrl: result.short_url, signersJson: JSON.stringify(finalSigners),
+        });
 
         res.json({ success: true, autentique: result });
     } catch (e) {
         // Mesma razão acima — só chega aqui depois do dbGetTenant já ter validado o tenant.
-        await dbRun(
-            `UPDATE contratos_gerados SET status = 'erro', erro = ?, updated_at = datetime('now') WHERE id = ?`,
-            [e.message, req.params.id]
-        );
+        await ContratosGerados.marcarErro(db, { id: req.params.id, erro: e.message });
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -357,7 +324,7 @@ router.post('/contratos-gerados/:id/enviar', requireRole('admin', 'superadmin'),
  */
 router.get('/contratos-gerados/:id/status', requireRole('admin', 'superadmin', 'financeiro', 'tecnico'), async (req, res) => {
     try {
-        const row = await dbGetTenant('SELECT * FROM contratos_gerados WHERE id = ?', [req.params.id]);
+        const row = await ContratosGerados.geradoPorId(db, req.params.id);
         if (!row) return res.status(404).json({ success: false, error: 'Contrato gerado não encontrado' });
         if (!row.autentique_document_id) {
             return res.json({ success: true, status: row.status, message: 'Ainda não enviado ao Autentique' });
@@ -372,10 +339,7 @@ router.get('/contratos-gerados/:id/status', requireRole('admin', 'superadmin', '
 
         // dbRun puro — mesma razão do /enviar acima (dbGetTenant já validou o tenant).
         if (newStatus !== row.status) {
-            await dbRun(
-                `UPDATE contratos_gerados SET status = ?, data_assinatura = CASE WHEN ? = 'assinado' THEN datetime('now') ELSE data_assinatura END, updated_at = datetime('now') WHERE id = ?`,
-                [newStatus, newStatus, req.params.id]
-            );
+            await ContratosGerados.atualizarStatus(db, { id: req.params.id, status: newStatus });
         }
 
         res.json({ success: true, status: newStatus, autentique_status: doc.status, document: doc });
