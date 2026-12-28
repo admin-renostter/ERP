@@ -10,6 +10,7 @@
  * Limite do alerta: CAIXA_ALERTA_MINIMO (padrão R$ 5.000), editável em Configurações do sistema.
  * Resumo diário (07:30): vai para os destinatários dos alertas (ALERTAS_EMAIL).
  */
+const Config = require('../../config');
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const arred = (v) => Math.round(Number(v || 0) * 100) / 100;
 const isoData = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
@@ -22,12 +23,13 @@ function somaDias(iso, dias) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCD
 const diasEntre = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86400000);
 
 function minimo() {
-    const n = Number(String(process.env.CAIXA_ALERTA_MINIMO ?? '').replace(',', '.'));
-    return Number.isFinite(n) && n >= 0 && String(process.env.CAIXA_ALERTA_MINIMO ?? '').trim() !== '' ? n : 5000;
+    const v = Config.bruto('CAIXA_ALERTA_MINIMO');
+    const n = Number(String(v ?? '').replace(',', '.'));
+    return Number.isFinite(n) && n >= 0 && String(v ?? '').trim() !== '' ? n : Config.padrao('CAIXA_ALERTA_MINIMO');
 }
 function diasInadimplencia() {
-    const n = Number(process.env.INADIMPLENCIA_DIAS);
-    return Number.isInteger(n) && n >= 1 ? n : 5;
+    const n = Number(Config.bruto('INADIMPLENCIA_DIAS'));
+    return Number.isInteger(n) && n >= 1 ? n : Config.padrao('INADIMPLENCIA_DIAS');
 }
 
 /* ---------- envio e gateways (os testes trocam) ---------- */
@@ -38,7 +40,7 @@ function _usarGateway(f) { gatewayDe = f || ((prov) => require('../pagamentos/ga
 
 /** Bancos consultados: CAIXA_SALDO_PROVEDORES (ex.: "asaas,cora"); sem ele, o gateway padrão das cobranças. */
 async function provedores(db) {
-    const env = String(process.env.CAIXA_SALDO_PROVEDORES || '').toLowerCase().split(/[,;\s]+/).filter((p) => ['asaas', 'cora'].includes(p));
+    const env = String(Config.texto('CAIXA_SALDO_PROVEDORES')).toLowerCase().split(/[,;\s]+/).filter((p) => ['asaas', 'cora'].includes(p));
     if (env.length) return [...new Set(env)];
     try { return [await require('../pagamentos/gateways').padraoContratos(db)]; } catch (_) { return ['cora']; }
 }
@@ -161,7 +163,7 @@ function montarEmail({ saldo, proj, devedores, dias, consulta, implantacao = [],
     const alerta = proj.alerta
         ? `<p style="background:#fef3f2;border:1px solid #fecdca;padding:10px;border-radius:6px;color:#b42318"><b>Atenção:</b> o caixa projetado para ${proj.alerta === 'd7' ? '7' : '30'} dias fica abaixo do mínimo de ${brl(min)}.</p>` : '';
     const linhasDev = devedores.slice(0, 5).map((d) => `<tr><td style="padding:4px 8px">${escHtml(d.nome)}${d.novo_hoje ? ' <b>(novo)</b>' : ''}</td><td style="padding:4px 8px;text-align:right">${brl(d.valor)}</td><td style="padding:4px 8px;text-align:right">${d.titulos}</td><td style="padding:4px 8px;text-align:right">${d.maior_atraso_dias} dias</td></tr>`).join('');
-    const app = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+    const app = String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
     const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937;max-width:640px">
 <h2 style="margin:0 0 4px">Resumo financeiro de ${dataBr(proj.data)}</h2>
 <p style="margin:0 0 12px;color:#6b7280">Saldo nos bancos: <b style="color:#1f2937">${saldo ? brl(saldo.saldo) : 'sem dado'}</b></p>

@@ -18,6 +18,7 @@
  */
 const crypto = require('crypto');
 const Alertas = require('../alertas');
+const Config = require('../../config');
 
 const FINAIS = ['AUTHORIZED', 'CANCELED'];
 const ROTULO = { SCHEDULED: 'Agendada', SYNCHRONIZED: 'Enviada à prefeitura', AUTHORIZED: 'Emitida', PROCESSING_CANCELLATION: 'Cancelando',
@@ -28,16 +29,15 @@ const num = (v, p = 0) => { const n = Number(String(v == null ? '' : v).replace(
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
 function config() {
-    const e = process.env;
     return {
-        automatico: e.NFSE_ATIVO === 'true',
-        servicoId: e.NFSE_SERVICO_ID || null,
-        servicoCodigo: e.NFSE_SERVICO_CODIGO || null,
-        servicoNome: e.NFSE_SERVICO_NOME || null,
-        descricao: e.NFSE_DESCRICAO || 'Serviços de manutenção de sistemas de climatização{contrato}',
-        observacoes: e.NFSE_OBSERVACOES || '',
-        impostos: { retainIss: e.NFSE_RETER_ISS === 'true', iss: num(e.NFSE_ISS), cofins: num(e.NFSE_COFINS), csll: num(e.NFSE_CSLL), inss: num(e.NFSE_INSS), ir: num(e.NFSE_IR), pis: num(e.NFSE_PIS) },
-        reforma: { nbsCode: e.NFSE_NBS || null, taxSituationCode: e.NFSE_SITUACAO_TRIBUTARIA || null, taxClassificationCode: e.NFSE_CLASSIFICACAO_TRIBUTARIA || null, operationIndicatorCode: e.NFSE_INDICADOR_OPERACAO || null },
+        automatico: Config.texto('NFSE_ATIVO') === 'true',
+        servicoId: Config.texto('NFSE_SERVICO_ID') || null,
+        servicoCodigo: Config.texto('NFSE_SERVICO_CODIGO') || null,
+        servicoNome: Config.texto('NFSE_SERVICO_NOME') || null,
+        descricao: Config.texto('NFSE_DESCRICAO'),
+        observacoes: Config.texto('NFSE_OBSERVACOES'),
+        impostos: { retainIss: Config.texto('NFSE_RETER_ISS') === 'true', iss: num(Config.bruto('NFSE_ISS')), cofins: num(Config.bruto('NFSE_COFINS')), csll: num(Config.bruto('NFSE_CSLL')), inss: num(Config.bruto('NFSE_INSS')), ir: num(Config.bruto('NFSE_IR')), pis: num(Config.bruto('NFSE_PIS')) },
+        reforma: { nbsCode: Config.texto('NFSE_NBS') || null, taxSituationCode: Config.texto('NFSE_SITUACAO_TRIBUTARIA') || null, taxClassificationCode: Config.texto('NFSE_CLASSIFICACAO_TRIBUTARIA') || null, operationIndicatorCode: Config.texto('NFSE_INDICADOR_OPERACAO') || null },
     };
 }
 function configurada(c = config()) { return !!(c.servicoId || c.servicoCodigo); }
@@ -60,7 +60,7 @@ async function emitir(db, cobrancaId, { usuario = null, agora = new Date() } = {
     if (!configurada(c)) throw erro(400, 'Configure o serviço municipal da NFS-e (NFSE_SERVICO_ID ou NFSE_SERVICO_CODIGO) antes de emitir.', 'NFSE_SEM_SERVICO');
     const cob = await db.dbGet(`SELECT * FROM cobrancas WHERE id = ?`, [cobrancaId]);
     if (!cob) throw erro(404, 'Cobrança não encontrada.', 'COBRANCA_NAO_ENCONTRADA');
-    if (cob.gateway_provider !== 'asaas' || !cob.gateway_invoice_id || Number(cob.mock) === 1 && process.env.NODE_ENV === 'production') {
+    if (cob.gateway_provider !== 'asaas' || !cob.gateway_invoice_id || Number(cob.mock) === 1 && Config.emProducao()) {
         throw erro(400, 'A NFS-e automática é emitida para cobranças do Asaas.', 'NFSE_SO_ASAAS');
     }
     if (cob.status === 'CANCELLED') throw erro(409, 'Cobrança cancelada não gera nota.', 'COBRANCA_CANCELADA');

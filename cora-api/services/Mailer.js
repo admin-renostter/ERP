@@ -5,19 +5,20 @@
  * Nunca lança: quem chama decide o que fazer com { mode: 'smtp'|'log'|'falhou' }.
  */
 const nodemailer = require('nodemailer');
+const Config = require('../config');
 
 let transporter = null;
 
-function smtpConfigurado() { return !!(process.env.SMTP_HOST && process.env.SMTP_USER); }
+function smtpConfigurado() { return !!(Config.texto('SMTP_HOST') && Config.texto('SMTP_USER')); }
 
 function getTransporter() {
     if (!transporter) {
-        const port = parseInt(process.env.SMTP_PORT, 10) || 587;
+        const port = parseInt(Config.texto('SMTP_PORT'), 10) || parseInt(Config.padrao('SMTP_PORT'), 10);
         transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
+            host: Config.bruto('SMTP_HOST'),
             port,
-            secure: port === 465 || process.env.SMTP_SECURE === 'true',
-            auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+            secure: port === 465 || Config.texto('SMTP_SECURE') === 'true',
+            auth: { user: Config.bruto('SMTP_USER'), pass: Config.bruto('SMTP_PASS') },
         });
     }
     return transporter;
@@ -34,7 +35,7 @@ async function enviarEmail({ to, subject, html, text, attachments }) {
     }
     try {
         const info = await getTransporter().sendMail({
-            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            from: Config.bruto('SMTP_FROM') || Config.bruto('SMTP_USER'),
             to, subject, text, html, attachments,
         });
         console.log(`[Mailer] "${subject}" enviado para ${mascararEmail(to)} — ${info.messageId}`);
