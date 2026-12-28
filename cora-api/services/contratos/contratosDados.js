@@ -1,0 +1,149 @@
+'use strict';
+/**
+ * Acesso a dados da rota principal de contratos (Fase 4, PR 4.15).
+ * O SQL saiu de routes/contratos.js sem mudar o texto.
+ *
+ * `db` traz dois tipos de acesso, e a diferenca importa:
+ *  - as variantes por empresa (dbGetTenant, dbAllTenant), que filtram pela empresa da requisicao;
+ *  - o dbGet e o dbRun puros, usados em dois casos de proposito:
+ *    1) a numeracao (ultimoNumeroDoAno): o `id` do contrato e chave primaria GLOBAL, nao composta com a
+ *       empresa. Se o contador fosse por empresa, duas empresas gerariam o mesmo proximo numero
+ *       (ambas CT-2026-0001) e o segundo INSERT quebraria por violacao da chave. O contador e global;
+ *       o isolamento por empresa vale nas demais leituras e escritas.
+ *    2) as atualizacoes (atualizar, cancelar): so rodam depois de uma leitura por dbGetTenant que ja
+ *       provou que o contrato e da empresa (o id e chave global, isso basta). NAO trocar por dbRunTenant:
+ *       quando o SET tem placeholders proprios, dbRunTenant desalinha os parametros (o tenant_id extra
+ *       entra no inicio do array, nao depois dos valores do SET), grava valor errado na coluna e a
+ *       comparacao de empresa nunca bate. Ver o aviso em infra/tenantAwareDb.js.
+ */
+
+/** Campos que o PATCH aceita alterar, na ordem em que entram no UPDATE. */
+const CAMPOS_EDITAVEIS = ['titulo', 'valor_mensal', 'valor_anual', 'frequencia_cobranca', 'tipo_contrato',
+    'renovacao_automatica', 'qtd_equipamentos_inclusos', 'percentual_desconto',
+    'sla_resposta_horas', 'sla_resolucao_horas', 'status', 'data_inicio', 'data_fim', 'observacoes'];
+
+/** Lista contratos com o cliente, com filtros opcionais e paginacao. */
+async function listar(db, { cliente_id, status, tipo, dataInicio, dataFim, limit = 100, offset = 0 } = {}) {
+    const where = [];
+    const params = [];
+    if (cliente_id) { where.push('cliente_id = ?'); params.push(cliente_id); }
+    if (status) { where.push('status = ?'); params.push(status); }
+    if (tipo) { where.push('tipo_contrato = ?'); params.push(tipo); }
+    if (dataInicio) { where.push('data_inicio >= ?'); params.push(dataInicio); }
+    if (dataFim) { where.push('data_fim <= ?'); params.push(dataFim); }
+    const sql = `SELECT c.*, cl.nome as cliente_nome, cl.cnpj as cnpj_cpf, cl.email as cliente_email, cl.telefone as cliente_telefone
+                 FROM contratos c
+                 LEFT JOIN clientes cl ON cl.id = c.cliente_id
+                 ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+                 ORDER BY c.created_at DESC LIMIT ? OFFSET ?`;
+    params.push(parseInt(limit), parseInt(offset));
+    return db.dbAllTenant(sql, params);
+}
+
+/** Maior sequencial ja usado no prefixo (ex.: "CT-2026-"), de todas as empresas; 0 se nao houver. */
+async function ultimoNumeroDoAno(db, prefixo) {
+    const row = await db.dbGet(
+        `SELECT MAX(CAST(SUBSTR(id, ?) AS INTEGER)) AS last_num
+         FROM contratos WHERE id LIKE ?`,
+        [prefixo.length + 1, `${prefixo}%`]
+    );
+    return row?.last_num || 0;
+}
+
+/** Situacao do contrato da empresa (para decidir se pode ativar). */
+async function statusDoContrato(db, id) {
+    return db.dbGetTenant('SELECT status FROM contratos WHERE id = ?', [id]);
+}
+
+/** Todos os contratos do cliente, do mais recente para o mais antigo. */
+async function contratosDoCliente(db, clienteId) {
+    return db.dbAllTenant(`SELECT * FROM contratos WHERE cliente_id = ? ORDER BY data_inicio DESC`, [clienteId]);
+}
+
+/** Cliente da empresa, com todos os campos. */
+async function clienteDaEmpresa(db, id) {
+    return db.dbGetTenant(`SELECT * FROM clientes WHERE id = ?`, [id]);
+}
+
+/** Contratos anteriores do cliente (colunas do historico), do mais recente para o mais antigo. */
+async function historicoDeContratos(db, clienteId) {
+    return db.dbAllTenant(
+        `SELECT id, tipo_contrato, valor_mensal, valor_anual, data_inicio, data_fim, status, observacoes
+         FROM contratos WHERE cliente_id = ? ORDER BY data_inicio DESC`,
+        [clienteId]
+    );
+}
+
+/** Quantidade e ticket medio dos chamados resolvidos ou fechados do cliente. */
+async function ticketMedioDoCliente(db, clienteId) {
+    return db.dbGetTenant(
+        `SELECT COUNT(*) as total, AVG(valor) as ticket_medio FROM chamados WHERE cliente_id = ? AND status IN ('Resolvido', 'Fechado')`,
+        [clienteId]
+    );
+}
+
+/** Contrato da empresa com os dados do cliente. */
+async function contratoComCliente(db, id) {
+    return db.dbGetTenant(
+        `SELECT c.*, cl.nome as cliente_nome, cl.cnpj as cnpj_cpf, cl.email as cliente_email
+         FROM contratos c LEFT JOIN clientes cl ON cl.id = c.cliente_id
+         WHERE c.id = ?`,
+        [id]
+    );
+}
+
+/** Id e nome do cliente da empresa (evita criar contrato para cliente de outra empresa). */
+async function clienteResumo(db, id) {
+    return db.dbGetTenant(`SELECT id, nome FROM clientes WHERE id = ?`, [id]);
+}
+
+/** Contrato ativo do cliente que ainda vigora na data de inicio informada (so da empresa). */
+async function contratoAtivoDoCliente(db, clienteId, dataInicio) {
+    return db.dbGetTenant(
+        `SELECT id FROM contratos WHERE cliente_id = ? AND status = 'Ativo' AND data_fim >= ? LIMIT 1`,
+        [clienteId, dataInicio]
+    );
+}
+
+/** Contrato da empresa, com todos os campos. */
+async function contratoDaEmpresa(db, id) {
+    return db.dbGetTenant(`SELECT * FROM contratos WHERE id = ?`, [id]);
+}
+
+/** Id e situacao do contrato da empresa (para decidir se pode cancelar). */
+async function idEStatusDoContrato(db, id) {
+    return db.dbGetTenant(`SELECT id, status FROM contratos WHERE id = ?`, [id]);
+}
+
+/**
+ * Altera so os campos permitidos que vieram no corpo. Boolean vira 0 ou 1.
+ * Devolve quantos campos foram alterados (0 = nada foi gravado). Quem chama ja validou a empresa.
+ */
+async function atualizar(db, id, corpo) {
+    const updates = [];
+    const params = [];
+    for (const k of CAMPOS_EDITAVEIS) {
+        if (corpo[k] !== undefined) {
+            updates.push(`${k} = ?`);
+            params.push(typeof corpo[k] === 'boolean' ? (corpo[k] ? 1 : 0) : corpo[k]);
+        }
+    }
+    if (updates.length === 0) return 0;
+    const alterados = updates.length;
+    updates.push('updated_at = CURRENT_TIMESTAMP');
+    params.push(id);
+    await db.dbRun(`UPDATE contratos SET ${updates.join(', ')} WHERE id = ?`, params);
+    return alterados;
+}
+
+/** Marca o contrato como Cancelado. Quem chama ja validou a empresa. */
+async function cancelar(db, id) {
+    return db.dbRun(`UPDATE contratos SET status = 'Cancelado', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [id]);
+}
+
+module.exports = {
+    CAMPOS_EDITAVEIS,
+    listar, ultimoNumeroDoAno, statusDoContrato, contratosDoCliente, clienteDaEmpresa,
+    historicoDeContratos, ticketMedioDoCliente, contratoComCliente, clienteResumo,
+    contratoAtivoDoCliente, contratoDaEmpresa, idEStatusDoContrato, atualizar, cancelar,
+};

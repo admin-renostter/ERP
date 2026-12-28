@@ -37,9 +37,6 @@
     "cora-api/routes/consulta.js": [
       "importa-database"
     ],
-    "cora-api/routes/contratos.js": [
-      "importa-database"
-    ],
     "cora-api/routes/crm.js": [
       "importa-database"
     ],
