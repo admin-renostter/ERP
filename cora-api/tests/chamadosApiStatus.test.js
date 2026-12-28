@@ -126,7 +126,7 @@ function montar({ ticket, escolhido, mudarStatus, aoFechar = () => true, comEsto
     const janela = {
         dbRemote: { map: { statusUiParaDb: (s) => STATUS_UI_DB[s] || null }, recarregar: () => { reg.recarregou++; } },
         ChamadosApi,
-        EstoqueChamado: comEstoque ? { aoFechar: () => { reg.ordem.push('aoFechar'); return aoFechar(); }, registrarConsumo: () => { reg.ordem.push('consumo'); } } : undefined,
+        EstoqueChamado: comEstoque ? { fechar: async () => { reg.ordem.push('aoFechar'); return aoFechar(); }, registrarConsumo: () => { reg.ordem.push('consumo'); } } : undefined,
     };
     const dom = { getElementById: (id) => (id === 'detailStatusSelect' ? reg.seletor : null) };
     const fabrica = new Function('db', 'session', 'toast', 'confirm', 'document', 'window', 'ChamadosApi', 'EstoqueChamado', 'loadKpis', 'renderTable',
@@ -235,4 +235,89 @@ test('tela: o db-remote expoe o mapa de status e a pagina carrega o cliente da A
     const html = ler('admin/tickets.html');
     assert.ok(html.indexOf('js/db-remote.js') < html.indexOf('js/chamados-api.js'));
     assert.ok(html.indexOf('js/chamados-api.js') < html.indexOf('js/pages/admin__tickets.js'));
+});
+
+// ---------- cliente: devolverPecasPendentes (PR 3.5) ----------
+
+test('devolverPecasPendentes: manda POST com token e o motivo, id codificado, e devolve ok com os dados', async () => {
+    let visto;
+    globalThis.fetch = async (url, opts) => { visto = { url, opts }; return resp(200, { success: true, data: { chamadoId: 'ch/1', total: 2, devolvidas: [] } }); };
+    const r = await Api.devolverPecasPendentes('ch/1', 'Chamado 1001 fechado sem aprovação');
+    assert.equal(visto.url, '/api/estoque/chamados/ch%2F1/devolver-pendentes');
+    assert.equal(visto.opts.method, 'POST');
+    assert.equal(visto.opts.headers.Authorization, 'Bearer tk');
+    assert.equal(visto.opts.headers['Content-Type'], 'application/json');
+    assert.deepEqual(JSON.parse(visto.opts.body), { motivo: 'Chamado 1001 fechado sem aprovação' });
+    assert.equal(r.ok, true);
+    assert.equal(r.dados.total, 2);
+});
+
+test('devolverPecasPendentes: recusa do servidor (400, 403, 409 com codigo) bloqueia e leva a mensagem', async () => {
+    const casos = [
+        [403, { success: false, error: 'Seu perfil não tem permissão para mexer no estoque do chamado.', code: 'SEM_PERMISSAO' }],
+        [400, { success: false, error: 'Informe o chamado.', code: 'CHAMADO_OBRIGATORIO' }],
+        [409, { success: false, error: 'Conflito.', code: 'CONFLITO' }],
+    ];
+    for (const [http, corpo] of casos) {
+        globalThis.fetch = async () => resp(http, corpo);
+        const r = await Api.devolverPecasPendentes('ch_1', 'm');
+        assert.equal(r.ok, false);
+        assert.equal(r.bloqueado, true, corpo.code);
+        assert.equal(r.codigo, corpo.code);
+        assert.equal(r.mensagem, corpo.error);
+    }
+    globalThis.fetch = async () => resp(403, { success: false, code: 'SEM_PERMISSAO' });
+    assert.match((await Api.devolverPecasPendentes('ch_1', 'm')).mensagem, /recusou/);
+});
+
+test('devolverPecasPendentes: sem sessao, chamado so local, 503, erro do servidor, proxy ou rede caida NAO bloqueiam (a tela cai no caminho antigo)', async () => {
+    const falhas = [
+        () => resp(401, { success: false, error: 'Autenticação necessária.', code: 'NO_AUTH' }),
+        () => resp(404, { success: false, error: 'Chamado não encontrado.', code: 'CHAMADO_NAO_ENCONTRADO' }),
+        () => resp(503, { success: false, error: 'O estoque no servidor exige o banco PostgreSQL.', code: 'SEM_TRANSACAO' }),
+        () => resp(500, { success: false, error: 'Erro interno no estoque.' }),
+        () => resp(502, undefined),
+        () => resp(400, { success: false, error: 'pedido ruim vindo de um proxy' }),
+        () => resp(200, null),
+        () => { throw new Error('sem rede'); },
+    ];
+    for (const f of falhas) {
+        globalThis.fetch = async () => f();
+        const r = await Api.devolverPecasPendentes('ch_1', 'm');
+        assert.equal(r.ok, false);
+        assert.equal(r.bloqueado, false);
+    }
+});
+
+// ---------- telas: todas as saidas do chamado para resolvido/fechado passam por EstoqueChamado.fechar ----------
+
+test('telas: admin e tecnico fecham pelo servidor (await EstoqueChamado.fechar) e nenhuma ainda usa o aoFechar do navegador', () => {
+    for (const [nome, rel] of [['admin', 'js/pages/admin__tickets.js'], ['tecnico', 'js/pages/tech__tickets.js']]) {
+        const fonte = ler(rel);
+        assert.ok(!/EstoqueChamado\.aoFechar\(/.test(fonte), nome + ': ainda chama o aoFechar do navegador');
+        assert.match(fonte, /if \(fechando && window\.EstoqueChamado && !\(await EstoqueChamado\.fechar\(db, t, session, confirm\)\)\) \{/, nome + ': changeStatus');
+        assert.match(fonte, /if \(fechandoC && window\.EstoqueChamado && !\(await EstoqueChamado\.fechar\(db, t, session, confirm\)\)\) return;/, nome + ': addComment');
+        assert.match(fonte, /async function changeStatus\(\) \{/, nome + ': changeStatus async');
+        assert.match(fonte, /async function addComment\(\) \{/, nome + ': addComment async');
+    }
+});
+
+test('telas: a pergunta e o servidor vem antes de qualquer gravacao do comentario (cancelar ou recusar nao deixa rastro)', () => {
+    for (const rel of ['js/pages/admin__tickets.js', 'js/pages/tech__tickets.js']) {
+        const f = ler(rel);
+        const iniC = f.indexOf('async function addComment() {');
+        const corpoC = f.slice(iniC, iniC + 6000);
+        const pos = corpoC.indexOf('await EstoqueChamado.fechar');
+        assert.ok(pos > 0, rel);
+        assert.ok(pos < corpoC.indexOf("db.update('tickets'"), rel + ': addComment grava o chamado antes de perguntar');
+        assert.ok(pos < corpoC.indexOf("db.insert('comments'"), rel + ': comenta antes de perguntar');
+    }
+});
+
+test('telas: a tela do tecnico carrega o cliente da API (chamados-api.js) depois da regra do estoque e antes do script da pagina', () => {
+    const html = ler('tech/tickets.html');
+    const a = html.indexOf('js/estoque-chamado.js'), b = html.indexOf('js/chamados-api.js'), c = html.indexOf('js/pages/tech__tickets.js');
+    assert.ok(a > 0 && b > a && c > b, 'ordem dos scripts: ' + [a, b, c].join(','));
+    const adm = ler('admin/tickets.html');
+    assert.ok(adm.indexOf('js/chamados-api.js') > 0 && adm.indexOf('js/estoque-chamado.js') > 0);
 });

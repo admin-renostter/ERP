@@ -74,26 +74,78 @@
         };
     }
 
+    const emCurso = Object.create(null); // chamados com o fechamento em andamento (toque duplo no botao)
+
+    function nomesDe(pendentes) { return pendentes.map(function (m) { return qtd(m) + 'x ' + m.productName; }).join(', '); }
+    function perguntaDe(pendentes, nomes) {
+        return pendentes.length + ' peça(s) ainda sem aprovação do cliente: ' + nomes + '.\nFechar o chamado devolve essas peças ao estoque. Continuar?';
+    }
+    function comentarDevolucao(db, ticket, session, nomes) {
+        db.insert('comments', {
+            ticketId: ticket.id, authorId: session && session.userId, authorName: session && session.name,
+            authorRole: session && session.role, internal: true,
+            text: '↩️ Chamado fechado com peças sem aprovação: ' + nomes + '. Saldo devolvido ao estoque.',
+        });
+    }
+    // Caminho antigo (reserva): o navegador soma o saldo e grava de volta.
+    function expirarLocal(db, ticket, session, pendentes, nomes) {
+        pendentes.forEach(function (m) { mudar(db, m.id, 'expirado', { motivo: 'Chamado ' + (ticket.num || '') + ' fechado sem aprovação' }); });
+        comentarDevolucao(db, ticket, session, nomes);
+    }
+
     /**
      * Chamado indo para resolvido/fechado. Peças ainda pendentes (sem decisão do
      * cliente) precisam de confirmação: se confirmadas, voltam ao estoque como
      * expiradas. Devolve false se o usuário desistiu de fechar.
+     * (Versão do navegador, síncrona: a tela usa fechar(); esta fica de reserva.)
      */
     function aoFechar(db, ticket, session, confirmar) {
         if (!ticket) return true;
         const r = resumo(db, ticket.id);
         if (r.pendentes.length) {
-            const nomes = r.pendentes.map(function (m) { return qtd(m) + 'x ' + m.productName; }).join(', ');
-            const msg = r.pendentes.length + ' peça(s) ainda sem aprovação do cliente: ' + nomes + '.\nFechar o chamado devolve essas peças ao estoque. Continuar?';
-            if (!confirmar(msg)) return false;
-            r.pendentes.forEach(function (m) { mudar(db, m.id, 'expirado', { motivo: 'Chamado ' + (ticket.num || '') + ' fechado sem aprovação' }); });
-            db.insert('comments', {
-                ticketId: ticket.id, authorId: session && session.userId, authorName: session && session.name,
-                authorRole: session && session.role, internal: true,
-                text: '↩️ Chamado fechado com peças sem aprovação: ' + nomes + '. Saldo devolvido ao estoque.',
-            });
+            const nomes = nomesDe(r.pendentes);
+            if (!confirmar(perguntaDe(r.pendentes, nomes))) return false;
+            expirarLocal(db, ticket, session, r.pendentes, nomes);
         }
         return true;
+    }
+
+    /**
+     * Fase 3.5: o mesmo fechamento, mas quem devolve o saldo é o servidor (uma transação, sem somar no navegador).
+     *  - desistiu na pergunta: false, nada muda;
+     *  - o servidor devolveu: relê estoque e movimentações dele (gravar daqui sobrescreveria o saldo novo), comenta e segue;
+     *  - o servidor recusou (permissão, chamado inválido): avisa e false, nada muda;
+     *  - sem rede, sem sessão ou chamado só local: cai no caminho antigo, como antes.
+     * Um segundo toque enquanto o primeiro espera o servidor é ignorado (false).
+     */
+    async function fechar(db, ticket, session, confirmar, cliente) {
+        if (!ticket) return true;
+        if (emCurso[ticket.id]) return false;
+        const r = resumo(db, ticket.id);
+        if (!r.pendentes.length) return true;
+        const nomes = nomesDe(r.pendentes);
+        if (!confirmar(perguntaDe(r.pendentes, nomes))) return false;
+        const api = cliente || root.ChamadosApi;
+        emCurso[ticket.id] = true;
+        try {
+            const res = api && typeof api.devolverPecasPendentes === 'function'
+                ? await api.devolverPecasPendentes(ticket.id, 'Chamado ' + (ticket.num || '') + ' fechado sem aprovação')
+                : null;
+            if (res && res.ok) {
+                const colecoes = root.dbColecoes;
+                if (colecoes && typeof colecoes.recarregar === 'function') colecoes.recarregar(['inventory', 'stock_movements']);
+                comentarDevolucao(db, ticket, session, nomes);
+                return true;
+            }
+            if (res && res.bloqueado) {
+                if (typeof root.toast === 'function') root.toast('Chamado não fechado', res.mensagem, 'error');
+                return false;
+            }
+            expirarLocal(db, ticket, session, r.pendentes, nomes);
+            return true;
+        } finally {
+            delete emCurso[ticket.id];
+        }
     }
 
     /** Depois de fechar: grava o consumo de peças no chamado (uma vez por fechamento). */
@@ -111,7 +163,7 @@
         return r;
     }
 
-    const api = { mudar: mudar, devolverNaRemocao: devolverNaRemocao, resumo: resumo, aoFechar: aoFechar, registrarConsumo: registrarConsumo, ativa: ativa, FECHADOS: FECHADOS };
+    const api = { mudar: mudar, devolverNaRemocao: devolverNaRemocao, resumo: resumo, aoFechar: aoFechar, fechar: fechar, registrarConsumo: registrarConsumo, ativa: ativa, FECHADOS: FECHADOS };
     root.EstoqueChamado = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

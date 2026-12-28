@@ -459,7 +459,7 @@
             const newStatus = seletor.value;
             const fechando = ['resolvido', 'fechado'].includes(newStatus) && !['resolvido', 'fechado'].includes(t.status);
             // Fase 3.4: a pergunta do estoque vem antes de qualquer gravacao; cancelar nao pode deixar rastro (aviso ao cliente, status).
-            if (fechando && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) {
+            if (fechando && window.EstoqueChamado && !(await EstoqueChamado.fechar(db, t, session, confirm))) {
                 seletor.value = t.status; return;
             }
             // Fase 3.4: o servidor confere a tabela de transicoes, avisa se alguem mexeu antes, audita e publica "chamado resolvido".
@@ -542,14 +542,14 @@
             viewTicket(currentDetailId);
         }
 
-        function addComment() {
+        async function addComment() {
             const text = document.getElementById('commentText').value.trim();
             if (!text) { toast('Erro', 'Escreva uma mensagem.', 'error'); return; }
             const status = document.getElementById('commentStatus').value;
             const t = db.find('tickets', currentDetailId);
             const update = { status };
             const fechandoC = ['resolvido', 'fechado'].includes(status) && t && !['resolvido', 'fechado'].includes(t.status);
-            if (fechandoC && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) return;
+            if (fechandoC && window.EstoqueChamado && !(await EstoqueChamado.fechar(db, t, session, confirm))) return;
 
             // Check for @mentions
             const mentions = text.match(/@(\w+)/g);
