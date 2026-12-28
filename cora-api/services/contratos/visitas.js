@@ -175,14 +175,35 @@ async function rotinaDiaria(db, { agora = new Date() } = {}) {
 
     for (const v of await db.dbAll(`SELECT v.id, v.contrato_id, v.tenant_id, ch.status AS st, ch.data_conclusao, ch.updated_at FROM contrato_visitas v JOIN chamados ch ON ch.id = v.chamado_id
         WHERE v.status = 'chamado_aberto' AND ch.status IN ('Resolvido', 'Fechado', 'Cancelado')`, [])) {
-        await tenta(`sync ${v.id}`, async () => {
-            if (v.st === 'Cancelado') { await db.dbRun(`UPDATE contrato_visitas SET status = 'cancelada', motivo = 'Chamado cancelado' WHERE id = ?`, [v.id]); out.canceladas++; return; }
-            await db.dbRun(`UPDATE contrato_visitas SET status = 'realizada', realizada_em = ? WHERE id = ?`, [v.data_conclusao || v.updated_at || agora, v.id]);
-            out.realizadas++;
-            // Onda 2: relatório PMOC/preventiva em PDF (vai para o portal do cliente)
-            if (await require('./pmocVisita').aoRealizarVisita(db, v.id)) out.relatorios = (out.relatorios || 0) + 1;
-        });
+        await tenta(`sync ${v.id}`, () => fecharVisitaDoChamado(db, v, agora, out));
     }
+    return out;
+}
+
+/**
+ * Fecha a visita ligada a um chamado encerrado: cancelada (chamado cancelado) ou realizada + relatório PMOC.
+ * O UPDATE só vale se a visita ainda estiver com o chamado aberto e funciona como reserva: o evento chamado.resolvido
+ * e a varredura diária podem chegar juntos, e o relatório sai uma vez só.
+ */
+async function fecharVisitaDoChamado(db, v, agora, out) {
+    if (v.st === 'Cancelado') {
+        const c = await db.dbRun(`UPDATE contrato_visitas SET status = 'cancelada', motivo = 'Chamado cancelado' WHERE id = ? AND status = 'chamado_aberto'`, [v.id]);
+        if (c.changes) out.canceladas++;
+        return;
+    }
+    const r = await db.dbRun(`UPDATE contrato_visitas SET status = 'realizada', realizada_em = ? WHERE id = ? AND status = 'chamado_aberto'`, [v.data_conclusao || v.updated_at || agora, v.id]);
+    if (!r.changes) return; // outro caminho (evento ou varredura) já fechou esta visita
+    out.realizadas++;
+    // Onda 2: relatório PMOC/preventiva em PDF (vai para o portal do cliente)
+    if (await require('./pmocVisita').aoRealizarVisita(db, v.id)) out.relatorios = (out.relatorios || 0) + 1;
+}
+
+/** Ouvinte de chamado.resolvido (registrado em services/ouvintes.js): fecha na hora a visita desse chamado, sem esperar a varredura. */
+async function aoChamadoResolvido(db, fato) {
+    const out = { realizadas: 0, canceladas: 0, relatorios: 0 };
+    const visitas = await db.dbAll(`SELECT v.id, v.contrato_id, v.tenant_id, ch.status AS st, ch.data_conclusao, ch.updated_at FROM contrato_visitas v JOIN chamados ch ON ch.id = v.chamado_id
+        WHERE v.chamado_id = ? AND v.status = 'chamado_aberto' AND ch.status IN ('Resolvido', 'Fechado')`, [fato.chamadoId]);
+    for (const v of visitas) await fecharVisitaDoChamado(db, v, new Date(), out);
     return out;
 }
 
@@ -199,4 +220,4 @@ async function doCliente(db, clienteId, { agora = new Date() } = {}) {
     };
 }
 
-module.exports = { MESES, PADRAO_TIPO, frequenciaDo, gerarAgenda, listar, configurar, aoAtivarContrato, rotinaDiaria, doCliente };
+module.exports = { MESES, PADRAO_TIPO, frequenciaDo, gerarAgenda, listar, configurar, aoAtivarContrato, rotinaDiaria, aoChamadoResolvido, doCliente };

@@ -581,6 +581,8 @@ process.on('SIGINT',  () => gracefulShutdown('SIGINT'));
 dailyRemindersCron.start();
 
 // Rotinas agendadas: services/agendamentos.js (registro, trava, recuperação e alerta via services/rotinas.js)
+// Fase 2: quem reage a eventos internos (services/eventos.js) se registra antes das rotinas e das rotas atenderem
+require('./services/ouvintes').registrarOuvintes();
 const Rotinas = require('./services/agendamentos').registrar(cron);
 
 // ═══════════════════════════════════════════════════════════════

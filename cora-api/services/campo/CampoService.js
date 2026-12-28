@@ -13,6 +13,7 @@
 const crypto = require('crypto');
 const App = require('./AppTecnicoService');
 const Auditoria = require('../auditoria');
+const Eventos = require('../eventos');
 
 const ABERTOS_FORA = ['Fechado', 'Cancelado'];
 const STATUS_TECNICO = ['Em Andamento', 'Aguardando Peça', 'Resolvido'];
@@ -149,6 +150,13 @@ async function aplicar(db, ctx, a) {
         entidadeId: ch.id,
         detalhes: { de: ch.status, para: novo, origem: 'modo-campo', em },
     });
+    if (novo === 'Resolvido') {
+        // Fase 2.2: aviso para quem reage ao fato (contratos: visita realizada e relatorio PMOC); nunca derruba a acao do tecnico
+        await Eventos.publicar(db, 'chamado.resolvido', {
+            chamadoId: ch.id, tenantId: ch.tenant_id || ctx.tenantId || null, tecnicoId: ch.tecnico_id || null,
+            usuarioId: ctx.usuarioId, origem: 'modo-campo', em,
+        });
+    }
     return { ok: true, statusAtual: novo };
 }
 
