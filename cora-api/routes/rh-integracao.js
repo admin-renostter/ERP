@@ -8,9 +8,10 @@
  * Fase 1 (mesmas regras de permissão e auditoria, com detalhes_json.via = "site").
  */
 const express = require('express');
-const { dbAll, dbGet, dbRun } = require('../database');
+const db = require('../db/provedor');
 const { RhError } = require('../services/rh/errors');
 const Integ = require('../services/rh/integracao');
+const IntegDados = require('../services/rh/integracaoDados');
 const Cand = require('../services/rh/candidaturas');
 const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
@@ -18,7 +19,6 @@ const rhRouter = require('./rh');
 const Config = require('../config');
 const { falha, carregarVaga, vagaPublica, auditar } = rhRouter._internos;
 const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch((e) => falha(res, e));
-const db = { dbAll, dbGet, dbRun };
 
 const router = express.Router();
 const TENANT = 'tnt_default';
@@ -40,10 +40,7 @@ const assinaturaJson = assinado((req) => Integ.sha256hex(req.rawBody || ''));
 
 // Lista pública: vagas abertas e não vencidas (sem ator, só campos públicos).
 router.get('/vagas/publicas', assinaturaJson, h(async (req, res) => {
-    const rows = await dbAll(
-        `SELECT * FROM rh_vagas WHERE tenant_id = ? AND situacao = 'aberta'
-           AND (expira_em IS NULL OR expira_em >= CURRENT_DATE)
-         ORDER BY publicada_em DESC, created_at DESC LIMIT 500`, [TENANT]);
+    const rows = await IntegDados.vagasPublicas(db, { tenantId: TENANT });
     res.json({ success: true, data: rows.map(Integ.vagaPublica) });
 }));
 
@@ -54,14 +51,14 @@ const assinaturaN8n = (req, res, next) => {
     catch (e) { if (e instanceof RhError) console.warn(`[rh-n8n] ${e.code} ${req.method} ${req.originalUrl}`); falha(res, e); }
 };
 async function contratoN8n(id) {
-    const c = await dbGet(`SELECT * FROM rh_contratos WHERE id = ?`, [String(id)]);
+    const c = await IntegDados.contratoPorId(db, id);
     if (!c) throw new RhError('RH_CONTRATO_NAO_ENCONTRADO', 404, 'Contrato não encontrado.');
     return c;
 }
 router.get('/n8n/contratos/:id', assinaturaN8n, h(async (req, res) => {
     const c = await contratoN8n(req.params.id);
-    const col = await dbGet(`SELECT id, nome, email, cargo, area, admissao, gestor_id, situacao FROM rh_colaboradores WHERE id = ?`, [c.colaborador_id]);
-    const gestor = col && col.gestor_id ? await dbGet(`SELECT COALESCE(name, nome) AS nome, email FROM usuarios WHERE id = ?`, [col.gestor_id]) : null;
+    const col = await IntegDados.colaboradorDoContrato(db, c.colaborador_id);
+    const gestor = col && col.gestor_id ? await IntegDados.gestorDoColaborador(db, col.gestor_id) : null;
     const rh = await require('../services/rh/alertasCertificacoes').destinatariosBase(db, c.tenant_id);
     const iso = (d) => (d instanceof Date ? d.toISOString() : d || null);
     res.json({ success: true, data: {
@@ -101,7 +98,7 @@ const assinaturaMultipart = assinado((req) =>
     Integ.sha256hex(String((req.body && req.body.dados) || '') + '\n' + Integ.sha256hex(req.file ? req.file.buffer : '')));
 
 async function jaRecebida(chave) {
-    return dbGet(`SELECT id, curriculo_arquivo_id FROM rh_candidaturas WHERE idempotency_key = ?`, [chave]);
+    return IntegDados.candidaturaPorChave(db, chave);
 }
 
 // confere formato/prazo da assinatura antes de aceitar o upload (até 5 MB em memória)
@@ -123,9 +120,9 @@ router.post('/candidaturas', exigirChave, cabecalhosOk, Storage.uploadCurriculo,
     let dados;
     try { dados = JSON.parse(String(req.body.dados || '')); } catch (_) { dados = null; }
     if (!dados || typeof dados !== 'object') throw new RhError('RH_CANDIDATO_INVALIDO', 400, 'Campo "dados" ausente ou inválido.');
-    const vaga = await dbGet(`SELECT * FROM rh_vagas WHERE id = ? AND tenant_id = ?`, [String(dados.vaga_id || ''), TENANT]);
+    const vaga = await IntegDados.vagaDaEmpresa(db, { id: dados.vaga_id, tenantId: TENANT });
     if (!vaga) throw new RhError('RH_VAGA_NAO_ENCONTRADA', 404, 'Vaga não encontrada.');
-    const vencida = await dbGet(`SELECT 1 AS x FROM rh_vagas WHERE id = ? AND expira_em IS NOT NULL AND expira_em < CURRENT_DATE`, [vaga.id]);
+    const vencida = await IntegDados.vagaVencida(db, vaga.id);
     if (vencida) vaga.situacao = 'vencida'; // conta como fechada, igual à lista pública
 
     let r;
@@ -161,7 +158,7 @@ router.use(assinaturaJson, h(async (req, res, next) => {
     // Importação do site (exportar_para_erp): a mesma origem_ref não cria outra vaga.
     if (req.method === 'POST' && req.path === '/vagas' && req.body && req.body.origem_ref) {
         const ref = String(req.body.origem_ref).slice(0, 120);
-        const existe = await dbGet(`SELECT id FROM rh_vagas WHERE tenant_id = ? AND origem_ref = ?`, [TENANT, ref]);
+        const existe = await IntegDados.vagaPorOrigemRef(db, { tenantId: TENANT, ref });
         if (existe) {
             const v = await carregarVaga(req, existe.id);
             return res.status(200).json({ success: true, data: vagaPublica(req.auditInfo, v), existente: true });
