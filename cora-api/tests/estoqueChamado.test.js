@@ -79,3 +79,124 @@ test('consumo no fechamento: custo e venda só das peças vivas', () => {
     assert.deepEqual([db.find('tickets', 'k1').partsCost, db.find('tickets', 'k1').partsTotal], [10, 30]);
     assert.match(db.t.comments[0].text, /Custo R\$ 10,00 · Venda R\$ 30,00/);
 });
+
+// ---------- Fase 3.5: fechar() devolve as pecas pendentes pelo servidor ----------
+function nuvem({ resposta, demora = 0 } = {}) {
+    const chamadas = [];
+    return {
+        chamadas,
+        devolverPecasPendentes: async (id, motivo) => {
+            chamadas.push([id, motivo]);
+            if (demora) await new Promise((r) => setTimeout(r, demora));
+            if (resposta instanceof Error) throw resposta;
+            return resposta;
+        },
+    };
+}
+function ambiente() {
+    const reg = { recarregou: [], toasts: [] };
+    globalThis.dbColecoes = { recarregar: (nomes) => { reg.recarregou.push(nomes); return true; } };
+    globalThis.toast = (a, b, c) => { reg.toasts.push([a, b, c]); };
+    return reg;
+}
+function limpar() { delete globalThis.dbColecoes; delete globalThis.toast; }
+const quem = { userId: 'u', name: 'Ana', role: 'admin' };
+
+test('fechar: o servidor devolve o saldo; a tela nao soma nada, relê estoque e movimentos, comenta e segue', async () => {
+    const reg = ambiente();
+    try {
+        const db = base(); const api = nuvem({ resposta: { ok: true, dados: { total: 1 } } });
+        const ok = await E.fechar(db, db.find('tickets', 'k1'), quem, () => true, api);
+        assert.equal(ok, true);
+        assert.deepEqual(api.chamadas, [['k1', 'Chamado CH-1 fechado sem aprovação']]);
+        assert.equal(db.find('inventory', 'p1').currentStock, 6, 'gravar o saldo daqui sobrescreveria o do servidor');
+        assert.equal(db.find('stock_movements', 'm1').status, 'pendente', 'quem expira e o servidor; a tela so relê');
+        assert.deepEqual(reg.recarregou, [['inventory', 'stock_movements']]);
+        assert.equal(db.t.comments.length, 1);
+        assert.match(db.t.comments[0].text, /4x Capacitor/);
+    } finally { limpar(); }
+});
+
+test('fechar: desistiu na pergunta, ou nao ha peca pendente: o servidor nem e chamado', async () => {
+    ambiente();
+    try {
+        const db = base(); const api = nuvem({ resposta: { ok: true } });
+        assert.equal(await E.fechar(db, db.find('tickets', 'k1'), quem, () => false, api), false);
+        assert.equal(api.chamadas.length, 0);
+        E.mudar(db, 'm1', 'aprovado');
+        assert.equal(await E.fechar(db, db.find('tickets', 'k1'), quem, () => { throw new Error('nao devia perguntar'); }, api), true);
+        assert.equal(await E.fechar(db, null, quem, () => false, api), true);
+        assert.equal(api.chamadas.length, 0);
+    } finally { limpar(); }
+});
+
+test('fechar: o servidor recusou — avisa, nao fecha e nada muda aqui', async () => {
+    const reg = ambiente();
+    try {
+        const db = base(); const api = nuvem({ resposta: { ok: false, bloqueado: true, codigo: 'SEM_PERMISSAO', mensagem: 'Seu perfil não tem permissão.' } });
+        assert.equal(await E.fechar(db, db.find('tickets', 'k1'), quem, () => true, api), false);
+        assert.deepEqual(reg.toasts, [['Chamado não fechado', 'Seu perfil não tem permissão.', 'error']]);
+        assert.equal(db.find('inventory', 'p1').currentStock, 6);
+        assert.equal(db.find('stock_movements', 'm1').status, 'pendente');
+        assert.equal(db.t.comments.length, 0);
+        assert.deepEqual(reg.recarregou, []);
+    } finally { limpar(); }
+});
+
+test('fechar: sem rede, sem sessao ou chamado so local — cai no caminho antigo, uma pergunta so', async () => {
+    ambiente();
+    try {
+        for (const resposta of [{ ok: false, bloqueado: false, motivo: 'sem conexão' }, { ok: false, bloqueado: false, motivo: 'HTTP 404' }, null, undefined]) {
+            const db = base(); const api = nuvem({ resposta }); let perguntas = 0;
+            assert.equal(await E.fechar(db, db.find('tickets', 'k1'), quem, () => { perguntas++; return true; }, api), true);
+            assert.equal(perguntas, 1);
+            assert.equal(db.find('inventory', 'p1').currentStock, 10, 'o navegador devolveu como antes');
+            assert.equal(db.find('stock_movements', 'm1').status, 'expirado');
+            assert.equal(db.t.comments.length, 1);
+        }
+        const db = base(); let perguntas = 0;
+        assert.equal(await E.fechar(db, db.find('tickets', 'k1'), quem, () => { perguntas++; return true; }, {}), true);
+        assert.equal(perguntas, 1); assert.equal(db.find('inventory', 'p1').currentStock, 10);
+    } finally { limpar(); }
+});
+
+test('fechar: segundo toque enquanto o primeiro espera e ignorado; depois da resposta (ou de um erro) libera de novo', async () => {
+    ambiente();
+    try {
+        const db = base(); const api = nuvem({ resposta: { ok: true, dados: {} }, demora: 20 });
+        const tk = db.find('tickets', 'k1');
+        const [a, b] = await Promise.all([E.fechar(db, tk, quem, () => true, api), E.fechar(db, tk, quem, () => true, api)]);
+        assert.deepEqual([a, b], [true, false]);
+        assert.equal(api.chamadas.length, 1);
+        assert.equal(await E.fechar(db, tk, quem, () => true, api), true, 'liberou depois da resposta');
+        const quebra = nuvem({ resposta: new Error('rede caiu') });
+        await assert.rejects(E.fechar(db, tk, quem, () => true, quebra), /rede caiu/);
+        assert.equal(await E.fechar(db, tk, quem, () => true, api), true, 'liberou mesmo depois do erro');
+    } finally { limpar(); }
+});
+
+test('fechar: a conta de consumo depois do servidor so conta as pecas vivas que ele deixou', async () => {
+    ambiente();
+    try {
+        const db = base();
+        db.insert('stock_movements', { ticketId: 'k1', productId: 'p1', productName: 'Capacitor', type: 'saida', quantity: -1, status: 'aprovado', unitPrice: 30 });
+        const api = nuvem({ resposta: { ok: true, dados: {} } });
+        await E.fechar(db, db.find('tickets', 'k1'), quem, () => true, api);
+        // o servidor expirou m1; a tela relê. Simula a releitura:
+        db.update('stock_movements', 'm1', { status: 'expirado', estornado: true });
+        const r = E.registrarConsumo(db, db.find('tickets', 'k1'), quem);
+        assert.equal(r.itens, 1); assert.equal(r.venda, 30);
+    } finally { limpar(); }
+});
+
+test('fechar: sem cliente informado usa o ChamadosApi da pagina (e e ele que devolve o saldo, nao o navegador)', async () => {
+    ambiente();
+    const api = nuvem({ resposta: { ok: true, dados: {} } });
+    globalThis.ChamadosApi = api;
+    try {
+        const db = base();
+        assert.equal(await E.fechar(db, db.find('tickets', 'k1'), quem, () => true), true);
+        assert.equal(api.chamadas.length, 1);
+        assert.equal(db.find('inventory', 'p1').currentStock, 6);
+    } finally { delete globalThis.ChamadosApi; limpar(); }
+});

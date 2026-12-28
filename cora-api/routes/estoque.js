@@ -3,6 +3,7 @@
  * Fase 3.1 — /api/estoque: as regras do estoque no servidor (services/estoque.js).
  *   POST /api/estoque/movimentacoes        { produtoId, tipo, quantidade, origem:{tipo,id}, motivo, uid, ... }
  *   GET  /api/estoque/produtos/:id         resumo da peca + ultimas movimentacoes (?limite=50)
+ *   POST /api/estoque/chamados/:id/devolver-pendentes   { motivo }  devolve ao estoque as pecas pendentes ao fechar o chamado (PR 3.5)
  *
  * A tela atual continua gravando por /api/colecoes ate as telas migrarem (PR 3.3 a 3.5).
  */
@@ -30,5 +31,6 @@ const rota = (fn, sucesso = 200) => async (req, res) => {
 
 router.post('/movimentacoes', EQUIPE, rota((req, ctx) => Estoque.movimentar(db, ctx, req.body || {}), 201));
 router.get('/produtos/:id', EQUIPE, rota((req, ctx) => Estoque.historico(db, ctx, req.params.id, { limite: req.query.limite })));
+router.post('/chamados/:id/devolver-pendentes', EQUIPE, rota((req, ctx) => Estoque.devolverPendentes(db, ctx, req.params.id, { motivo: (req.body || {}).motivo })));
 
 module.exports = router;

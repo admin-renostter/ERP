@@ -106,3 +106,74 @@ T('estoque PG: historico da peca vem do mais recente para o mais antigo', async 
     assert.equal(h.produto.saldo, 8);
     assert.deepEqual(h.movimentacoes.map((m) => m.id), [b.movimentacao.id, a.movimentacao.id]);
 });
+
+// ---------- Fase 3.5: devolucao das pecas pendentes ao fechar o chamado (SQL real: FOR UPDATE, ORDER BY, || e ->>) ----------
+const novoChamado = (id, numero) => db.dbRun(
+    `INSERT INTO chamados (id, cliente_id, titulo, status, numero) VALUES (?, 'cli_es1', 'Chamado de devolucao', 'Aberto', ?)`, [id, numero]);
+const movimento = async (id) => (await db.dbGet(
+    `SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'stock_movements' AND id = ?`, [tenant, id])).dados;
+
+T('estoque PG: devolver pendentes devolve o saldo, expira so as pendentes do chamado e repetir nao devolve de novo', async () => {
+    await novoChamado('ch_es2', 9202);
+    await criarPeca('pg8', 5); await criarPeca('pg9', 4);
+    const origem = { tipo: 'chamado', id: 'ch_es2' };
+    const m1 = await Estoque.movimentar(db, tec, saida('pg8', { quantidade: 2, origem }));
+    const m2 = await Estoque.movimentar(db, tec, saida('pg9', { quantidade: 1, origem }));
+    const m3 = await Estoque.movimentar(db, tec, saida('pg9', { quantidade: 1, origem }));
+    const outro = await Estoque.movimentar(db, tec, saida('pg8', { quantidade: 1 })); // chamado ch_es1
+    await db.dbRun(
+        `UPDATE erp_colecoes SET dados = jsonb_set(dados, '{status}', '"aprovado"') WHERE tenant_id = ? AND colecao = 'stock_movements' AND id = ?`,
+        [tenant, m3.movimentacao.id]);
+    assert.equal(await saldoDe('pg8'), 2);
+    assert.equal(await saldoDe('pg9'), 2);
+
+    const r = await Estoque.devolverPendentes(db, tec, 'ch_es2', { motivo: 'Chamado 9202 fechado sem aprovação' });
+    assert.equal(r.total, 2);
+    assert.equal(await saldoDe('pg8'), 4, 'voltaram as 2 do chamado; a 1 do outro chamado continua baixada');
+    assert.equal(await saldoDe('pg9'), 3, 'voltou a pendente; a aprovada continua baixada');
+    const a = await movimento(m1.movimentacao.id);
+    assert.equal(a.status, 'expirado'); assert.equal(a.estornado, true); assert.equal(a.quantity, -2);
+    assert.equal(a.motivo, 'Chamado 9202 fechado sem aprovação'); assert.ok(a.estornadoEm);
+    assert.equal(a.ticketId, 'ch_es2', 'o restante do registro original foi preservado');
+    assert.equal((await movimento(m2.movimentacao.id)).status, 'expirado');
+    assert.equal((await movimento(m3.movimentacao.id)).status, 'aprovado');
+    assert.equal((await movimento(outro.movimentacao.id)).status, 'pendente');
+    const aud = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'estoque_devolucao_chamado'`);
+    assert.ok(Number(aud.n) >= 1);
+
+    const r2 = await Estoque.devolverPendentes(db, tec, 'ch_es2');
+    assert.equal(r2.total, 0);
+    assert.equal(await saldoDe('pg8'), 4);
+});
+
+T('estoque PG: tres pedidos de devolucao ao mesmo tempo devolvem o saldo uma vez so', async () => {
+    await novoChamado('ch_es3', 9203);
+    await criarPeca('pg10', 5);
+    await Estoque.movimentar(db, tec, saida('pg10', { quantidade: 2, origem: { tipo: 'chamado', id: 'ch_es3' } }));
+    assert.equal(await saldoDe('pg10'), 3);
+    const rs = await Promise.all([1, 2, 3].map(() => Estoque.devolverPendentes(db, tec, 'ch_es3')));
+    assert.equal(rs.reduce((t, r) => t + r.total, 0), 1);
+    assert.equal(await saldoDe('pg10'), 5);
+});
+
+T('estoque PG: se gravar a movimentacao falhar no meio da devolucao, nenhum saldo muda (rollback de verdade)', async () => {
+    await novoChamado('ch_es4', 9204);
+    await criarPeca('pg11', 5); await criarPeca('pg12', 5);
+    const origem = { tipo: 'chamado', id: 'ch_es4' };
+    const a = await Estoque.movimentar(db, tec, saida('pg11', { quantidade: 1, origem }));
+    const b = await Estoque.movimentar(db, tec, saida('pg12', { quantidade: 2, origem }));
+    const quebrado = { ...db, transacao: (fn) => db.transacao((tx) => fn({ ...tx,
+        dbRun: (sql, p) => (/dados = dados \|\|/.test(sql) ? Promise.reject(new Error('falha simulada')) : tx.dbRun(sql, p)) })) };
+    await assert.rejects(Estoque.devolverPendentes(quebrado, tec, 'ch_es4'), /falha simulada/);
+    assert.equal(await saldoDe('pg11'), 4); assert.equal(await saldoDe('pg12'), 3);
+    assert.equal((await movimento(a.movimentacao.id)).status, 'pendente');
+    assert.equal((await movimento(b.movimentacao.id)).status, 'pendente');
+    // a conexao voltou limpa para o pool: agora funciona
+    assert.equal((await Estoque.devolverPendentes(db, tec, 'ch_es4')).total, 2);
+    assert.equal(await saldoDe('pg11'), 5); assert.equal(await saldoDe('pg12'), 5);
+});
+
+T('estoque PG: devolver pendentes — chamado de outra empresa e perfil sem acesso nao devolvem nada', async () => {
+    await assert.rejects(Estoque.devolverPendentes(db, { ...tec, tenantId: 'tnt_outra' }, 'ch_es2'), (e) => e.status === 404);
+    await assert.rejects(Estoque.devolverPendentes(db, { ...tec, papel: 'cliente' }, 'ch_es2'), (e) => e.status === 403);
+});

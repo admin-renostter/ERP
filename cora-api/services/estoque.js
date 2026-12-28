@@ -162,6 +162,75 @@ async function movimentar(db, ctx, pedido) {
     return feito;
 }
 
+/**
+ * Fase 3.5: ao fechar o chamado, as pecas que ficaram PENDENTES (o cliente nao decidiu) voltam ao estoque.
+ * Antes o navegador somava o saldo de cada peca e gravava de volta; agora o servidor faz tudo numa transacao so:
+ * trava as pecas (sempre na mesma ordem, para duas pessoas nao se travarem), devolve o saldo e marca a movimentacao
+ * como expirada. Repetir a chamada e inofensivo: o que ja foi devolvido nao e pendente e nao e devolvido de novo.
+ * Devolve { chamadoId, devolvidas: [{ movimentacaoId, produtoId, produtoNome, quantidade, saldoAntes, saldoDepois }], total }.
+ */
+async function devolverPendentes(db, ctx, chamadoId, opcoes = {}) {
+    if (!db || typeof db.transacao !== 'function') throw erro(503, 'O estoque no servidor exige o banco PostgreSQL.', 'SEM_TRANSACAO');
+    const id = String(chamadoId || '');
+    if (!ID_RE.test(id)) throw erro(400, 'Informe o chamado.', 'CHAMADO_OBRIGATORIO');
+    if (!STAFF.includes(papelDe({ role: ctx.papel }))) throw erro(403, 'Seu perfil não tem permissão para mexer no estoque do chamado.', 'SEM_PERMISSAO');
+    const tenant = ctx.tenantId || 'tnt_default';
+    const quem = ctx.usuarioId || 'desconhecido';
+    const motivo = String((opcoes && opcoes.motivo) || '').trim().slice(0, 200) || 'Chamado fechado sem aprovação';
+
+    const feito = await db.transacao(async (tx) => {
+        const ch = await tx.dbGet(
+            `SELECT id FROM chamados WHERE id = ? AND tenant_id = ? AND COALESCE(deleted, 0) = 0`, [id, tenant]);
+        if (!ch) throw erro(404, 'Chamado não encontrado.', 'CHAMADO_NAO_ENCONTRADO');
+
+        const pendentes = await tx.dbAll(
+            `SELECT id, dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'stock_movements' AND excluido_em IS NULL
+               AND dados->>'ticketId' = ? AND dados->>'type' = 'saida' AND dados->>'status' = 'pendente'
+               AND COALESCE(dados->>'estornado', 'false') <> 'true'
+             ORDER BY dados->>'productId', id FOR UPDATE`, [tenant, id]);
+
+        const agora = new Date().toISOString();
+        const devolvidas = [];
+        for (const linha of pendentes) {
+            const m = linha.dados || {};
+            const n = arredondar(Math.abs(Number(m.quantity) || 0));
+            let antes = null;
+            let depois = null;
+            const produto = m.productId
+                ? await tx.dbGet(
+                    `SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND id = ? AND excluido_em IS NULL FOR UPDATE`,
+                    [tenant, String(m.productId)])
+                : null;
+            if (produto) {
+                antes = Number(produto.dados.currentStock) || 0;
+                depois = arredondar(antes + n);
+                await tx.dbRun(
+                    `UPDATE erp_colecoes SET dados = jsonb_set(dados, '{currentStock}', to_jsonb(?::numeric)), atualizado_por = ?, atualizado_em = NOW()
+                     WHERE tenant_id = ? AND colecao = 'inventory' AND id = ?`,
+                    [depois, quem, tenant, String(m.productId)]);
+            }
+            await tx.dbRun(
+                `UPDATE erp_colecoes SET dados = dados || ?::jsonb, atualizado_por = ?, atualizado_em = NOW()
+                 WHERE tenant_id = ? AND colecao = 'stock_movements' AND id = ?`,
+                [JSON.stringify({ status: 'expirado', estornado: true, estornadoEm: agora, motivo }), quem, tenant, String(linha.id)]);
+            devolvidas.push({
+                movimentacaoId: String(linha.id), produtoId: m.productId ? String(m.productId) : null, produtoNome: m.productName || '',
+                quantidade: n, saldoAntes: antes, saldoDepois: depois,
+            });
+        }
+        return { chamadoId: id, devolvidas, total: devolvidas.length };
+    });
+
+    if (feito.total) {
+        await Auditoria.registrar(db, {
+            acao: 'estoque_devolucao_chamado', usuarioId: quem, usuarioNome: ctx.nome || '',
+            entidade: 'chamado', entidadeId: id,
+            detalhes: { motivo, itens: feito.devolvidas },
+        });
+    }
+    return feito;
+}
+
 /** Resumo da peca e as ultimas movimentacoes dela (mais recentes primeiro). */
 async function historico(db, ctx, produtoId, { limite = 50 } = {}) {
     if (!ID_RE.test(String(produtoId || ''))) throw erro(400, 'Peça inválida.', 'PRODUTO_INVALIDO');
@@ -181,4 +250,4 @@ async function historico(db, ctx, produtoId, { limite = 50 } = {}) {
     };
 }
 
-module.exports = { movimentar, historico, validar, exigirPapel, idDaMovimentacao, TIPOS };
+module.exports = { movimentar, historico, devolverPendentes, validar, exigirPapel, idDaMovimentacao, TIPOS };

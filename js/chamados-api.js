@@ -151,9 +151,34 @@
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
 
+    /**
+     * Ao fechar um chamado com pecas sem aprovacao, pede ao servidor para devolver o saldo delas ao estoque (PR 3.5).
+     * Uma transacao so no servidor; repetir e inofensivo. Nunca lanca. Devolve:
+     *   { ok: true, dados: { chamadoId, devolvidas, total } }
+     *   { ok: false, bloqueado: true, codigo, mensagem }      o servidor recusou: nada foi devolvido, o chamado nao fecha
+     *   { ok: false, bloqueado: false, motivo }               sem rede, sem sessao, chamado so local ou erro do servidor:
+     *                                                         nada foi devolvido por ele, a tela segue pelo caminho antigo
+     */
+    function devolverPecasPendentes(id, motivo) {
+        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
+        return root.fetch('/api/estoque/chamados/' + encodeURIComponent(id) + '/devolver-pendentes', { method: 'POST', headers: cab, body: JSON.stringify({ motivo: motivo }) })
+            .then(function (r) {
+                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
+            })
+            .then(function (x) {
+                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) return { ok: true, dados: x.j.data || {} };
+                var j = x.j || {};
+                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
+                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou a devolução das peças ao estoque.' };
+                }
+                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
+            })
+            .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
+    }
+
     function _limparCache() { cache = Object.create(null); }
 
-    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, abrirRetorno: abrirRetorno, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
+    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, abrirRetorno: abrirRetorno, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
     root.ChamadosApi = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

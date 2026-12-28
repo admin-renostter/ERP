@@ -417,7 +417,7 @@
             if (pri) pri.classList.toggle('active', v);
             if (hint) hint.style.display = v ? 'block' : 'none';
         }
-        function changeStatus() {
+        async function changeStatus() {
             const newStatus = document.getElementById('detailStatusSelect').value;
             const update = { status: newStatus };
             const t = db.find('tickets', currentDetailId);
@@ -443,21 +443,21 @@
                 }
             }
             const fechando = ['resolvido', 'fechado'].includes(newStatus) && t && !['resolvido', 'fechado'].includes(t.status);
-            if (fechando && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) {
+            if (fechando && window.EstoqueChamado && !(await EstoqueChamado.fechar(db, t, session, confirm))) {
                 document.getElementById('detailStatusSelect').value = t.status; return;
             }
             db.update('tickets', currentDetailId, update);
             if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
             toast('Status atualizado', '', 'success'); renderTable();
         }
-        function addComment() {
+        async function addComment() {
             const text = document.getElementById('commentText').value.trim();
             if (!text) { toast('Erro', 'Escreva uma mensagem.', 'error'); return; }
             const status = document.getElementById('detailStatusSelect').value;
             const t = db.find('tickets', currentDetailId);
             const update = { status };
             const fechandoC = ['resolvido', 'fechado'].includes(status) && t && !['resolvido', 'fechado'].includes(t.status);
-            if (fechandoC && window.EstoqueChamado && !EstoqueChamado.aoFechar(db, t, session, confirm)) return;
+            if (fechandoC && window.EstoqueChamado && !(await EstoqueChamado.fechar(db, t, session, confirm))) return;
             if (['resolvido', 'fechado'].includes(status)) {
                 if (t && !t.closedAt) update.closedAt = new Date().toISOString();
                 // Fire CSAT notification to client (only once)
