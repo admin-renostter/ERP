@@ -36,7 +36,7 @@
  */
 
 const { AsyncLocalStorage } = require('async_hooks');
-const { dbGet, dbAll, dbRun } = require('../database');
+const { dbGet, dbAll, dbRun } = require('../db/provedor');
 
 // Tabelas que têm coluna tenant_id (vem da Sprint 13.5)
 const KNOWN_TENANT_TABLES = new Set([

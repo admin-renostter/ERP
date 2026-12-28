@@ -184,7 +184,7 @@ function handleError(res, err, opts = {}) {
     if (opts.logToDb !== false) {
         setImmediate(() => {
             try {
-                const { dbRun } = require('../database');
+                const { dbRun } = require('../db/provedor');
                 dbRun(
                     `INSERT INTO audit_acessos (user_id, ip, acao, recurso, status_code, correlation_id, detalhes_json)
                      VALUES (?, ?, ?, ?, ?, ?, ?)`,

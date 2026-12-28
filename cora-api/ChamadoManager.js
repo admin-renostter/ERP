@@ -11,7 +11,7 @@
  */
 
 const crypto = require('crypto');
-const { dbRun, dbGet, dbAll } = require('./database');
+const { dbRun, dbGet, dbAll } = require('./db/provedor');
 // Sprint 13.8: wrappers tenant-aware
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 

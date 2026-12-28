@@ -10,7 +10,7 @@
  */
 
 const crypto = require('crypto');
-const { dbAll, dbGet, dbRun } = require('./database');
+const { dbAll, dbGet, dbRun } = require('./db/provedor');
 // Sprint 13.8: wrappers tenant-aware (filtram automaticamente por req.tenantId)
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
 const NotificationService = require('./NotificationService');
@@ -177,12 +177,12 @@ class CobrancaManager {
 
         // Onda 3: aviso por WhatsApp para cliente que autorizou (o e-mail sai acima)
         if (clientId && (result.invoiceUrl || result.pdfUrl)) {
-            require('./services/mensagens').enviar(require('./database'), { modelo: 'cobranca_emitida', cliente_id: clientId, canais: ['whatsapp'],
+            require('./services/mensagens').enviar(require('./db/provedor'), { modelo: 'cobranca_emitida', cliente_id: clientId, canais: ['whatsapp'],
                 dados: { cliente: customerPayload.name || 'cliente', valor: Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
                     vencimento: String(dueDate).slice(0, 10).split('-').reverse().join('/'), link: result.invoiceUrl || result.pdfUrl }, referencia: `cobranca:${cobrancaId}` }).catch(() => null);
         }
         // Onda 2: a cobrança vira conta a receber no livro único (fin_contas)
-        await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), cobrancaId);
+        await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./db/provedor'), cobrancaId);
 
         return {
             success: true,
@@ -319,7 +319,7 @@ class CobrancaManager {
         );
 
         await this._audit(uId, 'cancelar', 'cobranca', cobrancaId, { previousStatus: cob.status }, null, uIp);
-        await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), cobrancaId);
+        await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./db/provedor'), cobrancaId);
         return { success: true };
     }
 
@@ -356,8 +356,8 @@ class CobrancaManager {
                     updateParams
                 );
                 // Onda 2: baixa da cobrança → conta paga + entrada realizada no caixa
-                const cobs = await require('./database').dbAll('SELECT id FROM cobrancas WHERE gateway_charge_id = ?', [event.chargeId]).catch(() => []);
-                for (const c of cobs) await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./database'), c.id);
+                const cobs = await require('./db/provedor').dbAll('SELECT id FROM cobrancas WHERE gateway_charge_id = ?', [event.chargeId]).catch(() => []);
+                for (const c of cobs) await require('./services/financeiro/recebiveis').sincronizarCobranca(require('./db/provedor'), c.id);
             }
         }
 
@@ -416,7 +416,7 @@ class CobrancaManager {
                     const gateway = await gatewayResolver(rec.gateway_provider);
                     const dueIso = rec.next_due_date instanceof Date ? rec.next_due_date.toISOString().slice(0, 10) : String(rec.next_due_date).slice(0, 10);
                     // contrato do ERP: valor, forma e cliente vêm do contrato agora (não do que foi salvo na recorrência)
-                    const doContrato = await ContratoCobranca.dadosDaRecorrencia(require('./database'), rec, dueIso);
+                    const doContrato = await ContratoCobranca.dadosDaRecorrencia(require('./db/provedor'), rec, dueIso);
                     if (doContrato && doContrato.parar) {
                         await dbRun('UPDATE cobrancas_recorrentes SET active = 0 WHERE id = ?', [rec.id]);
                         return { contractId: rec.contract_id, success: true, parado: doContrato.parar };

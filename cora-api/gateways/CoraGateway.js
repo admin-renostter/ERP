@@ -14,7 +14,7 @@ const axios = require('axios');
 const fs = require('fs');
 const https = require('https');
 const crypto = require('crypto');
-const { dbGet, dbRun } = require('../database');
+const { dbGet, dbRun } = require('../db/provedor');
 const Config = require('../config');
 
 const CORA_URLS = {
