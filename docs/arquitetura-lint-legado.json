@@ -37,28 +37,7 @@
     "cora-api/routes/consulta.js": [
       "importa-database"
     ],
-    "cora-api/routes/contratos-alteracoes.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/contratos-autentique-webhook.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/contratos-cobranca.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/contratos-config.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/contratos-esteira.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/contratos-visitas.js": [
-      "importa-database"
-    ],
     "cora-api/routes/contratos.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/crm-webhook.js": [
       "importa-database"
     ],
     "cora-api/routes/crm.js": [

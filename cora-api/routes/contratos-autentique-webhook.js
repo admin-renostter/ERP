@@ -5,7 +5,8 @@
  * Mesmos formatos de evento e mesma verificação HMAC do router do RH.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
+const AssinaturaDados = require('../services/contratos/assinaturaDados');
 const Rh = require('./rh-autentique-webhook');
 const Assinatura = require('../services/contratos/assinatura');
 
@@ -19,7 +20,7 @@ router.post('/', async (req, res, next) => {
         const { tipo, candidatos, urlAssinado } = Rh._lerEvento(req);
         let contrato = null;
         for (const id of candidatos) {
-            contrato = await db.dbGet(`SELECT * FROM contratos WHERE autentique_document_id = ?`, [id]);
+            contrato = await AssinaturaDados.contratoPorDocumentoAutentique(db, id);
             if (contrato) break;
         }
         if (!contrato) return next();
