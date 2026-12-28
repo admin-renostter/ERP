@@ -62,6 +62,7 @@ const STATEMENTS = [
     // coluna "deleted" que o app mobile do tecnico ja consulta.
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS dados_json TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS numero TEXT`,
+    `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS chamado_original_id TEXT`,
     `ALTER TABLE chamados ADD COLUMN IF NOT EXISTS deleted INTEGER DEFAULT 0`,
     // Comentarios dos chamados (antes ficavam so no navegador).
     `CREATE TABLE IF NOT EXISTS chamado_comentarios (

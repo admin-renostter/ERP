@@ -11,7 +11,7 @@
  *   - o inicio da garantia na primeira resolucao;
  *   - a publicacao de `chamado.resolvido` depois de gravar;
  *   - a transferencia entre tecnicos, com comentario interno no chamado;
- *   - o historico do chamado (status, transferencias, reabertura), lido da auditoria.
+ *   - o historico do chamado (status, transferencias, reabertura), lido da auditoria. *   - o chamado de retorno: um chamado novo ligado a um resolvido/fechado, sem mexer no original.
  *
  * O servico recebe o banco como argumento e nao conhece Express. A troca de status usa um UPDATE condicionado ao status
  * visto (se outra pessoa mexeu antes, volta 409 em vez de sobrescrever).
@@ -37,7 +37,8 @@ const SO_ADMIN = new Set(['Resolvido>Reaberto', 'Fechado>Reaberto', 'Cancelado>A
 const ADMINS = ['superadmin', 'admin'];
 const EQUIPE = [...ADMINS, 'financeiro', 'tech'];
 const ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
-const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'excluir_chamado'];
+const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'retorno_chamado', 'excluir_chamado'];
+const RETORNAVEL = ['Resolvido', 'Fechado'];
 
 function erro(status, mensagem, codigo, extra) {
     return Object.assign(new Error(mensagem), { status, code: codigo }, extra || {});
@@ -185,7 +186,77 @@ async function transferir(db, ctx, p) {
     return { chamado: await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]), de, para: paraId, paraNome: nomeAlvo };
 }
 
-/** Linha do tempo do chamado (criacao, status, transferencias, reabertura), da mais antiga para a mais nova. */
+/** Proximo numero no formato da tela (#00001): o maior do tenant mais um. A tela gera o numero no navegador; o retorno nasce aqui. */
+async function proximoNumero(db, tenantId) {
+    const linhas = await db.dbAll(`SELECT numero FROM chamados WHERE tenant_id = ? AND numero IS NOT NULL`, [tenantId]);
+    let maior = 0;
+    for (const l of linhas || []) {
+        const m = /^#(\d{1,9})$/.exec(String(l.numero || '').trim());
+        if (m) maior = Math.max(maior, parseInt(m[1], 10));
+    }
+    return '#' + String(maior + 1).padStart(5, '0');
+}
+
+async function comentarInterno(db, ctx, chamadoId, texto, dados) {
+    const cid = 'cm_' + crypto.createHash('sha256').update(`${chamadoId}:${texto}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 14);
+    await db.dbRun(
+        `INSERT INTO chamado_comentarios (id, chamado_id, autor_id, autor_nome, autor_papel, texto, interno, dados_json, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        [cid, chamadoId, ctx.usuarioId || '', ctx.nome || '', ctx.papel || '', texto, JSON.stringify(dados || {}), tenantDe(ctx)]);
+}
+
+/**
+ * Chamado de retorno: o tecnico precisa voltar num chamado ja resolvido ou fechado e a garantia nao serve (sem data de
+ * garantia, fora do prazo ou mais de 3 reaberturas). Abre um chamado NOVO ligado ao original (chamado_original_id), com o
+ * mesmo cliente, categoria e prioridade, sem tecnico (o escritorio escolhe) e com SLA limpo. O original nao muda, e o
+ * qtd_reaberturas tambem nao: retorno nao e reabertura de garantia e nao entra na conta dela.
+ * So o escritorio abre. Se ja ha um chamado ligado ao original ainda em aberto, recusa (evita o duplo clique).
+ */
+async function abrirRetorno(db, ctx, p) {
+    if (!ehAdmin(ctx)) throw erro(403, 'Só o escritório abre chamado de retorno.', 'SEM_PERMISSAO');
+    const motivo = String((p && p.motivo) || '').trim().slice(0, 500);
+    if (motivo.length < 3) throw erro(400, 'Informe o motivo do retorno.', 'MOTIVO_OBRIGATORIO');
+    const ch = await carregar(db, ctx, p.id);
+    if (!RETORNAVEL.includes(ch.status)) {
+        throw erro(409, 'O retorno só se abre em chamado resolvido ou fechado.', 'RETORNO_NAO_PERMITIDO', { statusAtual: ch.status });
+    }
+    const tenant = tenantDe(ctx);
+    const aberto = await db.dbGet(
+        `SELECT id, numero FROM chamados WHERE chamado_original_id = ? AND tenant_id = ? AND COALESCE(deleted, 0) = 0
+         AND status NOT IN ('Resolvido', 'Fechado', 'Cancelado') LIMIT 1`, [ch.id, tenant]);
+    if (aberto) throw erro(409, `Já existe o chamado ${aberto.numero || aberto.id} em aberto ligado a este.`, 'RETORNO_JA_ABERTO', { retornoId: aberto.id });
+
+    const id = 'ch_' + crypto.randomBytes(8).toString('hex');
+    const numero = await proximoNumero(db, tenant);
+    const origem = json(ch.dados_json);
+    const dados = { retornoDe: ch.id, retornoDeNumero: ch.numero || null, retornoMotivo: motivo };
+    for (const k of ['contractId', 'contractType']) if (origem[k]) dados[k] = origem[k];
+    const titulo = ('[RETORNO] ' + String(ch.titulo || '').replace(/^\[RETORNO\]\s*/i, '')).slice(0, 300);
+    const descricao = `Retorno do chamado ${ch.numero || ch.id}. Motivo: ${motivo}`;
+
+    await db.dbRun(
+        `INSERT INTO chamados (id, numero, cliente_id, tecnico_id, titulo, descricao, categoria, prioridade, status, dados_json, chamado_original_id, tenant_id)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 'Aberto', ?, ?, ?)`,
+        [id, numero, ch.cliente_id, titulo, descricao, ch.categoria || 'Manutenção Corretiva', ch.prioridade || 'Média',
+            JSON.stringify(dados), ch.id, tenant]);
+
+    // Os dois lados da ligacao ficam no historico. Comentario que falha nao desfaz o chamado: a tela mostra o retorno de qualquer jeito.
+    try {
+        await comentarInterno(db, ctx, ch.id, `Chamado de retorno ${numero} aberto. Motivo: ${motivo}`, { tipo: 'retorno', retornoId: id });
+        await comentarInterno(db, ctx, id, `Retorno do chamado ${ch.numero || ch.id}. Motivo: ${motivo}`, { tipo: 'retorno', origemId: ch.id });
+    } catch (e) { console.error('[chamados-retorno] comentario', e && e.message); }
+    await Auditoria.registrar(db, {
+        acao: 'criar_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',
+        entidade: 'chamado', entidadeId: id, detalhes: { titulo, clienteId: ch.cliente_id, origem: 'retorno', original: ch.id, motivo },
+    });
+    await Auditoria.registrar(db, {
+        acao: 'retorno_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',
+        entidade: 'chamado', entidadeId: ch.id, detalhes: { retorno: id, numero, motivo },
+    });
+    return { chamado: await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [id]), original: ch.id, numero };
+}
+
+/** Linha do tempo do chamado (criacao, status, transferencias, reabertura), da mais antiga para a mais nova. *//** Linha do tempo do chamado (criacao, status, transferencias, reabertura), da mais antiga para a mais nova. */
 async function historico(db, ctx, id) {
     const ch = await carregar(db, ctx, id);
     if (!EQUIPE.includes(papelDe(ctx))) throw erro(403, 'Seu perfil não pode ver o histórico do chamado.', 'SEM_PERMISSAO');
@@ -197,4 +268,4 @@ async function historico(db, ctx, id) {
     return linhas.map((l) => ({ em: l.created_at, acao: l.acao, usuarioId: l.user_id, usuarioNome: l.user_name, detalhes: json(l.detalhes_json) }));
 }
 
-module.exports = { mudarStatus, transferir, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };
+module.exports = { mudarStatus, transferir, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };

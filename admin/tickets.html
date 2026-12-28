@@ -601,6 +601,8 @@
                         style="font-size:0.8rem;padding:5px 10px"></select>
                     <button class="btn btn-ghost btn-sm" id="btnTransfer" data-on-click="openTransferModal()"
                         style="display:none">🔄 Transferir</button>
+                    <button class="btn btn-ghost btn-sm" id="btnRetorno" data-on-click="openRetornoModal()"
+                        style="display:none" title="Abre um chamado novo ligado a este, sem mexer neste">↩️ Abrir retorno</button>
                     <button class="modal-close" data-on-click="closeModal('modalDetail')">✕</button>
                 </div>
             </div>
@@ -630,6 +632,29 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalAdminAddPart')">Fechar</button>
+            </div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="modalRetorno">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title">↩️ Abrir Chamado de Retorno</h3>
+                <button class="modal-close" data-on-click="closeModal('modalRetorno')">✕</button>
+            </div>
+            <div class="modal-body">
+                <p id="retornoTicketLabel" style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:16px"></p>
+                <div class="form-grid" style="gap:14px">
+                    <div class="form-group">
+                        <label class="form-label" for="retornoMotivo">Motivo do retorno <span class="form-required">*</span></label>
+                        <textarea class="form-textarea" id="retornoMotivo" rows="3"
+                            placeholder="Ex: o equipamento voltou a pingar depois da limpeza, peça trocada com defeito..."></textarea>
+                        <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">Cria um chamado novo, ligado a este, com o mesmo cliente e prioridade e sem técnico. Este chamado não muda.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalRetorno')">Cancelar</button>
+                <button class="btn btn-primary" data-on-click="confirmRetorno()">✅ Abrir retorno</button>
             </div>
         </div>
     </div>

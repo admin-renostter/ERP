@@ -29,6 +29,8 @@
   def('openAdminAddPart', function () { return typeof openAdminAddPart !== 'undefined' ? openAdminAddPart : undefined; }, function (v) { openAdminAddPart = v; });
   def('openChecklistModal', function () { return typeof openChecklistModal !== 'undefined' ? openChecklistModal : undefined; }, function (v) { openChecklistModal = v; });
   def('openNewTicket', function () { return typeof openNewTicket !== 'undefined' ? openNewTicket : undefined; }, function (v) { openNewTicket = v; });
+  def('openRetornoModal', function () { return typeof openRetornoModal !== 'undefined' ? openRetornoModal : undefined; }, function (v) { openRetornoModal = v; });
+  def('confirmRetorno', function () { return typeof confirmRetorno !== 'undefined' ? confirmRetorno : undefined; }, function (v) { confirmRetorno = v; });
   def('openSwapPart', function () { return typeof openSwapPart !== 'undefined' ? openSwapPart : undefined; }, function (v) { openSwapPart = v; });
   def('openTimeLogModal', function () { return typeof openTimeLogModal !== 'undefined' ? openTimeLogModal : undefined; }, function (v) { openTimeLogModal = v; });
   def('openTransferModal', function () { return typeof openTransferModal !== 'undefined' ? openTransferModal : undefined; }, function (v) { openTransferModal = v; });
@@ -189,6 +191,8 @@
 
             // Show transfer button for admin/superadmin/tecnico
             document.getElementById('btnTransfer').style.display = ['admin', 'superadmin', 'tecnico'].includes(session.role) ? '' : 'none';
+            // Retorno: so o escritorio, e so em chamado resolvido ou fechado (o servidor confere de novo)
+            document.getElementById('btnRetorno').style.display = (['admin', 'superadmin'].includes(session.role) && ['resolvido', 'fechado'].includes(t.status)) ? '' : 'none';
 
             const comments = db.findBy('comments', 'ticketId', id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
             const transfers = db.findBy('transfers', 'ticketId', id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
@@ -791,6 +795,35 @@
             db.update('tickets', currentDetailId, { timeLogs });
             viewTicket(currentDetailId);
             setTimeout(() => switchDetailTab('timetracker'), 10);
+        }
+
+        // ─── Chamado de retorno ───
+        // Abre um chamado NOVO ligado ao resolvido/fechado. O original nao muda; o numero nasce no servidor e o SLA recomeca limpo.
+        let abrindoRetorno = false;
+        function openRetornoModal() {
+            const t = db.find('tickets', currentDetailId); if (!t) return;
+            document.getElementById('retornoTicketLabel').textContent = `Chamado de origem: ${t.num} — ${t.title}`;
+            document.getElementById('retornoMotivo').value = '';
+            openModal('modalRetorno');
+        }
+
+        async function confirmRetorno() {
+            if (abrindoRetorno) return;
+            const t = db.find('tickets', currentDetailId); if (!t) return;
+            const motivo = document.getElementById('retornoMotivo').value.trim();
+            if (motivo.length < 3) return toast('Motivo obrigatório', 'Informe por que o técnico precisa voltar.', 'warning');
+            abrindoRetorno = true;
+            try {
+                const r = await ChamadosApi.abrirRetorno(t.id, motivo);
+                if (!r.ok) {
+                    return toast('Retorno não aberto', r.bloqueado ? r.mensagem : 'Não foi possível falar com o servidor. Tente de novo.', 'error');
+                }
+                if (window.dbRemote && window.dbRemote.recarregar) window.dbRemote.recarregar();
+                closeModal('modalRetorno');
+                closeModal('modalDetail');
+                loadKpis(); renderTable();
+                toast('Chamado de retorno aberto', `${r.dados.numero || 'Novo chamado'} ligado a ${t.num}.`, 'success');
+            } finally { abrindoRetorno = false; }
         }
 
         // ─── Transfer ───

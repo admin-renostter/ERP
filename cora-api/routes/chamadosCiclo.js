@@ -3,6 +3,7 @@
  * Fase 3.2 — ciclo de vida do chamado no servidor (services/chamados/ciclo.js), em /api/chamados:
  *   POST /api/chamados/:id/status        { status, statusVisto? }   muda o status pela tabela de transicoes
  *   POST /api/chamados/:id/transferir    { tecnicoId, motivo }      passa o chamado a outro tecnico
+ *   POST /api/chamados/:id/retorno       { motivo }                 abre um chamado novo ligado a um resolvido/fechado (so o escritorio)
  *   GET  /api/chamados/:id/historico                                 linha do tempo do chamado
  *
  * A tela atual continua gravando por /api/crm/chamados ate as telas migrarem (PR 3.3 a 3.5).
@@ -39,6 +40,10 @@ router.post('/:id/status', ESCREVER, rota((req, ctx) => {
 router.post('/:id/transferir', ESCREVER, rota((req, ctx) => {
     const b = req.body || {};
     return Ciclo.transferir(db, ctx, { id: req.params.id, paraTecnicoId: b.tecnicoId, motivo: b.motivo });
+}));
+router.post('/:id/retorno', requireRole('admin', 'superadmin'), rota((req, ctx) => {
+    const b = req.body || {};
+    return Ciclo.abrirRetorno(db, ctx, { id: req.params.id, motivo: b.motivo });
 }));
 router.get('/:id/historico', LER, rota((req, ctx) => Ciclo.historico(db, ctx, req.params.id)));
 
