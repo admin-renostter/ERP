@@ -280,5 +280,5 @@
   }
 
   carregar();
-  window.dbRemote = { status: status, recarregar: carregar, reduzirImagem: reduzirImagem, map: { fromChamado: fromChamado, toChamado: toChamado } };
+  window.dbRemote = { status: status, recarregar: carregar, reduzirImagem: reduzirImagem, map: { fromChamado: fromChamado, toChamado: toChamado, statusUiParaDb: function (s) { return STATUS_UI_DB[s] || null; } } };
 })();

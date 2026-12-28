@@ -91,9 +91,46 @@
         });
     }
 
+    // A tela guarda "aberto" para Aberto e Reaberto, e "andamento" para Em Andamento e Em Garantia. So os status abaixo
+    // identificam o do banco sem duvida; para os outros a tela nao diz o que viu, e o servidor decide pela tabela de
+    // transicoes (o UPDATE ainda confere o status na hora de gravar, entao dois cliques ao mesmo tempo nao se atropelam).
+    var VISTO_SEGURO = { 'Aguardando Peça': 1, 'Resolvido': 1, 'Fechado': 1, 'Cancelado': 1 };
+    function vistoSeguro(statusDb) { return VISTO_SEGURO[statusDb] ? statusDb : null; }
+
+    /**
+     * Pede ao servidor para mudar o status do chamado (PR 3.4). Ele confere a tabela de transicoes, avisa se alguem mexeu
+     * antes (statusVisto), registra a auditoria e publica o fato "chamado resolvido". Nunca lanca. Devolve:
+     *   { ok: true, semMudanca, dados }                                   o servidor mudou (ou o chamado ja estava la)
+     *   { ok: false, bloqueado: true, codigo, mensagem, statusAtual }     o servidor recusou: a tela nao muda nada
+     *   { ok: false, bloqueado: false, motivo }                           sem rede, sem sessao, chamado so local ou erro
+     *                                                                     do servidor: a tela segue pelo caminho antigo
+     */
+    function mudarStatus(id, para, statusVisto) {
+        var corpo = { status: para };
+        if (statusVisto) corpo.statusVisto = statusVisto;
+        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
+        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/status', { method: 'POST', headers: cab, body: JSON.stringify(corpo) })
+            .then(function (r) {
+                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
+            })
+            .then(function (x) {
+                delete cache[String(id)]; // o SLA do chamado muda junto com o status
+                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) {
+                    var d = x.j.data || {};
+                    return { ok: true, semMudanca: !!d.semMudanca, dados: d };
+                }
+                var j = x.j || {};
+                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
+                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou a mudança de status.', statusAtual: j.statusAtual || null };
+                }
+                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
+            })
+            .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
+    }
+
     function _limparCache() { cache = Object.create(null); }
 
-    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, _limparCache: _limparCache };
+    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
     root.ChamadosApi = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
