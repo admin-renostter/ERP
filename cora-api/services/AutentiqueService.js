@@ -15,13 +15,14 @@
  */
 
 const crypto = require('crypto');
+const Config = require('../config');
 
 class AutentiqueService {
     constructor() {
-        this.endpoint = process.env.AUTENTIQUE_ENDPOINT || 'https://api.autentique.com.br/v2/graphql';
-        this.token = process.env.AUTENTIQUE_TOKEN || null;
+        this.endpoint = Config.texto('AUTENTIQUE_ENDPOINT');
+        this.token = Config.texto('AUTENTIQUE_TOKEN') || null;
         this.mock = !this.token;
-        this.sandbox = process.env.AUTENTIQUE_SANDBOX === 'true';
+        this.sandbox = Config.texto('AUTENTIQUE_SANDBOX') === 'true';
     }
 
     get isMock() {

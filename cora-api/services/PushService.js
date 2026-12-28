@@ -7,15 +7,16 @@
  * Inscrição que o navegador recusa (404/410) é apagada; falhas seguidas apagam depois de 5.
  */
 const crypto = require('crypto');
+const Config = require('../config');
 
 const MAX_FALHAS = 5;
 let remetente = null; // injetável nos testes: (inscricao, texto) => Promise
 
 function chaves() {
     return {
-        publica: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
-        privada: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
-        assunto: String(process.env.VAPID_SUBJECT || 'mailto:contato@renostter.com.br').trim(),
+        publica: String(Config.texto('VAPID_PUBLIC_KEY')).trim(),
+        privada: String(Config.texto('VAPID_PRIVATE_KEY')).trim(),
+        assunto: String(Config.texto('VAPID_SUBJECT')).trim(),
     };
 }
 function configurado() { const k = chaves(); return !!(k.publica && k.privada); }

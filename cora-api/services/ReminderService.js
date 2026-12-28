@@ -24,8 +24,9 @@ const WhatsAppService = require('../WhatsAppService');
 const NotificationService = require('../NotificationService');
 const { sendSignatureReminder } = require('../infra/email');
 const Auditoria = require('./auditoria');
+const Config = require('../config');
 
-const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_PROD = Config.emProducao();
 
 /**
  * Log de auditoria para lembretes.
@@ -155,7 +156,7 @@ async function processSignatureReminders() {
 
             // 8. Se urgente (D+7), avisa admin
             if (reminderType === 'urgent') {
-                const adminEmail = process.env.ADMIN_EMAIL || 'admin@renostter.com.br';
+                const adminEmail = Config.texto('ADMIN_EMAIL');
                 await new NotificationService().transporter
                     ? await new NotificationService().enviarCobranca({
                         to: adminEmail,

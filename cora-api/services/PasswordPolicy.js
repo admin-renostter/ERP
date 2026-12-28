@@ -18,16 +18,17 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { dbAll, dbRun } = require('../database');
 const { getJwtSecrets } = require('../middleware/authJWT');
+const Config = require('../config');
 
-const DEFAULT_PASSWORD = process.env.DEFAULT_FIRST_PASSWORD || '12345678';
+const DEFAULT_PASSWORD = Config.texto('DEFAULT_FIRST_PASSWORD');
 const HISTORY_SIZE = 5;
 const CHANGE_TOKEN_TTL = '15m';
 // Link de convite enviado por e-mail ao criar/resetar usuário (uso único: invalida quando a senha muda)
-const INVITE_TOKEN_TTL = process.env.INVITE_TOKEN_TTL || '72h';
+const INVITE_TOKEN_TTL = Config.texto('INVITE_TOKEN_TTL');
 const CHANGE_AUDIENCE = 'renostter-pwd-change';
 const ISSUER = 'renostter-crm';
 const ALGS = ['HS256', 'HS384', 'HS512'];
-const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS || '10', 10);
+const BCRYPT_ROUNDS = parseInt(Config.texto('BCRYPT_ROUNDS'), 10);
 
 function hashPassword(plain) {
     return bcrypt.hash(plain, BCRYPT_ROUNDS);
