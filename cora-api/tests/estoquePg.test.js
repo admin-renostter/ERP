@@ -1,0 +1,108 @@
+'use strict';
+// Fase 3.1 em PostgreSQL de verdade: a trava da linha (FOR UPDATE), a transacao e o rollback.
+// Sem TEST_DATABASE_URL os testes sao pulados (a CI roda com Postgres).
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { disponivel, prepararBanco } = require('./_pg');
+
+const T = disponivel ? test : test.skip;
+let banco, db, Estoque;
+const tenant = 'tnt_default';
+const tec = { tenantId: tenant, usuarioId: 'u_es1', nome: 'Téc Estoque', papel: 'tecnico' };
+const adm = { tenantId: tenant, usuarioId: 'u_esadm', nome: 'Admin Estoque', papel: 'admin' };
+let n = 0; const uid = () => 'es_' + (++n) + '_abcdefgh';
+const saida = (produtoId, extra = {}) => ({ produtoId, tipo: 'saida', quantidade: 1, origem: { tipo: 'chamado', id: 'ch_es1' }, uid: uid(), ...extra });
+
+async function criarPeca(id, saldo, extra = {}) {
+    await db.dbRun(
+        `INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por) VALUES (?, 'inventory', ?, ?::jsonb, 't', 't')`,
+        [tenant, id, JSON.stringify({ id, name: 'Peça ' + id, sku: 'SKU-' + id, currentStock: saldo, minStock: 1, costPrice: 10, ...extra })]);
+}
+const saldoDe = async (id) => Number((await db.dbGet(
+    `SELECT dados->>'currentStock' AS s FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND id = ?`, [tenant, id])).s);
+const contarMov = async (id) => Number((await db.dbGet(
+    `SELECT COUNT(*) AS n FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'stock_movements' AND dados->>'productId' = ?`, [tenant, id])).n);
+
+before(async () => {
+    if (!disponivel) return;
+    banco = await prepararBanco();
+    db = require('../db/postgres');
+    await require('../db/ensureSchema').ensureSchema(db.dbRun);
+    Estoque = require('../services/estoque');
+    await db.dbRun(`INSERT INTO clientes (id, nome, fantasia, endereco) VALUES ('cli_es1', 'Cliente Estoque', 'Cliente Estoque', 'Rua E, 1')`);
+    await db.dbRun(`INSERT INTO chamados (id, cliente_id, titulo, status, numero) VALUES ('ch_es1', 'cli_es1', 'Troca de capacitor', 'Aberto', 9201)`);
+});
+after(async () => { if (banco) await banco.descartar(); });
+
+T('estoque PG: saida de chamado baixa o saldo, grava o historico e a auditoria', async () => {
+    await criarPeca('pg1', 5);
+    const r = await Estoque.movimentar(db, tec, saida('pg1', { quantidade: 2 }));
+    assert.equal(r.saldoAntes, 5); assert.equal(r.saldoDepois, 3);
+    assert.equal(await saldoDe('pg1'), 3);
+    const m = (await db.dbGet(`SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'stock_movements' AND id = ?`, [tenant, r.movimentacao.id])).dados;
+    assert.equal(m.type, 'saida'); assert.equal(m.quantity, -2); assert.equal(m.balanceAfter, 3); assert.equal(m.ticketId, 'ch_es1');
+    const aud = await db.dbGet(`SELECT COUNT(*) AS n FROM logs_auditoria WHERE acao = 'estoque_movimentacao'`);
+    assert.ok(Number(aud.n) >= 1);
+});
+
+T('estoque PG: cinco pedidos ao mesmo tempo para tres pecas: tres passam, dois recebem 409, saldo termina em zero', async () => {
+    await criarPeca('pg2', 3);
+    const rs = await Promise.allSettled(Array.from({ length: 5 }, () => Estoque.movimentar(db, tec, saida('pg2'))));
+    assert.equal(rs.filter((r) => r.status === 'fulfilled').length, 3);
+    const recusados = rs.filter((r) => r.status === 'rejected');
+    assert.equal(recusados.length, 2);
+    assert.ok(recusados.every((r) => r.reason.status === 409 && r.reason.code === 'SALDO_INSUFICIENTE'));
+    assert.equal(await saldoDe('pg2'), 0);
+    assert.equal(await contarMov('pg2'), 3);
+});
+
+T('estoque PG: o mesmo pedido enviado varias vezes ao mesmo tempo baixa o saldo uma vez so', async () => {
+    await criarPeca('pg3', 10);
+    const pedido = saida('pg3', { quantidade: 4 });
+    const rs = await Promise.all(Array.from({ length: 4 }, () => Estoque.movimentar(db, tec, { ...pedido })));
+    assert.equal(rs.filter((r) => !r.repetido).length, 1);
+    assert.equal(rs.filter((r) => r.repetido).length, 3);
+    assert.ok(rs.every((r) => r.saldoDepois === 6));
+    assert.equal(await saldoDe('pg3'), 6);
+    assert.equal(await contarMov('pg3'), 1);
+});
+
+T('estoque PG: se gravar o historico falhar, o saldo volta (rollback de verdade)', async () => {
+    await criarPeca('pg4', 5);
+    const quebrado = { ...db, transacao: (fn) => db.transacao((tx) => fn({ ...tx,
+        dbRun: (sql, p) => (/INSERT INTO erp_colecoes/.test(sql) ? Promise.reject(new Error('falha simulada')) : tx.dbRun(sql, p)) })) };
+    await assert.rejects(Estoque.movimentar(quebrado, tec, saida('pg4', { quantidade: 2 })), /falha simulada/);
+    assert.equal(await saldoDe('pg4'), 5);
+    assert.equal(await contarMov('pg4'), 0);
+    // a conexao voltou limpa para o pool: o proximo pedido funciona
+    await Estoque.movimentar(db, tec, saida('pg4', { quantidade: 2 }));
+    assert.equal(await saldoDe('pg4'), 3);
+});
+
+T('estoque PG: entrada com casas decimais, ajuste do admin e recusa sem permissao', async () => {
+    await criarPeca('pg5', 0.1);
+    await Estoque.movimentar(db, adm, { produtoId: 'pg5', tipo: 'entrada', quantidade: 0.2, origem: { tipo: 'compra', id: 'oc1' }, fornecedorId: 'f1', notaFiscal: 'NF-9', uid: uid() });
+    assert.equal(await saldoDe('pg5'), 0.3);
+    await Estoque.movimentar(db, adm, { produtoId: 'pg5', tipo: 'ajuste', quantidade: -0.3, origem: { tipo: 'inventario' }, motivo: 'contagem', uid: uid() });
+    assert.equal(await saldoDe('pg5'), 0);
+    await assert.rejects(Estoque.movimentar(db, tec, { produtoId: 'pg5', tipo: 'entrada', quantidade: 1, origem: { tipo: 'compra' }, uid: uid() }), (e) => e.status === 403);
+    assert.equal(await saldoDe('pg5'), 0);
+});
+
+T('estoque PG: chamado inexistente e peca de outra empresa nao movimentam nada', async () => {
+    await criarPeca('pg6', 5);
+    await assert.rejects(Estoque.movimentar(db, tec, saida('pg6', { origem: { tipo: 'chamado', id: 'ch_fantasma' } })), (e) => e.status === 404);
+    await assert.rejects(Estoque.movimentar(db, { ...tec, tenantId: 'tnt_outra' }, saida('pg6')), (e) => e.status === 404);
+    assert.equal(await saldoDe('pg6'), 5);
+    assert.equal(await contarMov('pg6'), 0);
+});
+
+T('estoque PG: historico da peca vem do mais recente para o mais antigo', async () => {
+    await criarPeca('pg7', 10);
+    const a = await Estoque.movimentar(db, tec, saida('pg7'));
+    await new Promise((r) => setTimeout(r, 15));
+    const b = await Estoque.movimentar(db, tec, saida('pg7'));
+    const h = await Estoque.historico(db, tec, 'pg7');
+    assert.equal(h.produto.saldo, 8);
+    assert.deepEqual(h.movimentacoes.map((m) => m.id), [b.movimentacao.id, a.movimentacao.id]);
+});
