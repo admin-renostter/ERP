@@ -1,0 +1,45 @@
+'use strict';
+/**
+ * Fase 3.2 — ciclo de vida do chamado no servidor (services/chamados/ciclo.js), em /api/chamados:
+ *   POST /api/chamados/:id/status        { status, statusVisto? }   muda o status pela tabela de transicoes
+ *   POST /api/chamados/:id/transferir    { tecnicoId, motivo }      passa o chamado a outro tecnico
+ *   GET  /api/chamados/:id/historico                                 linha do tempo do chamado
+ *
+ * A tela atual continua gravando por /api/crm/chamados ate as telas migrarem (PR 3.3 a 3.5).
+ */
+const express = require('express');
+const db = require('../db/provedor');
+const { requireRole } = require('../middleware/authJWT');
+const Ciclo = require('../services/chamados/ciclo');
+
+const router = express.Router();
+const ESCREVER = requireRole('admin', 'superadmin', 'tech');
+const LER = requireRole('admin', 'superadmin', 'tech', 'financeiro');
+const ctxDe = (req) => {
+    const u = req.auditInfo || {};
+    return { tenantId: req.tenantId || u.tenantId || 'tnt_default', usuarioId: u.userId, nome: u.userName, papel: u.role };
+};
+const rota = (fn) => async (req, res) => {
+    try {
+        res.json({ success: true, data: await fn(req, ctxDe(req)) });
+    } catch (e) {
+        const s = e.status || 500;
+        if (s >= 500) console.error('[chamados-ciclo]', e);
+        res.status(s).json({
+            success: false, error: s >= 500 ? 'Erro interno no chamado.' : e.message,
+            code: s >= 500 ? undefined : e.code, statusAtual: s < 500 ? e.statusAtual : undefined,
+        });
+    }
+};
+
+router.post('/:id/status', ESCREVER, rota((req, ctx) => {
+    const b = req.body || {};
+    return Ciclo.mudarStatus(db, ctx, { id: req.params.id, para: b.status, statusVisto: b.statusVisto, origem: 'api' });
+}));
+router.post('/:id/transferir', ESCREVER, rota((req, ctx) => {
+    const b = req.body || {};
+    return Ciclo.transferir(db, ctx, { id: req.params.id, paraTecnicoId: b.tecnicoId, motivo: b.motivo });
+}));
+router.get('/:id/historico', LER, rota((req, ctx) => Ciclo.historico(db, ctx, req.params.id)));
+
+module.exports = router;

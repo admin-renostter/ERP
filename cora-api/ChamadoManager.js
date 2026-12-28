@@ -189,7 +189,7 @@ class ChamadoManager {
 
         // Fase 2.2: o fato ja esta gravado; quem reage (contratos: visita realizada e relatorio PMOC) escuta o evento.
         // publicar() nunca lanca: um ouvinte com erro vai para a auditoria e nao desfaz a resolucao.
-        await Eventos.publicar({ dbRun }, 'chamado.resolvido', {
+        await Eventos.publicar({ dbRun, dbGet, dbAll }, 'chamado.resolvido', {
             chamadoId: id, tenantId: chamado.tenant_id || null, tecnicoId: chamado.tecnico_id || null,
             usuarioId: usuarioId || null, origem: 'legado', em: dataConclusao,
         });
