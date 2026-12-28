@@ -16,6 +16,7 @@ const DesempDados = require('../services/rh/desempenhoDados');
 const CandDados = require('../services/rh/candidatosDados');
 const ContrDados = require('../services/rh/contratosDados');
 const BancoDados = require('../services/rh/bancoTalentosDados');
+const EquipeDados = require('../services/rh/equipeDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -687,13 +688,7 @@ router.get('/minhas-certificacoes', h(async (req, res) => {
 // Só nome e perfil: o RH não precisa (e não deve) ver contatos da equipe por aqui.
 router.get('/equipe', soStaff, h(async (req, res) => {
     // só a equipe desta empresa (sem vínculo em tenant_users = usuário legado da empresa padrão)
-    const t = tenantOf(req);
-    const rows = await dbAll(
-        `SELECT u.id, COALESCE(u.name, u.nome, u.email) AS name, u.role FROM usuarios u
-         WHERE COALESCE(u.ativo, 1) = 1 AND u.role <> 'cliente' AND u.excluido_em IS NULL
-           AND (EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
-                OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))
-         ORDER BY 2`, [t, t]);
+    const rows = await EquipeDados.equipe(db, tenantOf(req));
     res.json({ success: true, data: rows });
 }));
 
