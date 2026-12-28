@@ -118,9 +118,6 @@
     "cora-api/routes/rh-integracao.js": [
       "importa-database"
     ],
-    "cora-api/routes/rh.js": [
-      "importa-database"
-    ],
     "cora-api/routes/saude.js": [
       "importa-database"
     ],

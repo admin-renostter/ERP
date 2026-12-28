@@ -7,7 +7,9 @@
  */
 const express = require('express');
 const crypto = require('crypto');
-const { dbAll, dbGet, dbRun } = require('../database');
+const db = require('../db/provedor');
+const { dbAll, dbGet, dbRun } = db;
+const VagasDados = require('../services/rh/vagasDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -24,7 +26,6 @@ const Storage = require('../services/rh/storage');
 const Emails = require('../services/rh/emails');
 const { mascararEmail } = require('../services/Mailer');
 const { avisarVagasMudaram } = require('../services/rh/notificarSite');
-const db = { dbAll, dbGet, dbRun };
 
 const router = express.Router();
 
@@ -73,44 +74,30 @@ function vagaPublica(auditInfo, v, contagens) {
     return { ...v, quantidade: v.quantidade === null ? null : Number(v.quantidade), contagens: contagens || {}, permissoes: permissoesVaga(auditInfo, v) };
 }
 
-const SQL_VAGA = `SELECT v.*, COALESCE(g.name, g.nome) AS gestor_nome
-                  FROM rh_vagas v LEFT JOIN usuarios g ON g.id = v.gestor_id`;
-
 /** Carrega a vaga do tenant que o usuário pode ver; senão RhError 404. */
 async function carregarVaga(req, id) {
-    const v = await dbGet(`${SQL_VAGA} WHERE v.id = ? AND v.tenant_id = ?`, [id, tenantOf(req)]);
+    const v = await VagasDados.buscarVaga(db, { id, tenantId: tenantOf(req) });
     if (!v || !podeVerVaga(req.auditInfo, v)) throw new RhError('RH_VAGA_NAO_ENCONTRADA', 404, 'Vaga não encontrada.');
     return v;
 }
 
-async function contagensPorVaga(ids) {
-    if (!ids.length) return {};
-    const marcas = ids.map(() => '?').join(',');
-    const rows = await dbAll(`SELECT vaga_id, etapa, COUNT(*) AS n FROM rh_candidaturas WHERE vaga_id IN (${marcas}) GROUP BY vaga_id, etapa`, ids);
-    const out = {};
-    for (const r of rows) { (out[r.vaga_id] = out[r.vaga_id] || {})[r.etapa] = Number(r.n); }
-    return out;
-}
+const contagensPorVaga = (ids) => VagasDados.contagensPorVaga(db, ids);
 
 router.use(autenticado);
 
 // ─────────────────────────── vagas ───────────────────────────
 router.get('/vagas', h(async (req, res) => {
-    const where = ['v.tenant_id = ?'];
-    const params = [tenantOf(req)];
-    if (!isRhStaff(req.auditInfo) || req.query.minhas === '1') { where.push('v.gestor_id = ?'); params.push(req.auditInfo.userId); }
-    if (req.query.situacao && SITUACOES.includes(req.query.situacao)) { where.push('v.situacao = ?'); params.push(req.query.situacao); }
-    const rows = await dbAll(`${SQL_VAGA} WHERE ${where.join(' AND ')} ORDER BY v.created_at DESC LIMIT 500`, params);
+    const gestorId = (!isRhStaff(req.auditInfo) || req.query.minhas === '1') ? req.auditInfo.userId : null;
+    const situacao = (req.query.situacao && SITUACOES.includes(req.query.situacao)) ? req.query.situacao : null;
+    const rows = await VagasDados.listarVagas(db, { tenantId: tenantOf(req), gestorId, situacao });
     const cont = await contagensPorVaga(rows.map((r) => r.id));
     res.json({ success: true, data: rows.map((v) => vagaPublica(req.auditInfo, v, cont[v.id])) });
 }));
 
-const SQL_DA_EMPRESA = `(EXISTS (SELECT 1 FROM tenant_users tu WHERE tu.usuario_id = u.id AND tu.tenant_id = ? AND COALESCE(tu.ativo, 1) = 1)
-    OR (? = 'tnt_default' AND NOT EXISTS (SELECT 1 FROM tenant_users t2 WHERE t2.usuario_id = u.id)))`;
 async function conferirUsuario(id, rotulo, req) {
     if (!id) return;
     const t = req ? tenantOf(req) : 'tnt_default';
-    const u = await dbGet(`SELECT u.id FROM usuarios u WHERE u.id = ? AND ${SQL_DA_EMPRESA}`, [id, t, t]);
+    const u = await VagasDados.usuarioDaEmpresa(db, id, t);
     if (!u) throw new RhError('RH_USUARIO_INEXISTENTE', 400, `${rotulo} não encontrado nesta empresa.`);
 }
 
@@ -120,11 +107,7 @@ router.post('/vagas', soStaff, h(async (req, res) => {
     const id = newId('vag');
     // origem_ref só vem da integração com o site (routes/rh-integracao.js), nunca do corpo
     if (req.rhOrigemRef) campos.origem_ref = req.rhOrigemRef;
-    const cols = Object.keys(campos);
-    await dbRun(
-        `INSERT INTO rh_vagas (id, tenant_id, criada_por, situacao, ${cols.join(', ')}) VALUES (?, ?, ?, 'rascunho', ${cols.map(() => '?').join(', ')})`,
-        [id, tenantOf(req), req.auditInfo.userId, ...cols.map((k) => campos[k])]
-    );
+    await VagasDados.inserirVaga(db, { id, tenantId: tenantOf(req), criadaPor: req.auditInfo.userId, campos });
     await auditar(req, 'RH_VAGA_CRIADA', 'rh_vagas', id, { titulo: campos.titulo, origem_ref: campos.origem_ref });
     avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
@@ -147,8 +130,7 @@ router.patch('/vagas/:id', h(async (req, res) => {
     await conferirUsuario(campos.gestor_id, 'Gestor', req);
     const cols = Object.keys(campos);
     if (cols.length) {
-        await dbRun(`UPDATE rh_vagas SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?`,
-            [...cols.map((k) => campos[k]), v.id, tenantOf(req)]);
+        await VagasDados.atualizarVaga(db, { id: v.id, tenantId: tenantOf(req), campos });
         await auditar(req, 'RH_VAGA_EDITADA', 'rh_vagas', v.id, { campos: cols });
         avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     }
@@ -159,13 +141,8 @@ router.post('/vagas/:id/acao', h(async (req, res) => {
     const v = await carregarVaga(req, req.params.id);
     const acao = String((req.body && req.body.acao) || '');
     const { situacao, campos } = transicaoVaga(v, acao, req.auditInfo, { motivo: req.body && req.body.motivo });
-    const cols = Object.keys(campos);
-    // "WHERE situacao = ?" impede que duas ações simultâneas passem pela mesma transição
-    const r = await dbRun(
-        `UPDATE rh_vagas SET situacao = ?${cols.map((k) => `, ${k} = ?`).join('')}, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND tenant_id = ? AND situacao = ?`,
-        [situacao, ...cols.map((k) => campos[k]), v.id, tenantOf(req), v.situacao]
-    );
+    // a situação só muda se a vaga ainda estiver como a lida ("WHERE situacao = ?" no serviço): duas ações simultâneas não passam pela mesma transição
+    const r = await VagasDados.mudarSituacao(db, { id: v.id, tenantId: tenantOf(req), de: v.situacao, para: situacao, campos });
     if (!r.changes) throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'A vaga mudou enquanto você agia. Recarregue a página.');
     await auditar(req, 'RH_VAGA_' + acao.toUpperCase(), 'rh_vagas', v.id, { de: v.situacao, para: situacao, motivo: campos.motivo_ajuste || undefined });
     avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
@@ -175,11 +152,7 @@ router.post('/vagas/:id/acao', h(async (req, res) => {
 router.post('/vagas/:id/duplicar', soStaff, h(async (req, res) => {
     const v = await carregarVaga(req, req.params.id);
     const id = newId('vag');
-    const copiar = ['titulo', 'descricao', 'requisitos', 'beneficios', 'area', 'local', 'modalidade', 'tipo_contrato', 'salario_tipo', 'salario_valor', 'quantidade', 'gestor_id'];
-    await dbRun(
-        `INSERT INTO rh_vagas (id, tenant_id, criada_por, situacao, ${copiar.join(', ')}) VALUES (?, ?, ?, 'rascunho', ${copiar.map(() => '?').join(', ')})`,
-        [id, tenantOf(req), req.auditInfo.userId, ...copiar.map((k) => v[k])]
-    );
+    await VagasDados.duplicarVaga(db, { novoId: id, tenantId: tenantOf(req), criadaPor: req.auditInfo.userId, origem: v });
     await auditar(req, 'RH_VAGA_DUPLICADA', 'rh_vagas', id, { origem: v.id });
     avisarVagasMudaram(); // sem await: o site limpa o cache; falha não afeta a resposta
     res.status(201).json({ success: true, data: vagaPublica(req.auditInfo, await carregarVaga(req, id)) });
@@ -189,15 +162,7 @@ router.post('/vagas/:id/duplicar', soStaff, h(async (req, res) => {
 router.delete('/vagas/:id', h(async (req, res) => {
     if (!isSuperAdmin(req.auditInfo)) throw new RhError('RH_SEM_PERMISSAO', 403, 'Só o Super Admin pode excluir vagas.');
     const v = await carregarVaga(req, req.params.id);
-    const cdts = await dbAll(`SELECT id FROM rh_candidaturas WHERE vaga_id = ? AND tenant_id = ?`, [v.id, tenantOf(req)]);
-    const ids = cdts.map((c) => c.id);
-    let arquivos = [];
-    if (ids.length) {
-        const marcas = ids.map(() => '?').join(',');
-        arquivos = await dbAll(`SELECT id, caminho FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, ids);
-        await dbRun(`DELETE FROM rh_arquivos WHERE dono_tipo = 'candidatura' AND dono_id IN (${marcas})`, ids);
-    }
-    await dbRun(`DELETE FROM rh_vagas WHERE id = ? AND tenant_id = ?`, [v.id, tenantOf(req)]); // candidaturas e eventos vão junto (CASCADE)
+    const { candidaturas: ids, arquivos } = await VagasDados.excluirVaga(db, { id: v.id, tenantId: tenantOf(req) });
     for (const a of arquivos) { try { require('fs').unlinkSync(a.caminho); } catch (_) { /* já não existe */ } }
     await auditar(req, 'RH_VAGA_EXCLUIDA', 'rh_vagas', v.id, { titulo: v.titulo, situacao: v.situacao, candidaturas: ids.length, arquivos: arquivos.length });
     avisarVagasMudaram(); // sem await: o site tira a vaga da lista
