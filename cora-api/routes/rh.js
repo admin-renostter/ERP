@@ -12,6 +12,7 @@ const { dbAll, dbGet, dbRun } = db;
 const VagasDados = require('../services/rh/vagasDados');
 const ColabDados = require('../services/rh/colaboradoresDados');
 const CertDados = require('../services/rh/certificacoesDados');
+const DesempDados = require('../services/rh/desempenhoDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -432,17 +433,13 @@ router.get('/colaboradores/:id/desempenho/chamados', h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
     const ids = String(req.query.ids || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 500);
     if (!c.usuario_id || !ids.length) return res.json({ success: true, data: [] });
-    const rows = await dbAll(`SELECT c.id, c.numero, c.titulo, c.status, c.prioridade, c.data_abertura, c.data_conclusao, cl.nome AS cliente
-        FROM chamados c LEFT JOIN clientes cl ON cl.id = c.cliente_id
-        WHERE c.tecnico_id = ? AND COALESCE(c.deleted, 0) = 0 AND COALESCE(c.tenant_id, 'tnt_default') = ?
-          AND c.id IN (${ids.map(() => '?').join(',')}) ORDER BY c.data_abertura DESC`, [c.usuario_id, tenantOf(req), ...ids]);
+    const rows = await DesempDados.chamadosDoTecnico(db, { usuarioId: c.usuario_id, tenantId: tenantOf(req), ids });
     res.json({ success: true, data: rows });
 }));
 
 router.get('/desempenho/equipe', soStaff, h(async (req, res) => {
     const dias = diasDoPeriodo(req);
-    const cols = await dbAll(`SELECT id, nome, cargo, usuario_id FROM rh_colaboradores
-        WHERE tenant_id = ? AND usuario_id IS NOT NULL AND situacao IN ('ativo', 'afastado', 'ferias') ORDER BY nome`, [tenantOf(req)]);
+    const cols = await DesempDados.colaboradoresDaEquipe(db, tenantOf(req));
     const data = [];
     for (const c of cols) {
         const i = await Desempenho.indicadores(db, { usuarioId: c.usuario_id, colaboradorId: c.id, dias });
