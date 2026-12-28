@@ -11,6 +11,7 @@ const db = require('../db/provedor');
 const { dbAll, dbGet, dbRun } = db;
 const VagasDados = require('../services/rh/vagasDados');
 const ColabDados = require('../services/rh/colaboradoresDados');
+const CertDados = require('../services/rh/certificacoesDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -330,24 +331,23 @@ router.delete('/arquivos/:id', soStaff, h(async (req, res) => {
 }));
 
 // ─────────────────────────── certificações (Fase 4) ───────────────────────────
-const SQL_CERT = `SELECT id, colaborador_id, tipo, nome_outro, numero, emitida_em, valida_ate, arquivo_id, created_at, updated_at FROM rh_certificacoes`;
 const certPublica = (row) => Cert.certificacaoPublica(row, Cert.hojeBrasil());
 
 async function carregarCertificacao(req, id) {
-    const c = await dbGet(`${SQL_CERT} WHERE id = ? AND tenant_id = ?`, [id, tenantOf(req)]);
+    const c = await CertDados.buscarCertificacao(db, { id, tenantId: tenantOf(req) });
     if (!c) throw new RhError('RH_CERTIFICACAO_NAO_ENCONTRADA', 404, 'Certificação não encontrada.');
     await carregarColaborador(req, c.colaborador_id); // 404 se não pode ver o colaborador
     return c;
 }
 async function conferirArquivoCert(arquivoId, colaboradorId) {
     if (!arquivoId) return;
-    const a = await dbGet(`SELECT id FROM rh_arquivos WHERE id = ? AND dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL`, [arquivoId, colaboradorId]);
+    const a = await CertDados.arquivoDoColaborador(db, { arquivoId, colaboradorId });
     if (!a) throw new RhError('RH_CERTIFICACAO_INVALIDA', 400, 'O arquivo precisa ser um documento deste colaborador.');
 }
 
 router.get('/colaboradores/:id/certificacoes', h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
-    const rows = await dbAll(`${SQL_CERT} WHERE colaborador_id = ? ORDER BY valida_ate NULLS LAST, tipo`, [c.id]);
+    const rows = await CertDados.listarDoColaborador(db, c.id);
     const staff = isRhStaff(req.auditInfo);
     // gestor vê tipo e validade, sem número nem arquivo (documentos são só do RH)
     res.json({ success: true, data: rows.map(certPublica).map((x) => (staff ? x : { ...x, numero: undefined, arquivo_id: undefined })) });
@@ -358,11 +358,9 @@ router.post('/colaboradores/:id/certificacoes', soStaff, h(async (req, res) => {
     const { campos } = Cert.validarCertificacao(req.body);
     await conferirArquivoCert(campos.arquivo_id, c.id);
     const id = newId('cer');
-    const cols = Object.keys(campos);
-    await dbRun(`INSERT INTO rh_certificacoes (id, tenant_id, colaborador_id, ${cols.join(', ')}) VALUES (?, ?, ?, ${cols.map(() => '?').join(', ')})`,
-        [id, tenantOf(req), c.id, ...cols.map((k) => campos[k])]);
+    await CertDados.inserirCertificacao(db, { id, tenantId: tenantOf(req), colaboradorId: c.id, campos });
     await auditar(req, 'RH_CERTIFICACAO_CRIADA', 'rh_certificacoes', id, { colaborador: c.id, tipo: campos.tipo, valida_ate: campos.valida_ate || null });
-    res.status(201).json({ success: true, data: certPublica(await dbGet(`${SQL_CERT} WHERE id = ?`, [id])) });
+    res.status(201).json({ success: true, data: certPublica(await CertDados.buscarPorId(db, id)) });
 }));
 
 router.patch('/certificacoes/:id', soStaff, h(async (req, res) => {
@@ -371,22 +369,19 @@ router.patch('/certificacoes/:id', soStaff, h(async (req, res) => {
     delete campos.tipo; // tipo não muda depois de criado
     if (campos.nome_outro === atual.nome_outro) delete campos.nome_outro;
     await conferirArquivoCert(campos.arquivo_id, atual.colaborador_id);
-    const sets = Object.keys(campos).map((k) => `${k} = ?`);
-    const vals = Object.keys(campos).map((k) => campos[k]);
+    const cols = Object.keys(campos);
     // nova validade: os alertas recomeçam
-    if (campos.valida_ate !== undefined && (campos.valida_ate || null) !== Cert.isoData(atual.valida_ate)) {
-        sets.push('alerta_30_em = NULL', 'alerta_7_em = NULL', 'alerta_0_em = NULL');
-    }
-    if (sets.length) {
-        await dbRun(`UPDATE rh_certificacoes SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [...vals, atual.id]);
+    const zerarAlertas = campos.valida_ate !== undefined && (campos.valida_ate || null) !== Cert.isoData(atual.valida_ate);
+    if (cols.length || zerarAlertas) {
+        await CertDados.atualizarCertificacao(db, { id: atual.id, campos, zerarAlertas });
         await auditar(req, 'RH_CERTIFICACAO_EDITADA', 'rh_certificacoes', atual.id, { campos: Object.keys(campos) });
     }
-    res.json({ success: true, data: certPublica(await dbGet(`${SQL_CERT} WHERE id = ?`, [atual.id])) });
+    res.json({ success: true, data: certPublica(await CertDados.buscarPorId(db, atual.id)) });
 }));
 
 router.delete('/certificacoes/:id', soStaff, h(async (req, res) => {
     const atual = await carregarCertificacao(req, req.params.id);
-    await dbRun(`DELETE FROM rh_certificacoes WHERE id = ?`, [atual.id]);
+    await CertDados.removerCertificacao(db, atual.id);
     await auditar(req, 'RH_CERTIFICACAO_REMOVIDA', 'rh_certificacoes', atual.id, { colaborador: atual.colaborador_id, tipo: atual.tipo });
     res.json({ success: true, data: { id: atual.id } });
 }));
@@ -397,8 +392,7 @@ const podeAtribuir = (req, res, next) => (PODE_ATRIBUIR.has(req.auditInfo && req
     ? next() : res.status(403).json({ success: false, error: 'Sem permissão.', code: 'RH_SEM_PERMISSAO' }));
 
 async function nrVencidas(tenantId, usuarioId) {
-    const rows = await dbAll(`SELECT ce.tipo, ce.valida_ate FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
-        WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' AND ce.tipo IN ('NR10', 'NR35')`, [usuarioId, tenantId]);
+    const rows = await CertDados.nrDoTecnico(db, { usuarioId, tenantId });
     const hoje = Cert.hojeBrasil();
     return rows.filter((r) => Cert.situacaoCertificacao(r.valida_ate, hoje).situacao === 'vencida')
         .map((r) => ({ tipo: r.tipo, valida_ate: Cert.isoData(r.valida_ate) }));
@@ -714,9 +708,7 @@ router.post('/contratos/:id/cancelar', soStaff, h(async (req, res) => {
 
 // O técnico vê as próprias certificações (somente leitura).
 router.get('/minhas-certificacoes', h(async (req, res) => {
-    const rows = await dbAll(`SELECT ce.id, ce.colaborador_id, ce.tipo, ce.nome_outro, ce.numero, ce.emitida_em, ce.valida_ate, ce.created_at, ce.updated_at
-        FROM rh_certificacoes ce JOIN rh_colaboradores co ON co.id = ce.colaborador_id
-        WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' ORDER BY ce.valida_ate NULLS LAST`, [req.auditInfo.userId, tenantOf(req)]);
+    const rows = await CertDados.minhasCertificacoes(db, { usuarioId: req.auditInfo.userId, tenantId: tenantOf(req) });
     res.json({ success: true, data: rows.map(certPublica) });
 }));
 
