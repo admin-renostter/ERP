@@ -16,10 +16,13 @@
  */
 const express = require('express');
 const crypto = require('crypto');
-const { dbAll, dbGet, dbRun } = require('../database');
+const db = require('../db/provedor');
+const { dbAll, dbGet, dbRun } = db;
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
 const Ciclo = require('../services/chamados/ciclo');
+const ClientesDados = require('../services/clientes/clientesDados');
+const ComentariosDados = require('../services/chamados/comentariosDados');
 
 const router = express.Router();
 
@@ -289,7 +292,7 @@ router.delete('/equipe/:id/definitivo', SUPER, async (req, res) => {
 // ─────────────────────────── Clientes ───────────────────────────
 router.get('/clientes', LER, async (req, res) => {
     try {
-        const rows = await dbAll('SELECT * FROM clientes WHERE tenant_id = ? ORDER BY nome ASC LIMIT 5000', [tenantOf(req)]);
+        const rows = await ClientesDados.listar(db, tenantOf(req));
         res.json({ success: true, data: rows });
     } catch (e) { fail(res, e); }
 });
@@ -318,35 +321,26 @@ router.post('/clientes', ADMIN, async (req, res) => {
         if (!ID_RE.test(id)) return res.status(400).json({ success: false, error: 'id inválido' });
         const c = clienteCampos(b);
         if (!c.nome) return res.status(400).json({ success: false, error: 'nome é obrigatório' });
-        await dbRun(
-            `INSERT INTO clientes (id, nome, fantasia, email, telefone, celular, cnpj, cnpj_cpf, status,
-                                   endereco, cidade, estado, cep, dados_json, tenant_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, c.nome, c.fantasia, c.email, c.telefone, c.celular, c.cnpj_cpf, c.cnpj_cpf, c.status || 'ativo',
-             c.endereco, c.cidade, c.estado, c.cep, c.dados_json || null, tenantOf(req)]
-        );
+        await ClientesDados.inserir(db, { id, c, tenantId: tenantOf(req) });
         await audit(req, 'criar_cliente', 'cliente', id, { nome: c.nome });
-        res.status(201).json({ success: true, data: await dbGet('SELECT * FROM clientes WHERE id = ?', [id]) });
+        res.status(201).json({ success: true, data: await ClientesDados.buscar(db, id) });
     } catch (e) { fail(res, e); }
 });
 
 router.patch('/clientes/:id', ADMIN, async (req, res) => {
     try {
         const id = req.params.id;
-        const atual = await dbGet('SELECT id FROM clientes WHERE id = ? AND tenant_id = ?', [id, tenantOf(req)]);
+        const atual = await ClientesDados.existeNoTenant(db, id, tenantOf(req));
         if (!atual) return res.status(404).json({ success: false, error: 'Cliente não encontrado' });
         const c = clienteCampos(req.body || {});
-        const sets = [], params = [];
+        const alteracoes = {};
         for (const [k, v] of Object.entries(c)) {
             if (v === undefined || (k === 'nome' && !v)) continue;
             if (req.body[k === 'dados_json' ? 'dados' : k] === undefined) continue;
-            sets.push(`${k} = ?`); params.push(v);
-            if (k === 'cnpj_cpf') { sets.push('cnpj = ?'); params.push(v); }
+            alteracoes[k] = v;
         }
-        if (!sets.length) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
-        sets.push('updated_at = CURRENT_TIMESTAMP');
-        await dbRun(`UPDATE clientes SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
-        res.json({ success: true, data: await dbGet('SELECT * FROM clientes WHERE id = ?', [id]) });
+        if (!(await ClientesDados.atualizar(db, id, alteracoes))) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
+        res.json({ success: true, data: await ClientesDados.buscar(db, id) });
     } catch (e) { fail(res, e); }
 });
 
@@ -355,9 +349,9 @@ router.patch('/clientes/:id', ADMIN, async (req, res) => {
 router.delete('/clientes/:id', ADMIN, async (req, res) => {
     try {
         const id = req.params.id;
-        const atual = await dbGet('SELECT id, nome FROM clientes WHERE id = ? AND tenant_id = ?', [id, tenantOf(req)]);
+        const atual = await ClientesDados.resumoNoTenant(db, id, tenantOf(req));
         if (!atual) return res.status(404).json({ success: false, error: 'Cliente não encontrado' });
-        await dbRun(`UPDATE clientes SET status = 'excluido', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [id]);
+        await ClientesDados.marcarExcluido(db, id);
         await audit(req, 'excluir_cliente', 'cliente', id, { nome: atual.nome });
         res.json({ success: true });
     } catch (e) { fail(res, e); }
@@ -472,9 +466,7 @@ router.delete('/chamados/:id', ADMIN, async (req, res) => {
 // ─────────────────────────── Comentarios ───────────────────────────
 router.get('/comentarios', LER, async (req, res) => {
     try {
-        const rows = await dbAll(
-            'SELECT * FROM chamado_comentarios WHERE tenant_id = ? ORDER BY created_at ASC LIMIT 10000', [tenantOf(req)]
-        );
+        const rows = await ComentariosDados.listarDoTenant(db, tenantOf(req));
         res.json({ success: true, data: rows });
     } catch (e) { fail(res, e); }
 });
@@ -482,19 +474,17 @@ router.get('/comentarios', LER, async (req, res) => {
 router.post('/chamados/:id/comentarios', ESCREVER, async (req, res) => {
     try {
         const chamadoId = req.params.id;
-        const ch = await dbGet('SELECT id FROM chamados WHERE id = ? AND tenant_id = ?', [chamadoId, tenantOf(req)]);
+        const ch = await ComentariosDados.chamadoDoTenant(db, chamadoId, tenantOf(req));
         if (!ch) return res.status(404).json({ success: false, error: 'Chamado não encontrado' });
         const b = req.body || {};
         const id = b.id !== undefined ? String(b.id) : newId('cm');
         if (!ID_RE.test(id)) return res.status(400).json({ success: false, error: 'id inválido' });
         const texto = str(b.texto, 20000);
-        await dbRun(
-            `INSERT INTO chamado_comentarios (id, chamado_id, autor_id, autor_nome, autor_papel, texto, interno, dados_json, tenant_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, chamadoId, req.auditInfo.userId, req.auditInfo.userName || '', req.auditInfo.role || '',
-             texto || '', b.interno ? 1 : 0, dadosJson(b.dados) || null, tenantOf(req)]
-        );
-        res.status(201).json({ success: true, data: await dbGet('SELECT * FROM chamado_comentarios WHERE id = ?', [id]) });
+        await ComentariosDados.inserir(db, {
+            id, chamadoId, texto, interno: b.interno, dadosJson: dadosJson(b.dados), tenantId: tenantOf(req),
+            autor: { id: req.auditInfo.userId, nome: req.auditInfo.userName, papel: req.auditInfo.role },
+        });
+        res.status(201).json({ success: true, data: await ComentariosDados.buscar(db, id) });
     } catch (e) { fail(res, e); }
 });
 
