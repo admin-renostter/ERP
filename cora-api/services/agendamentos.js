@@ -6,6 +6,7 @@
  */
 const Rotinas = require('./rotinas');
 const Auditoria = require('./auditoria');
+const Config = require('../config');
 
 function registrar(cron) {
     // Onda 0: todas as rotinas passam por services/rotinas.js (registro em rotinas_execucoes,
@@ -15,7 +16,7 @@ function registrar(cron) {
     const quieta = (r) => !temAlgo(r); // não loga quando não houve nada a fazer
 
     // RH Fase 4: alertas de vencimento de certificações (30/7/0 dias), todo dia às 07:00 (Brasília)
-    if (process.env.RH_ALERTAS_CRON_ENABLED !== 'false') {
+    if (Config.texto('RH_ALERTAS_CRON_ENABLED') !== 'false') {
         Rotinas.agendar(cron, '0 7 * * *', 'rh.alertas_certificacoes',
             (db) => require('./rh/alertasCertificacoes').rodarAlertas({ dbAll: db.dbAll, dbGet: db.dbGet, dbRun: db.dbRun }),
             { ...TZ, diaria: true });
@@ -76,12 +77,12 @@ function registrar(cron) {
     Rotinas.agendar(cron, '37 * * * *', 'crm.inadimplentes', (db) => require('./crm/inadimplentesCrm').sincronizar(db), { silenciosa: quieta, travaMin: 30 });
 
     // RH Fase 3b: contratos enviados há mais de 10 dias sem assinatura → expirado (contratação desfeita)
-    if (process.env.RH_CONTRATOS_CRON_ENABLED !== 'false') {
+    if (Config.texto('RH_CONTRATOS_CRON_ENABLED') !== 'false') {
         Rotinas.agendar(cron, '0 6 * * *', 'rh.expirar_contratos', (db) => require('./rh/contratos').expirarVencidos(db), { ...TZ, diaria: true });
     }
 
     // RH Fase 5: retenção LGPD dos candidatos (anonimiza quem passou do prazo), todo dia às 03:30 (Brasília)
-    if (process.env.RH_RETENCAO_CRON_ENABLED !== 'false') {
+    if (Config.texto('RH_RETENCAO_CRON_ENABLED') !== 'false') {
         Rotinas.agendar(cron, '30 3 * * *', 'rh.retencao_lgpd', (db) => {
             const { dbAll, dbGet, dbRun } = db;
             const auditar = (acao, entidade, id, det) => Auditoria.registrar(db, { usuarioId: 'sistema', usuarioNome: 'Rotina de retenção', acao, entidade, entidadeId: id, detalhes: det || {} });

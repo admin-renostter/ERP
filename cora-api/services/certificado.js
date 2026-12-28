@@ -5,6 +5,7 @@
  */
 const tls = require('tls');
 const Alertas = require('./alertas');
+const Config = require('../config');
 
 function dominios() {
     const lista = [];
@@ -13,8 +14,8 @@ function dominios() {
         try { const h = /^https?:\/\//i.test(v) ? new URL(v).hostname : v.trim(); if (h && !lista.includes(h)) lista.push(h); }
         catch (_) { /* ignora valor inválido */ }
     };
-    add(process.env.APP_PUBLIC_URL);
-    String(process.env.CERT_DOMINIOS || '').split(',').forEach(add);
+    add(Config.bruto('APP_PUBLIC_URL'));
+    String(Config.texto('CERT_DOMINIOS')).split(',').forEach(add);
     return lista.filter(h => h !== 'localhost' && !/^127\./.test(h));
 }
 
@@ -33,7 +34,7 @@ function lerValidade(host, porta = 443, timeoutMs = 10000) {
 }
 
 async function verificar({ ler = lerValidade, agora = Date.now() } = {}) {
-    const limite = Number(process.env.CERT_ALERTA_DIAS) || 20;
+    const limite = Config.naoZero('CERT_ALERTA_DIAS');
     const resultado = [];
     for (const host of dominios()) {
         try {

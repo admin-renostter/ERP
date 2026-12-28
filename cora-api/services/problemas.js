@@ -13,6 +13,7 @@
  */
 const crypto = require('crypto');
 const Auditoria = require('./auditoria');
+const Config = require('../config');
 
 function erro(codigo, msg, status = 400) { const e = new Error(msg); e.code = codigo; e.status = status; return e; }
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -32,7 +33,7 @@ const ROTULO_GRAV = { critica: 'Crítico', alta: 'Alto', media: 'Médio' };
 /* ---------- envio (os testes trocam) ---------- */
 let carteiro = (m) => require('./Mailer').enviarEmail(m);
 function _usarCarteiro(f) { carteiro = f || ((m) => require('./Mailer').enviarEmail(m)); }
-const appUrl = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const appUrl = () => String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mascararEmail = (e) => String(e || '').replace(/^(.).*(@.*)$/, '$1***$2');
 

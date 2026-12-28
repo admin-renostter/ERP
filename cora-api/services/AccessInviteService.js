@@ -14,8 +14,9 @@
  */
 const Mailer = require('./Mailer');
 const PasswordPolicy = require('./PasswordPolicy');
+const Config = require('../config');
 
-const APP_URL = String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const APP_URL = String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
 const PERFIS = { superadmin: 'Super Admin', admin: 'Administrador', tech: 'Técnico', tecnico: 'Técnico', financeiro: 'Financeiro', cliente: 'Cliente', rh: 'RH' };
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

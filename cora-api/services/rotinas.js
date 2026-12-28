@@ -13,13 +13,14 @@
  */
 const crypto = require('crypto');
 const Alertas = require('./alertas');
+const Config = require('../config');
 
 const registradas = new Map(); // nome -> { fn, diaria, opts }
 let dbPadrao = null;
 function _db() { return dbPadrao || (dbPadrao = require('../database')); }
 function _usarDb(db) { dbPadrao = db; }
 
-const HORAS_RECUPERAR = () => Number(process.env.ROTINAS_RECUPERAR_HORAS) || 26;
+const HORAS_RECUPERAR = () => Config.naoZero('ROTINAS_RECUPERAR_HORAS');
 
 function resumo(r) {
     if (r === undefined) return null;
@@ -162,14 +163,14 @@ async function situacao(db = _db()) {
 
 /** Liga a recuperação: 2 min após subir e depois de hora em hora. */
 function iniciarRecuperacao() {
-    if (process.env.ROTINAS_RECUPERACAO === 'false') return;
+    if (Config.texto('ROTINAS_RECUPERACAO') === 'false') return;
     setTimeout(() => recuperarAtrasadas().catch(() => {}), 2 * 60000).unref();
     setInterval(() => recuperarAtrasadas().catch(() => {}), 60 * 60000).unref();
 }
 
 /** Apaga registros antigos (padrão 90 dias). */
 async function limparAntigas(db = _db()) {
-    const dias = Number(process.env.ROTINAS_RETENCAO_DIAS) || 90;
+    const dias = Config.naoZero('ROTINAS_RETENCAO_DIAS');
     const r = await db.dbRun(`DELETE FROM rotinas_execucoes WHERE inicio < ?`, [Date.now() - dias * 86400000]);
     return { apagadas: r && r.changes || 0 };
 }

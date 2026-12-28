@@ -10,6 +10,7 @@
  * Limite: a mesma chave só gera um e-mail a cada ALERTAS_INTERVALO_MIN (padrão 60 min),
  * para uma falha repetida não lotar a caixa de entrada.
  */
+const Config = require('../config');
 const ultimos = new Map(); // chave -> { em: ms, repetidos: n }
 
 let carteiro = (m) => require('./Mailer').enviarEmail(m);
@@ -17,13 +18,12 @@ function _usarMailer(f) { carteiro = f || ((m) => require('./Mailer').enviarEmai
 function _limpar() { ultimos.clear(); }
 
 function destinatarios() {
-    const v = process.env.ALERTAS_EMAIL || process.env.CONTRATOS_AVISOS_EMAIL || process.env.CHAMADOS_AVISOS_EMAIL || '';
+    const v = Config.texto('ALERTAS_EMAIL') || Config.texto('CONTRATOS_AVISOS_EMAIL') || Config.texto('CHAMADOS_AVISOS_EMAIL');
     return v.split(',').map(s => s.trim()).filter(Boolean);
 }
 
 function intervaloMs() {
-    const n = Number(process.env.ALERTAS_INTERVALO_MIN);
-    return (Number.isFinite(n) && n >= 0 ? n : 60) * 60 * 1000;
+    return Config.naoNegativo('ALERTAS_INTERVALO_MIN') * 60 * 1000;
 }
 
 function esc(s) {
@@ -53,7 +53,7 @@ async function alertar(chave, titulo, detalhe = '') {
         const para = destinatarios();
         if (!para.length) return { enviado: false, motivo: 'sem_destinatario' };
 
-        const ambiente = process.env.APP_PUBLIC_URL || process.env.CORA_ENV || 'ERP';
+        const ambiente = Config.bruto('APP_PUBLIC_URL') || Config.texto('CORA_ENV');
         const extra = repetidos ? `<p>Desde o último aviso, esta falha se repetiu ${repetidos} vez(es).</p>` : '';
         await carteiro({
             to: para.join(','),
