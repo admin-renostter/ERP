@@ -27,7 +27,8 @@ function buscarVaga(db, { id, tenantId }) {
 function listarVagas(db, { tenantId, gestorId, situacao }) {
     const where = ['v.tenant_id = ?'];
     const params = [tenantId];
-    if (gestorId) { where.push('v.gestor_id = ?'); params.push(gestorId); }
+    // null ou undefined = sem filtro; qualquer outro valor (inclusive '') filtra, para quem nao tem id nao ver todas as vagas
+    if (gestorId !== null && gestorId !== undefined) { where.push('v.gestor_id = ?'); params.push(gestorId); }
     if (situacao) { where.push('v.situacao = ?'); params.push(situacao); }
     return db.dbAll(`${SQL_VAGA} WHERE ${where.join(' AND ')} ORDER BY v.created_at DESC LIMIT 500`, params);
 }

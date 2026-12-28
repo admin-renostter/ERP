@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const db = require('../db/provedor');
 const { dbAll, dbGet, dbRun } = db;
 const VagasDados = require('../services/rh/vagasDados');
+const ColabDados = require('../services/rh/colaboradoresDados');
 const Auditoria = require('../services/auditoria');
 const { RhError } = require('../services/rh/errors');
 const { isRhStaff, isSuperAdmin, podeVerVaga, podeAprovarVaga, ehGestor } = require('../services/rh/permissoes');
@@ -87,7 +88,7 @@ router.use(autenticado);
 
 // ─────────────────────────── vagas ───────────────────────────
 router.get('/vagas', h(async (req, res) => {
-    const gestorId = (!isRhStaff(req.auditInfo) || req.query.minhas === '1') ? req.auditInfo.userId : null;
+    const gestorId = (!isRhStaff(req.auditInfo) || req.query.minhas === '1') ? (req.auditInfo.userId || '') : null;
     const situacao = (req.query.situacao && SITUACOES.includes(req.query.situacao)) ? req.query.situacao : null;
     const rows = await VagasDados.listarVagas(db, { tenantId: tenantOf(req), gestorId, situacao });
     const cont = await contagensPorVaga(rows.map((r) => r.id));
@@ -170,12 +171,9 @@ router.delete('/vagas/:id', h(async (req, res) => {
 }));
 
 // ─────────────────────────── colaboradores (Fase 3) ───────────────────────────
-const SQL_COLAB = `SELECT c.*, COALESCE(g.name, g.nome) AS gestor_nome, COALESCE(u.ativo, 1) AS usuario_ativo
-                   FROM rh_colaboradores c LEFT JOIN usuarios g ON g.id = c.gestor_id LEFT JOIN usuarios u ON u.id = c.usuario_id`;
-
 /** Colaborador do tenant que o usuário pode ver; senão 404 (não revela que existe). */
 async function carregarColaborador(req, id) {
-    const c = await dbGet(`${SQL_COLAB} WHERE c.id = ? AND c.tenant_id = ?`, [id, tenantOf(req)]);
+    const c = await ColabDados.buscarColaborador(db, { id, tenantId: tenantOf(req) });
     if (!c || !Colab.podeVerColaborador(req.auditInfo, c)) throw new RhError('RH_COLABORADOR_NAO_ENCONTRADO', 404, 'Colaborador não encontrado.');
     return c;
 }
@@ -183,13 +181,10 @@ const fichaPublica = (req, c) => Colab.fichaPara(req.auditInfo, c);
 const ehAdmin = (req) => ['admin', 'superadmin'].includes(req.auditInfo && req.auditInfo.role);
 
 router.get('/colaboradores', h(async (req, res) => {
-    const where = ['c.tenant_id = ?'];
-    const params = [tenantOf(req)];
-    if (!isRhStaff(req.auditInfo)) { where.push('c.gestor_id = ?'); params.push(req.auditInfo.userId); }
-    if (req.query.situacao && Colab.SITUACOES_COLAB.includes(req.query.situacao)) { where.push('c.situacao = ?'); params.push(req.query.situacao); }
+    const gestorId = !isRhStaff(req.auditInfo) ? (req.auditInfo.userId || '') : null;
+    const situacao = (req.query.situacao && Colab.SITUACOES_COLAB.includes(req.query.situacao)) ? req.query.situacao : null;
     const busca = String(req.query.busca || '').trim().toLowerCase();
-    if (busca) { where.push(`LOWER(c.nome || ' ' || COALESCE(c.cargo, '') || ' ' || COALESCE(c.area, '')) LIKE ?`); params.push('%' + busca + '%'); }
-    const rows = await dbAll(`${SQL_COLAB} WHERE ${where.join(' AND ')} ORDER BY c.nome LIMIT 1000`, params);
+    const rows = await ColabDados.listarColaboradores(db, { tenantId: tenantOf(req), gestorId, situacao, busca });
     res.json({ success: true, data: rows.map(Colab.colaboradorLista) });
 }));
 
@@ -197,12 +192,8 @@ router.get('/colaboradores/:id', h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
     const ficha = fichaPublica(req, c);
     if (Colab.podeVerSensivel(req.auditInfo)) {
-        ficha.arquivos = await dbAll(`SELECT id, categoria, nome_original, mime, tamanho, enviado_por, created_at FROM rh_arquivos
-            WHERE dono_tipo = 'colaborador' AND dono_id = ? AND removido_em IS NULL ORDER BY created_at DESC`, [c.id]);
-        const ids = ficha.arquivos.map((a) => a.id);
-        ficha.ultimosAcessos = ids.length ? await dbAll(
-            `SELECT l.user_name, l.created_at, l.ip_address, a.nome_original FROM logs_auditoria l JOIN rh_arquivos a ON a.id = l.entidade_id
-             WHERE l.acao = 'RH_ARQUIVO_ABERTO' AND l.entidade_id IN (${ids.map(() => '?').join(',')}) ORDER BY l.created_at DESC LIMIT 20`, ids) : [];
+        ficha.arquivos = await ColabDados.arquivosDoColaborador(db, c.id);
+        ficha.ultimosAcessos = await ColabDados.ultimosAcessosAosArquivos(db, ficha.arquivos.map((a) => a.id));
     }
     if (ehAdmin(req) && c.situacao === 'desligado') ficha.pode_excluir = !(await Contratos.bloqueioExclusao(db, c));
     res.json({ success: true, data: ficha });
@@ -230,23 +221,21 @@ router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
     if (campos.perfil_erp && ['admin', 'rh'].includes(campos.perfil_erp) && !ehAdmin(req)) {
         throw new RhError('RH_SEM_PERMISSAO', 403, 'Só Admin ou Super Admin definem acesso Admin ou RH.');
     }
-    if (campos.gestor_id && !(await dbGet(`SELECT id FROM usuarios WHERE id = ?`, [campos.gestor_id]))) {
+    if (campos.gestor_id && !(await ColabDados.usuarioPorId(db, campos.gestor_id))) {
         throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Gestor não encontrado.');
     }
     if (campos.cpf_cifrado && await Colab.cpfEmUso(db, { tenantId: tenantOf(req), cpfCifrado: campos.cpf_cifrado, cpfFinal: campos.cpf_final, excetoId: c.id })) {
         throw new RhError('RH_CPF_DUPLICADO', 409, 'Este CPF já pertence a outro colaborador.');
     }
     // contrato já enviado: tipo de contrato não muda por aqui (cancele ou use "Corrigir e reenviar")
-    const aberto = await dbGet(`SELECT * FROM rh_contratos WHERE colaborador_id = ? AND situacao IN ('rascunho', 'aguardando_aprovacao', 'enviando', 'enviado')
-        ORDER BY created_at DESC LIMIT 1`, [c.id]);
+    const aberto = await ColabDados.contratoEmAndamento(db, c.id);
     if (aberto && campos.tipo_contrato && campos.tipo_contrato !== c.tipo_contrato && ['enviando', 'enviado'].includes(aberto.situacao)) {
         throw new RhError('RH_TRANSICAO_INVALIDA', 409, 'O contrato já foi enviado para assinatura: cancele a contratação para mudar o tipo de contrato.');
     }
     const cols = Object.keys(campos);
     const avisos = {};
     if (cols.length) {
-        await dbRun(`UPDATE rh_colaboradores SET ${cols.map((k) => `${k} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            [...cols.map((k) => campos[k]), c.id]);
+        await ColabDados.atualizarColaborador(db, { id: c.id, campos });
         await auditar(req, 'RH_COLABORADOR_EDITADO', 'rh_colaboradores', c.id, { campos: cols.map((k) => k.replace('_cifrado', '')) });
         // o cadastro do candidato acompanha (o erro não volta numa recontratação ou convite)
         avisos.candidato = await Contratos.sincronizarCandidato(db, { colaborador: c, campos, tenantId: tenantOf(req) });
@@ -255,7 +244,7 @@ router.patch('/colaboradores/:id', soStaff, h(async (req, res) => {
         // dado que consta no contrato assinado mudou: o contrato fica desatualizado até um termo aditivo
         const alterados = Texto.camposContratuaisAlterados(c, campos, abrirCifrado);
         if (alterados.length && await Contratos.contratoBaseAssinado(db, c.id)) {
-            await dbRun(`UPDATE rh_colaboradores SET contrato_pendencias = ? WHERE id = ?`, [Texto.juntarPendencias(c.contrato_pendencias, alterados), c.id]);
+            await ColabDados.gravarPendenciasDoContrato(db, { id: c.id, pendencias: Texto.juntarPendencias(c.contrato_pendencias, alterados) });
             avisos.contrato_desatualizado = alterados.map((k) => Texto.ROTULO_PENDENCIA[k]);
         }
     }
@@ -283,7 +272,7 @@ router.post('/colaboradores/:id/situacao', soStaff, h(async (req, res) => {
     const para = String((req.body && req.body.situacao) || '');
     if (!['ativo', 'afastado', 'ferias'].includes(para)) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Situação inválida (ativo, afastado ou férias).');
     if (!['ativo', 'afastado', 'ferias'].includes(c.situacao)) throw new RhError('RH_TRANSICAO_INVALIDA', 409, `Colaborador "${c.situacao}" não muda por aqui.`);
-    await dbRun(`UPDATE rh_colaboradores SET situacao = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [para, c.id]);
+    await ColabDados.mudarSituacaoDoColaborador(db, { id: c.id, para });
     await auditar(req, 'RH_COLABORADOR_SITUACAO', 'rh_colaboradores', c.id, { de: c.situacao, para });
     res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
 }));
@@ -298,26 +287,23 @@ router.post('/colaboradores/:id/desligar', soStaff, h(async (req, res) => {
     if (!motivo) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Informe o motivo do desligamento.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataDeslig) || isNaN(Date.parse(dataDeslig))) throw new RhError('RH_COLABORADOR_INVALIDO', 400, 'Data de desligamento inválida.');
     if (c.usuario_id) {
-        const u = await dbGet(`SELECT role FROM usuarios WHERE id = ?`, [c.usuario_id]);
+        const u = await ColabDados.perfilDoUsuario(db, c.usuario_id);
         if (u && ['admin', 'superadmin'].includes(u.role) && req.auditInfo.role !== 'superadmin') {
             throw new RhError('RH_SEM_PERMISSAO', 403, 'Só o Super Admin desliga quem tem acesso Admin.');
         }
         // primeiro o acesso (se falhar, nada muda e dá para tentar de novo); depois a ficha
-        await dbRun(`UPDATE usuarios SET ativo = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [c.usuario_id]);
+        await ColabDados.desativarUsuario(db, c.usuario_id);
         await require('../services/JWTBlacklistService').revokeAllForUser(c.usuario_id, 'desligamento', req.auditInfo.userId);
     }
-    await dbRun(`UPDATE rh_colaboradores SET situacao = 'desligado', desligamento = ?, motivo_desligamento = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        [dataDeslig, motivo, c.id]);
+    await ColabDados.registrarDesligamento(db, { id: c.id, data: dataDeslig, motivo });
     await auditar(req, 'RH_DESLIGADO', 'rh_colaboradores', c.id, { data: dataDeslig, usuario: c.usuario_id || null });
     res.json({ success: true, data: fichaPublica(req, await carregarColaborador(req, c.id)) });
 }));
 
 // Documentos privados do colaborador (spec 4B): PDF/JPG/PNG até 10 MB; só RH/Admin/Super Admin.
-const COLS_ARQ = 'id, categoria, nome_original, mime, tamanho, enviado_por, created_at';
 router.get('/colaboradores/:id/arquivos', soStaff, h(async (req, res) => {
     const c = await carregarColaborador(req, req.params.id);
-    res.json({ success: true, data: await dbAll(`SELECT ${COLS_ARQ} FROM rh_arquivos WHERE dono_tipo = 'colaborador' AND dono_id = ?
-        AND removido_em IS NULL ORDER BY created_at DESC`, [c.id]) });
+    res.json({ success: true, data: await ColabDados.arquivosDoColaborador(db, c.id) });
 }));
 
 router.post('/colaboradores/:id/arquivos', soStaff, Storage.uploadDocumento, h(async (req, res) => {
@@ -331,15 +317,14 @@ router.post('/colaboradores/:id/arquivos', soStaff, Storage.uploadDocumento, h(a
         tenantId: tenantOf(req), enviadoPor: req.auditInfo.userId, limiteBytes: Storage.LIMITE_DOCUMENTO,
     });
     await auditar(req, 'RH_ARQUIVO_ENVIADO', 'rh_arquivos', arq.id, { dono: c.id, categoria });
-    res.status(201).json({ success: true, data: await dbGet(`SELECT ${COLS_ARQ} FROM rh_arquivos WHERE id = ?`, [arq.id]) });
+    res.status(201).json({ success: true, data: await ColabDados.arquivoPublico(db, arq.id) });
 }));
 
 router.delete('/arquivos/:id', soStaff, h(async (req, res) => {
-    const a = await dbGet(`SELECT id, dono_tipo, dono_id, caminho, categoria FROM rh_arquivos WHERE id = ? AND tenant_id = ? AND removido_em IS NULL`,
-        [req.params.id, tenantOf(req)]);
+    const a = await ColabDados.buscarArquivoDaEmpresa(db, { id: req.params.id, tenantId: tenantOf(req) });
     if (!a || a.dono_tipo !== 'colaborador') throw new RhError('RH_ARQUIVO_NAO_ENCONTRADO', 404, 'Arquivo não encontrado.');
     // some da ficha, mas o arquivo fica guardado pelo prazo legal (spec 5); o descarte é da rotina de retenção (Fase 5)
-    await dbRun(`UPDATE rh_arquivos SET removido_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [a.id]);
+    await ColabDados.marcarArquivoRemovido(db, a.id);
     await auditar(req, 'RH_ARQUIVO_REMOVIDO', 'rh_arquivos', a.id, { dono: a.dono_id, categoria: a.categoria });
     res.json({ success: true, data: { id: a.id } });
 }));
