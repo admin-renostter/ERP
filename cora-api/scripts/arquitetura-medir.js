@@ -23,6 +23,8 @@ const SQL = /SELECT |INSERT INTO|UPDATE [a-z_]+ SET|DELETE FROM/g;
 // Leitura de ambiente que fica FORA da catraca por desenho: o validador de variaveis de ambiente (le tudo de proposito)
 // e o script manual de teste da Cora (nao roda no servidor). Todo o resto le a configuracao por config/index.js.
 const LEITORES_DE_AMBIENTE_PERMITIDOS = ['envValidator.js', 'test_cora_token.js'];
+// Unico arquivo, alem do proprio database.js, que pode importar o database.js: entrega o banco aos servicos (Fase 1.3).
+const PROVEDORES_DO_BANCO = [path.join('db', 'provedor.js')];
 
 function arquivos(dir, ext, pular = []) {
   const out = [];
@@ -50,7 +52,7 @@ function medir() {
 
   const indicadores = {
     sqlNasRotas: rotas.reduce((s, f) => s + conta(ler(f), SQL), 0),
-    arquivosQueImportamDatabase: todosApi.filter((f) => impDb.test(ler(f)) && path.basename(f) !== 'database.js').length,
+    arquivosQueImportamDatabase: todosApi.filter((f) => impDb.test(ler(f)) && path.basename(f) !== 'database.js' && !PROVEDORES_DO_BANCO.some((x) => f.endsWith(x))).length,
     copiasDoInsertDeAuditoria: todosApi.filter((f) => /INSERT INTO logs_auditoria/.test(ler(f))).length,
     servicosQueLeemProcessEnv: servicos.filter((f) => /process\.env\./.test(ler(f))).length,
     arquivosQueLeemProcessEnv: todosApi.filter((f) => !LEITORES_DE_AMBIENTE_PERMITIDOS.includes(path.basename(f)) && /process\.env\./.test(ler(f))).length,
