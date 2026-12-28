@@ -18,7 +18,7 @@
  *   - Cron:   node-cron em server.js (todo dia às 8h)
  */
 
-const { dbAll, dbRun, dbGet } = require('../database');
+const { dbAll, dbRun, dbGet } = require('../db/provedor');
 const ContractAutomation = require('./ContractAutomation');
 const WhatsAppService = require('../WhatsAppService');
 const NotificationService = require('../NotificationService');

@@ -26,7 +26,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { dbRun } = require('../database');
+const { dbRun } = require('../db/provedor');
 const Config = require('../config');
 
 // Tabela security_events (idempotente — criada no boot se não existir)

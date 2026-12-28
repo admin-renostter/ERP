@@ -13,7 +13,7 @@
  * Audit: cada passo é registrado em logs_auditoria (entidade='contrato_automation').
  */
 
-const { dbRun, dbGet } = require('../database');
+const { dbRun, dbGet } = require('../db/provedor');
 const Auditoria = require('./auditoria');
 const { renderContract } = require('./PdfGenerator');
 const signature = require('../infra/signature');
@@ -184,7 +184,7 @@ async function processWebhook(envelopeId, payload) {
     // Implementação simples: busca por substring. Em prod, ideal ter coluna envelope_id.
     let contractRow;
     try {
-        const { dbAll } = require('../database');
+        const { dbAll } = require('../db/provedor');
         const rows = await dbAll(
             `SELECT id FROM contratos WHERE observacoes LIKE ? LIMIT 1`,
             [`%${envelopeId}%`]

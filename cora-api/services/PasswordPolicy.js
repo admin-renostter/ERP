@@ -16,7 +16,7 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { dbAll, dbRun } = require('../database');
+const { dbAll, dbRun } = require('../db/provedor');
 const { getJwtSecrets } = require('../middleware/authJWT');
 const Config = require('../config');
 

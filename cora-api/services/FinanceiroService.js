@@ -22,7 +22,7 @@
  *   - resumo(periodo)        → agregações e KPIs
  */
 
-const { dbRun, dbGet, dbAll } = require('../database');
+const { dbRun, dbGet, dbAll } = require('../db/provedor');
 
 // ════════════════════════════════════════════════════════════
 // 1. FLUXO DE CAIXA

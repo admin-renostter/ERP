@@ -24,7 +24,7 @@
 
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { dbGet, dbAll, dbRun } = require('../database');
+const { dbGet, dbAll, dbRun } = require('../db/provedor');
 const { ContratoManager } = require('../ContratoManager');
 
 const BCRYPT_ROUNDS = 10;
