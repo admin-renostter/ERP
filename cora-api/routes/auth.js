@@ -29,7 +29,8 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const router = express.Router();
 
-const { dbGet, dbRun } = require('../database');
+const db = require('../db/provedor');
+const Usuarios = require('../services/auth/usuarios');
 const {
     signAccessToken,
     signRefreshToken,
@@ -112,10 +113,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
     const emailNorm = String(email).trim().toLowerCase();
 
     try {
-        const existing = await dbGet(
-            `SELECT id FROM usuarios WHERE LOWER(email) = ? LIMIT 1`,
-            [emailNorm]
-        );
+        const existing = await Usuarios.buscarPorEmail(db, emailNorm);
         if (existing) {
             return res.status(409).json({
                 success: false,
@@ -145,11 +143,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
         const passwordHash = await bcrypt.hash(password, parseInt(Config.texto('BCRYPT_ROUNDS'), 10));
         const userId = `usr_${crypto.randomBytes(8).toString('hex')}`;
 
-        await dbRun(
-            `INSERT INTO usuarios (id, nome, name, username, email, password, role, ativo, password_changed_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'admin', 1, datetime('now'), datetime('now'), datetime('now'))`,
-            [userId, nome, nome, emailNorm, emailNorm, passwordHash]
-        );
+        await Usuarios.criarDono(db, { id: userId, nome, email: emailNorm, senhaHash: passwordHash });
 
         const dataExpiracao = new Date(Date.now() + trialPlan.trialDurationDays * 24 * 60 * 60 * 1000).toISOString();
 
@@ -169,7 +163,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
             });
         } catch (tenantErr) {
             // Rollback manual do usuário criado, já que não há transação cross-tabela aqui.
-            await dbRun('DELETE FROM usuarios WHERE id = ?', [userId]).catch(() => {});
+            await Usuarios.remover(db, userId).catch(() => {});
             throw tenantErr;
         }
 
@@ -187,7 +181,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
         const refreshToken = signRefreshToken({ userId, tokenVersion: 0 });
 
         // registrar() nao propaga erro: auditoria nunca bloqueia o cadastro.
-        await Auditoria.registrar({ dbRun }, {
+        await Auditoria.registrar(db, {
             usuarioId: userId, usuarioNome: nome, acao: 'SIGNUP_TRIAL', entidade: 'auth', entidadeId: userId,
             detalhes: { tenantId: tenant.id, slug, plano: 'trial' }, ip,
         });
@@ -273,7 +267,7 @@ async function buildSession(user, ip) {
     });
 
     // Log de auditoria (não bloqueia resposta se falhar)
-    await Auditoria.registrar({ dbRun }, {
+    await Auditoria.registrar(db, {
         usuarioId: user.id, usuarioNome: user.name, acao: 'LOGIN', entidade: 'auth', entidadeId: user.id,
         detalhes: { method: 'jwt', tenantId }, ip,
     });
@@ -335,13 +329,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
 
     try {
         // Tenta achar o usuário (email ou username)
-        const user = await dbGet(
-            `SELECT *
-             FROM usuarios
-             WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(username)) = ?
-             LIMIT 1`,
-            [identifier, identifier]
-        );
+        const user = await Usuarios.buscarPorLogin(db, identifier);
 
         // 2) Limites da conta (por conta+IP e bloqueio da conta). Um dispositivo
         //    em que o dono já entrou não é barrado pelo bloqueio da conta.
@@ -364,7 +352,7 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
             if (!totp) {
                 return res.status(401).json({ success: false, error: 'Digite o código do aplicativo autenticador.', code: 'TOTP_REQUIRED' });
             }
-            const r2 = await DoisFatores.conferirLogin({ dbGet, dbRun }, user, totp);
+            const r2 = await DoisFatores.conferirLogin(db, user, totp);
             if (!r2.ok) return fail('invalid_2fa', user);
             if (r2.via === 'recuperacao') {
                 console.warn(`[Auth] login com código de recuperação (restam ${r2.restantes}) — usuário ${user.id}`);
@@ -428,11 +416,11 @@ router.post('/forgot-password', forgotLimiter.middleware(), async (req, res) => 
     // Responde já; o envio acontece em segundo plano (mesmo tempo de resposta com ou sem conta)
     res.json(resposta);
     try {
-        const user = await dbGet(`SELECT * FROM usuarios WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(username)) = ? LIMIT 1`, [email, email]);
+        const user = await Usuarios.buscarPorLogin(db, email);
         const ativo = user && !(user.ativo === 0 || user.ativo === false || user.ativo === '0') && !user.excluido_em;
         if (!ativo || !user.email) return;
         const r = await require('../services/AccessInviteService').enviarConvite(user, 'esqueci', FORGOT_TTL);
-        await Auditoria.registrar({ dbRun }, {
+        await Auditoria.registrar(db, {
             usuarioId: user.id, usuarioNome: user.name || user.nome || '', acao: 'SENHA_ESQUECIDA_LINK_ENVIADO',
             entidade: 'usuarios', entidadeId: user.id, detalhes: { ip, email: r.mode }, ip,
         });
@@ -461,7 +449,7 @@ router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) =
     }
 
     try {
-        const user = await dbGet(`SELECT * FROM usuarios WHERE id = ? LIMIT 1`, [tokenPayload.userId]);
+        const user = await Usuarios.buscarPorId(db, tokenPayload.userId);
         if (!user || user.ativo === 0 || user.ativo === false || user.ativo === '0') {
             return res.status(401).json({ success: false, error: 'Usuário inválido ou desativado.', code: 'INVALID_USER' });
         }
@@ -484,12 +472,9 @@ router.post('/set-password', setPasswordLimiter.middleware(), async (req, res) =
 
         const newHash = await PasswordPolicy.hashPassword(newPassword);
         await PasswordPolicy.recordHistory(user.id, user.password);
-        await dbRun(
-            `UPDATE usuarios SET password = ?, must_change_password = 0, password_changed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            [newHash, user.id]
-        );
+        await Usuarios.gravarSenha(db, user.id, newHash);
 
-        await Auditoria.registrar({ dbRun }, {
+        await Auditoria.registrar(db, {
             usuarioId: user.id, usuarioNome: user.name || '', acao: 'PRIMEIRO_ACESSO_SENHA_DEFINIDA',
             entidade: 'usuarios', entidadeId: user.id, detalhes: { ip }, ip,
         });
@@ -524,10 +509,7 @@ router.post('/refresh', validate(schemas.authRefresh), async (req, res) => {
     }
 
     try {
-        const user = await dbGet(
-            'SELECT id, username, email, name, role, client_id, token_version, ativo FROM usuarios WHERE id = ?',
-            [payload.userId]
-        );
+        const user = await Usuarios.buscarParaRefresh(db, payload.userId);
         if (!user || user.ativo === 0 || user.ativo === false) {
             return res.status(401).json({ success: false, error: 'Usuário inativo ou removido', code: 'USER_INACTIVE' });
         }
@@ -624,7 +606,7 @@ router.post('/logout', async (req, res) => {
 
         // 2. Log de auditoria
         if (userId) {
-            await Auditoria.registrar({ dbRun }, {
+            await Auditoria.registrar(db, {
                 usuarioId: userId, acao: 'LOGOUT', entidade: 'auth', entidadeId: userId,
                 detalhes: { method: 'jwt', jti: jti ? jti.substring(0, 8) + '...' : null }, ip,
             });
@@ -663,13 +645,10 @@ router.post('/logout-all', async (req, res) => {
     try {
         const result = await JWTBlacklist.revokeAllForUser(userId, 'admin_action', userId);
         // Também incrementa token_version para invalidar refresh tokens
-        await dbRun(
-            `UPDATE usuarios SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ?`,
-            [userId]
-        );
+        await Usuarios.girarVersaoDoToken(db, userId);
         // Log de auditoria
         // estrito: comportamento de sempre (falha ao auditar o logout-all devolve erro). Ver "Pendencias" do PR 1.1.
-        await Auditoria.registrar({ dbRun }, {
+        await Auditoria.registrar(db, {
             usuarioId: userId, acao: 'LOGOUT_ALL', entidade: 'auth', entidadeId: userId,
             detalhes: { method: 'jwt' }, ip,
         }, { estrito: true });
@@ -732,10 +711,7 @@ router.post('/switch-tenant', async (req, res) => {
             });
         }
 
-        const user = await dbGet(
-            'SELECT id, username, email, name, role, client_id FROM usuarios WHERE id = ?',
-            [userId]
-        );
+        const user = await Usuarios.buscarParaTrocaDeEmpresa(db, userId);
         if (!user) {
             return res.status(401).json({ success: false, error: 'Usuário não encontrado', code: 'USER_NOT_FOUND' });
         }

@@ -25,9 +25,6 @@
     "cora-api/routes/auth-2fa.js": [
       "importa-database"
     ],
-    "cora-api/routes/auth.js": [
-      "importa-database"
-    ],
     "cora-api/routes/campo.js": [
       "importa-database"
     ],
