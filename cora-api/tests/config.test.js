@@ -48,7 +48,7 @@ test("numero(): vazio vale 0 (como sempre foi), nao o padrao", () => {
 
 test('positivo() equivale a "finito e maior que zero, senao padrao", para todos os valores', () => {
     const nomes = Object.keys(Config.CATALOGO).filter((n) => Config.CATALOGO[n].tipo === 'positivo');
-    assert.equal(nomes.length, 7, 'as 7 variaveis do LoginGuard');
+    assert.equal(nomes.length, 8, 'as 7 variaveis do LoginGuard e o alerta de peca parada do SLA');
     for (const nome of nomes) {
         for (const v of VALORES) {
             const esperado = numPositivoAntigo(v, Config.CATALOGO[nome].padrao);
@@ -130,13 +130,13 @@ test('todo Config.<leitor>("NOME") escrito no codigo esta no catalogo e com o ti
             for (const f of fs.readdirSync(abs)) if (f !== 'node_modules') visitar(path.join(p, f));
         } else if (abs.endsWith('.js')) {
             const src = fs.readFileSync(abs, 'utf8');
-            const re = /\bConfig\.(texto|numeroOuNaN|acimaDeZero|numero|positivo|inteiro|naoZero|bruto|padrao)\(\s*(['"`])([^'"`]+)\2/g;
+            const re = /\bConfig\.(texto|numeroOuNaN|acimaDeZero|naoNegativo|numero|positivo|inteiro|naoZero|bruto|padrao)\(\s*(['"`])([^'"`]+)\2/g;
             let m;
             while ((m = re.exec(src))) achados.push({ arq: p.replace(/\\/g, '/'), leitor: m[1], nome: m[3] });
         }
     };
     pastas.forEach(visitar);
-    assert.ok(achados.length >= 127, `esperava ao menos as 127 leituras migradas (custo, login, contratos, reunioes, crm, rh), achei ${achados.length}`);
+    assert.ok(achados.length >= 145, `esperava ao menos as 145 leituras migradas (custo, login, contratos, reunioes, crm, rh, chamados), achei ${achados.length}`);
     for (const { arq, leitor, nome } of achados) {
         const d = Config.CATALOGO[nome];
         assert.ok(d, `${arq}: ${nome} nao esta no catalogo`);

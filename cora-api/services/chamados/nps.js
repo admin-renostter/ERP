@@ -7,10 +7,11 @@
  * O token só existe no e-mail: no banco fica o hash (sha256). Vale NPS_VALIDADE_DIAS (30).
  */
 const crypto = require('crypto');
+const Config = require('../../config');
 
 const H = 3600000;
 const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
-const base = () => String(process.env.APP_PUBLIC_URL || 'https://erp.renostter.com').replace(/\/+$/, '');
+const base = () => String(Config.texto('APP_PUBLIC_URL')).replace(/\/+$/, '');
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
 const primeiroNome = (n) => String(n || '').trim().split(/\s+/)[0] || '';
@@ -20,7 +21,7 @@ let carteiro = (m) => require('../Mailer').enviarEmail(m);
 function _usarMailer(f) { carteiro = f || ((m) => require('../Mailer').enviarEmail(m)); }
 
 function emailEquipe() {
-    return String(process.env.CHAMADOS_AVISOS_EMAIL || process.env.CONTRATOS_AVISOS_EMAIL || '').split(/[,;\s]+/).filter(emailOk);
+    return String(Config.texto('CHAMADOS_AVISOS_EMAIL') || Config.texto('CONTRATOS_AVISOS_EMAIL')).split(/[,;\s]+/).filter(emailOk);
 }
 
 function corpoConvite({ cliente, chamado, tecnico, link }) {
@@ -30,14 +31,14 @@ function corpoConvite({ cliente, chamado, tecnico, link }) {
 <p>Olá${cliente ? `, ${esc(cliente)}` : ''}! Concluímos o chamado <b>${esc(chamado)}</b>${tecnico ? ` com o técnico ${esc(tecnico)}` : ''}.</p>
 <p>Leva menos de um minuto: são duas perguntas e um espaço para comentário.</p>
 <p style="margin:22px 0"><a href="${link}" style="background:#0088cc;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">Avaliar o atendimento</a></p>
-<p style="font-size:12px;color:#5b7083">O link é pessoal e vale por ${Number(process.env.NPS_VALIDADE_DIAS) || 30} dias.</p></div>`;
+<p style="font-size:12px;color:#5b7083">O link é pessoal e vale por ${Config.naoZero('NPS_VALIDADE_DIAS')} dias.</p></div>`;
     return { html, text: `Como foi o nosso atendimento no chamado ${chamado}? Avalie em: ${link}` };
 }
 
 /** Rotina: convida os clientes dos chamados encerrados recentemente (uma vez por chamado). */
 async function convidarEncerrados(db, { agora = new Date() } = {}) {
-    if (process.env.NPS_ATIVO === 'false') return { convidados: 0, desligado: true };
-    const janela = new Date(agora.getTime() - (Number(process.env.NPS_JANELA_HORAS) || 72) * H);
+    if (Config.texto('NPS_ATIVO') === 'false') return { convidados: 0, desligado: true };
+    const janela = new Date(agora.getTime() - Config.naoZero('NPS_JANELA_HORAS') * H);
     const lista = await db.dbAll(
         `SELECT ch.id, ch.numero, ch.titulo, ch.cliente_id, ch.tecnico_id, ch.tenant_id, c.nome AS cliente_nome, c.email AS cliente_email,
                 COALESCE(u.name, u.nome) AS tecnico_nome
@@ -49,7 +50,7 @@ async function convidarEncerrados(db, { agora = new Date() } = {}) {
            AND COALESCE(ch.data_conclusao, ch.updated_at) >= ?
          ORDER BY ch.updated_at LIMIT 200`, [janela]);
     let convidados = 0, sem_email = 0;
-    const validade = (Number(process.env.NPS_VALIDADE_DIAS) || 30) * 86400000;
+    const validade = Config.naoZero('NPS_VALIDADE_DIAS') * 86400000;
     for (const ch of lista) {
         const id = 'nps_' + crypto.randomBytes(8).toString('hex');
         if (!emailOk(ch.cliente_email)) {
