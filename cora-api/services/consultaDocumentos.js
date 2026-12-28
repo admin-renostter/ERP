@@ -13,18 +13,19 @@
  * rota converte em status HTTP e mensagem em portugues.
  */
 const crypto = require('crypto');
+const Config = require('../config');
 
 // ─────────────────────────── Configuracao ───────────────────────────
 const CFG = {
-    cpfhubUrl: (process.env.CPFHUB_API_URL || 'https://api.cpfhub.io').replace(/\/+$/, ''),
+    cpfhubUrl: (Config.texto('CPFHUB_API_URL')).replace(/\/+$/, ''),
     // Plano gratuito: 1 requisicao a cada 2 s. Pro: 1 por segundo.
-    cpfhubIntervaloMs: parseInt(process.env.CPFHUB_MIN_INTERVAL_MS, 10) || 2000,
-    brasilApiUrl: (process.env.BRASILAPI_URL || 'https://brasilapi.com.br').replace(/\/+$/, ''),
-    viaCepUrl: (process.env.VIACEP_URL || 'https://viacep.com.br').replace(/\/+$/, ''),
-    timeoutMs: parseInt(process.env.CONSULTA_TIMEOUT_MS, 10) || 8000,
+    cpfhubIntervaloMs: parseInt(Config.bruto('CPFHUB_MIN_INTERVAL_MS'), 10) || Config.padrao('CPFHUB_MIN_INTERVAL_MS'),
+    brasilApiUrl: (Config.texto('BRASILAPI_URL')).replace(/\/+$/, ''),
+    viaCepUrl: (Config.texto('VIACEP_URL')).replace(/\/+$/, ''),
+    timeoutMs: parseInt(Config.bruto('CONSULTA_TIMEOUT_MS'), 10) || Config.padrao('CONSULTA_TIMEOUT_MS'),
 };
 // Lida a cada chamada (permite configurar sem reiniciar em testes).
-function chaveCpfHub() { return (process.env.CPFHUB_API_KEY || '').trim(); }
+function chaveCpfHub() { return Config.texto('CPFHUB_API_KEY').trim(); }
 
 // ─────────────────────────── Erros ───────────────────────────
 class ConsultaError extends Error {

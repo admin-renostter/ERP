@@ -15,6 +15,7 @@
  */
 const crypto = require('crypto');
 const { criarMascara } = require('./mascara');
+const Config = require('../../config');
 
 function erro(codigo, msg, status = 400) {
     const e = new Error(msg);
@@ -24,12 +25,12 @@ function erro(codigo, msg, status = 400) {
 }
 
 const config = () => ({
-    ativa: String(process.env.IA_ATIVA || '').toLowerCase() === 'true',
-    url: String(process.env.IA_URL || 'http://erp-ia:3001/v1').replace(/\/+$/, ''),
-    chave: process.env.IA_API_KEY || '',
-    modelo: process.env.IA_MODELO || 'auto',
-    limiteHora: Math.max(1, Number(process.env.IA_LIMITE_HORA) || 60),
-    timeoutMs: Math.max(3000, Number(process.env.IA_TIMEOUT_MS) || 60000),
+    ativa: String(Config.texto('IA_ATIVA')).toLowerCase() === 'true',
+    url: String(Config.texto('IA_URL')).replace(/\/+$/, ''),
+    chave: Config.texto('IA_API_KEY'),
+    modelo: Config.texto('IA_MODELO'),
+    limiteHora: Math.max(1, Config.naoZero('IA_LIMITE_HORA')),
+    timeoutMs: Math.max(3000, Config.naoZero('IA_TIMEOUT_MS')),
 });
 
 let transporte = (url, opts) => fetch(url, opts);

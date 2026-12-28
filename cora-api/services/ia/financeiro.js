@@ -12,6 +12,7 @@
  */
 const crypto = require('crypto');
 const IA = require('./cliente');
+const Config = require('../../config');
 
 function erro(codigo, msg, status = 400) {
     const e = new Error(msg);
@@ -235,7 +236,7 @@ ${d.acoes.length ? `<p style="font-weight:700;margin:16px 0 6px">Ações sugerid
 async function rotinaSemanal(db, { enviar = (m) => require('../Mailer').enviarEmail(m) } = {}) {
     if (!IA.disponivel()) return { resultado: 'ia_desligada' };
     const d = await gerar(db, { usuario: { id: 'rotina-financeiro' } });
-    const para = String(process.env.FINANCEIRO_RESUMO_EMAIL || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const para = String(Config.texto('FINANCEIRO_RESUMO_EMAIL')).split(',').map((x) => x.trim()).filter(Boolean);
     if (!para.length) return { resultado: 'gerado', email: 'sem_destinatario' };
     const { html, text } = emailDoResumo(d);
     for (const to of para) {
