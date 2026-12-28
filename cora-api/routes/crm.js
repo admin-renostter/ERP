@@ -23,6 +23,7 @@ const Auditoria = require('../services/auditoria');
 const Ciclo = require('../services/chamados/ciclo');
 const ClientesDados = require('../services/clientes/clientesDados');
 const ComentariosDados = require('../services/chamados/comentariosDados');
+const ChamadosDados = require('../services/chamados/chamadosDados');
 
 const router = express.Router();
 
@@ -360,10 +361,7 @@ router.delete('/clientes/:id', ADMIN, async (req, res) => {
 // ─────────────────────────── Chamados ───────────────────────────
 router.get('/chamados', LER, async (req, res) => {
     try {
-        const rows = await dbAll(
-            `SELECT * FROM chamados WHERE tenant_id = ? AND COALESCE(deleted, 0) = 0 ORDER BY data_abertura DESC LIMIT 2000`,
-            [tenantOf(req)]
-        );
+        const rows = await ChamadosDados.listarDoTenant(db, tenantOf(req));
         res.json({ success: true, data: rows });
     } catch (e) { fail(res, e); }
 });
@@ -389,7 +387,7 @@ const Push = require('../services/PushService');
 /** Aviso no navegador ao técnico; nunca atrasa nem derruba a resposta. */
 function avisarTecnico(tecnicoId, ch, titulo) {
     if (!tecnicoId) return;
-    Push.avisarSemErro({ dbAll, dbGet, dbRun }, tecnicoId, {
+    Push.avisarSemErro(db, tecnicoId, {
         titulo, texto: [ch.numero, ch.titulo].filter(Boolean).join(' · ').slice(0, 160), url: 'tech/tickets.html', tag: 'chamado-' + (ch.id || ''),
     });
 }
@@ -401,53 +399,47 @@ router.post('/chamados', ESCREVER, async (req, res) => {
         if (!ID_RE.test(id)) return res.status(400).json({ success: false, error: 'id inválido' });
         const c = chamadoCampos(b);
         if (!c.cliente_id || !c.titulo) return res.status(400).json({ success: false, error: 'cliente e título são obrigatórios' });
-        await dbRun(
-            `INSERT INTO chamados (id, numero, cliente_id, tecnico_id, titulo, descricao, categoria, prioridade, status, dados_json, tenant_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, c.numero, c.cliente_id, c.tecnico_id || null, c.titulo, c.descricao || '',
-             c.categoria || 'Manutenção Corretiva', c.prioridade || 'Média', c.status || 'Aberto', c.dados_json || null, tenantOf(req)]
-        );
+        await ChamadosDados.inserir(db, { id, c, tenantId: tenantOf(req) });
         await audit(req, 'criar_chamado', 'chamado', id, { titulo: c.titulo, clienteId: c.cliente_id });
         avisarTecnico(c.tecnico_id, { id, numero: c.numero, titulo: c.titulo }, 'Novo chamado para você');
-        res.status(201).json({ success: true, data: await dbGet('SELECT * FROM chamados WHERE id = ?', [id]) });
+        res.status(201).json({ success: true, data: await ChamadosDados.buscar(db, id) });
     } catch (e) { fail(res, e); }
 });
 
 router.patch('/chamados/:id', ESCREVER, async (req, res) => {
     try {
         const id = req.params.id;
-        const atual = await dbGet('SELECT * FROM chamados WHERE id = ? AND tenant_id = ?', [id, tenantOf(req)]);
+        const atual = await ChamadosDados.doTenant(db, id, tenantOf(req));
         if (!atual) return res.status(404).json({ success: false, error: 'Chamado não encontrado' });
         const b = req.body || {};
         const c = chamadoCampos(b);
-        const sets = [], params = [];
+        const alteracoes = {};
         for (const [k, v] of Object.entries(c)) {
             if (v === undefined) continue;
             if (b[k === 'dados_json' ? 'dados' : k] === undefined) continue;
             if ((k === 'titulo' || k === 'cliente_id') && !v) continue;
-            sets.push(`${k} = ?`); params.push(v);
+            alteracoes[k] = v;
         }
         // Resolvido pela primeira vez: comeca a garantia (regra unica em services/chamados/ciclo.js)
         const resolvendo = c.status === 'Resolvido' && atual.status !== 'Resolvido';
         const agora = new Date();
         if (resolvendo && !atual.data_conclusao) {
-            const g = await Ciclo.garantiaDaResolucao({ dbGet }, agora);
-            sets.push('data_conclusao = ?', 'data_garantia_fim = ?', 'dias_garantia = ?');
-            params.push(g.data_conclusao, g.data_garantia_fim, g.dias_garantia);
+            const g = await Ciclo.garantiaDaResolucao(db, agora);
+            alteracoes.data_conclusao = g.data_conclusao;
+            alteracoes.data_garantia_fim = g.data_garantia_fim;
+            alteracoes.dias_garantia = g.dias_garantia;
         }
-        if (!sets.length) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
-        sets.push('updated_at = CURRENT_TIMESTAMP');
-        await dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
+        if (!(await ChamadosDados.atualizar(db, id, alteracoes))) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
         if (c.status && c.status !== atual.status) await audit(req, 'status_chamado', 'chamado', id, { de: atual.status, para: c.status });
         // Fase 3.2: resolver pela tela tambem publica o fato (antes so o legado e o app do tecnico publicavam),
         // entao a visita do contrato fecha e o relatorio PMOC sai. publicar() nunca lanca.
         if (resolvendo) {
-            await Ciclo.publicarResolvido({ dbRun, dbGet, dbAll }, { tenantId: tenantOf(req), usuarioId: req.auditInfo.userId },
+            await Ciclo.publicarResolvido(db, { tenantId: tenantOf(req), usuarioId: req.auditInfo.userId },
                 { id, tenant_id: atual.tenant_id, tecnico_id: c.tecnico_id !== undefined ? c.tecnico_id : atual.tecnico_id },
                 { origem: 'tela', em: agora.toISOString() });
         }
         if (c.tecnico_id && c.tecnico_id !== atual.tecnico_id) avisarTecnico(c.tecnico_id, { id, numero: atual.numero, titulo: atual.titulo }, 'Chamado atribuído a você');
-        res.json({ success: true, data: await dbGet('SELECT * FROM chamados WHERE id = ?', [id]) });
+        res.json({ success: true, data: await ChamadosDados.buscar(db, id) });
     } catch (e) { fail(res, e); }
 });
 
@@ -455,9 +447,9 @@ router.patch('/chamados/:id', ESCREVER, async (req, res) => {
 router.delete('/chamados/:id', ADMIN, async (req, res) => {
     try {
         const id = req.params.id;
-        const atual = await dbGet('SELECT id, titulo FROM chamados WHERE id = ? AND tenant_id = ?', [id, tenantOf(req)]);
+        const atual = await ChamadosDados.resumoNoTenant(db, id, tenantOf(req));
         if (!atual) return res.status(404).json({ success: false, error: 'Chamado não encontrado' });
-        await dbRun('UPDATE chamados SET deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
+        await ChamadosDados.marcarExcluido(db, id);
         await audit(req, 'excluir_chamado', 'chamado', id, { titulo: atual.titulo });
         res.json({ success: true });
     } catch (e) { fail(res, e); }
