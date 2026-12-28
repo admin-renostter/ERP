@@ -22,11 +22,13 @@
 // Node 20+ tem fetch nativo — sem dependência extra
 const fetch = globalThis.fetch;
 
-const RESEND_API_KEY = process.env.RESEND_API_KEY || null;
-const RESEND_FROM = process.env.RESEND_FROM || 'Renostter CRM <onboarding@resend.dev>';
-const RESEND_REPLY_TO = process.env.RESEND_REPLY_TO || 'suporte@renostter.com.br';
+const Config = require('../config');
 
-const IS_PROD = process.env.NODE_ENV === 'production';
+const RESEND_API_KEY = Config.texto('RESEND_API_KEY') || null;
+const RESEND_FROM = Config.texto('RESEND_FROM') || 'Renostter CRM <onboarding@resend.dev>';
+const RESEND_REPLY_TO = Config.texto('RESEND_REPLY_TO') || 'suporte@renostter.com.br';
+
+const IS_PROD = Config.emProducao();
 
 function isEmailAvailable() {
     return !!RESEND_API_KEY;

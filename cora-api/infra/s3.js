@@ -26,17 +26,18 @@
 
 const crypto = require('crypto');
 const path = require('path');
+const Config = require('../config');
 
-const S3_ENDPOINT = process.env.S3_ENDPOINT || null;
-const S3_REGION = process.env.S3_REGION || 'us-east-1';
-const S3_BUCKET = process.env.S3_BUCKET || null;
-const S3_ACCESS_KEY = process.env.S3_ACCESS_KEY || null;
-const S3_SECRET_KEY = process.env.S3_SECRET_KEY || null;
-const S3_FORCE_PATH_STYLE = process.env.S3_FORCE_PATH_STYLE === 'true';
-const S3_PUBLIC_BASE_URL = process.env.S3_PUBLIC_BASE_URL || null; // ex: https://cdn.renostter.com
-const S3_TTL_PRESIGN = parseInt(process.env.S3_TTL_PRESIGN || '900', 10); // 15 min default
+const S3_ENDPOINT = Config.texto('S3_ENDPOINT') || null;
+const S3_REGION = Config.texto('S3_REGION') || 'us-east-1';
+const S3_BUCKET = Config.texto('S3_BUCKET') || null;
+const S3_ACCESS_KEY = Config.texto('S3_ACCESS_KEY') || null;
+const S3_SECRET_KEY = Config.texto('S3_SECRET_KEY') || null;
+const S3_FORCE_PATH_STYLE = Config.texto('S3_FORCE_PATH_STYLE') === 'true';
+const S3_PUBLIC_BASE_URL = Config.texto('S3_PUBLIC_BASE_URL') || null; // ex: https://cdn.renostter.com
+const S3_TTL_PRESIGN = parseInt(Config.texto('S3_TTL_PRESIGN') || '900', 10); // 15 min default
 
-const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_PROD = Config.emProducao();
 
 let _client = null;
 let _available = false;

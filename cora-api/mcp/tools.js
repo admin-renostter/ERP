@@ -14,9 +14,10 @@
 
 const axios = require('axios');
 const path = require('path');
+const Config = require('../config');
 
-const API_BASE_URL = process.env.RENOSTTER_API_URL || 'http://localhost:3000';
-const SERVICE_TOKEN = process.env.MCP_SERVICE_TOKEN || '';
+const API_BASE_URL = Config.texto('RENOSTTER_API_URL') || 'http://localhost:3000';
+const SERVICE_TOKEN = Config.texto('MCP_SERVICE_TOKEN') || '';
 
 /**
  * Helper: faz request autenticado à API interna.

@@ -36,13 +36,14 @@ const {
 
 const { TOOLS, handleToolCall } = require('./tools');
 const { auditMcpInvocation } = require('./audit');
+const Config = require('../config');
 
 // ─── Configuração ───
 const SERVICE_NAME = 'renostter-crm-mcp';
 const SERVICE_VERSION = '0.1.0';
-const SERVICE_TOKEN = process.env.MCP_SERVICE_TOKEN || null;
+const SERVICE_TOKEN = Config.texto('MCP_SERVICE_TOKEN') || null;
 
-if (!SERVICE_TOKEN && process.env.NODE_ENV === 'production') {
+if (!SERVICE_TOKEN && Config.emProducao()) {
     console.error('[MCP] MCP_SERVICE_TOKEN não configurado em produção. Abortando.');
     process.exit(1);
 }
