@@ -37,6 +37,7 @@ before(async () => {
     banco = await prepararBanco();
     db = require('../db/postgres');
     await require('../db/ensureSchema').ensureSchema(db.dbRun);
+    require('../services/ouvintes').registrarOuvintes();
     Cobranca = require('../services/contratos/cobranca');
     Webhook = require('../services/pagamentos/asaasWebhook');
     Gateways = require('../services/pagamentos/gateways');

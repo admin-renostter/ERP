@@ -176,7 +176,7 @@ test('a varredura diaria usa a mesma reserva (nao duplica o relatorio do evento)
 
 // ---------- registro dos ouvintes ----------
 test('registrarOuvintes liga contratos ao chamado.resolvido e pode ser chamada de novo', async () => {
-    assert.equal(Ouvintes.registrarOuvintes(), 1);
+    assert.equal(Ouvintes.registrarOuvintes(), Ouvintes.OUVINTES.length, 'registra todos os ouvintes de uma vez');
     assert.deepEqual(Eventos.ouvintesDe('chamado.resolvido'), ['contratos.visita_realizada']);
     assert.equal(Ouvintes.registrarOuvintes(), 0);
     assert.deepEqual(Eventos.ouvintesDe('chamado.resolvido'), ['contratos.visita_realizada']);

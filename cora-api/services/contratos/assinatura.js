@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const Esteira = require('./esteira');
 const Modelos = require('./modelos');
 const Config = require('../../config');
+const Eventos = require('../eventos');
 
 const { ESTADOS } = Esteira;
 
@@ -398,19 +399,12 @@ async function concluir(db, { contrato, urlAssinado = null }) {
     return { resultado: primeiraVez ? 'assinado' : 'completado', problemas };
 }
 
-/** O que acontece quando o contrato vira Ativo (vale para a Autentique e para a assinatura própria). */
+/**
+ * O contrato virou Ativo (vale para a Autentique e para a assinatura propria). Aqui so se publica o fato: previsao no caixa,
+ * cobranca automatica, agenda de visitas, aviso ao CRM e implantacao escutam contrato.assinado (services/ouvintes.js).
+ */
 async function efeitosDaAtivacao(db, tenant, contrato, origem) {
-    try {
-        const painel = await Esteira.painel(db, tenant, contrato.id);
-        await require('../../routes/contratos-esteira').previsaoNoCaixa(painel, tenant);
-    } catch (e) { console.warn('[contratos] previsão no caixa após assinatura falhou:', e.message); }
-    // fase 5a: liga a cobrança automática (Asaas/Cora) no padrão da empresa
-    await require('./cobranca').aoAtivarContrato(db, tenant, contrato.id, { nome: origem });
-    // fase 5b: agenda das visitas preventivas/PMOC e aviso ao CRM (negócio fica em "Fechou")
-    await require('./visitas').aoAtivarContrato(db, tenant, contrato.id, { nome: origem });
-    await require('../crm/avisarCrm').enfileirar(db, { contrato, evento: 'assinado' });
-    // comercial integrado, fase E: passos da implantação (boas-vindas, portal, cobrança, equipamentos, vistoria, PMOC, 1ª visita)
-    await require('./onboarding').aoAtivarContrato(db, tenant, contrato.id, { nome: origem });
+    await Eventos.publicar(db, 'contrato.assinado', { contratoId: contrato.id, tenantId: tenant, origem: 'assinatura-digital', usuario: { nome: origem }, em: new Date().toISOString() });
 }
 
 /* ---------- assinatura própria (dentro do ERP) ---------- */

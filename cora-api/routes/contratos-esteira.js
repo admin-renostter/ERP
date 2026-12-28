@@ -23,6 +23,7 @@ const Catalogo = require('../services/contratos/catalogo');
 const Modelos = require('../services/contratos/modelos');
 const Esteira = require('../services/contratos/esteira');
 const Assinatura = require('../services/contratos/assinatura');
+const Eventos = require('../services/eventos');
 
 const router = express.Router();
 const EQUIPE = requireRole('admin', 'superadmin', 'financeiro');
@@ -40,17 +41,10 @@ async function preparar(tenant) {
     preparados.add(tenant);
 }
 
-/** Previsao de receita no fluxo de caixa quando o contrato fica ativo (antes era na criacao). */
+/** Previsao de receita no fluxo de caixa quando o contrato fica ativo (a regra esta em services/contratos/previsaoCaixa.js). Nao derruba a ativacao. */
 async function previsaoNoCaixa(painel, tenant) {
     try {
-        const Financeiro = require('../services/FinanceiroService');
-        const c = painel.contrato;
-        await Financeiro.FluxoCaixa.criar({
-            tipo: 'entrada', categoria: 'vendas', descricao: `Contrato ${c.id} - ${painel.cliente ? painel.cliente.nome : ''}`.trim(),
-            valor: require('../services/contratos/valor').porCobranca(c.valor_mensal, c.frequencia_cobranca), data: c.data_inicio,
-            periodo: ({ unique: 'unico', quarterly: 'trimestral', semiannual: 'semestral', annual: 'anual' })[c.frequencia_cobranca] || 'mensal',
-            cliente_id: c.cliente_id, status: 'previsto', tenant_id: tenant,
-        });
+        await require('../services/contratos/previsaoCaixa').registrar(painel, tenant);
     } catch (e) {
         console.warn('[contratos-esteira] previsão no fluxo de caixa falhou:', e.message);
     }
@@ -90,12 +84,9 @@ router.post('/:id/submeter', EQUIPE, rota((req, tenant, usuario) => Esteira.subm
 router.post('/:id/aprovar', GESTAO, rota((req, tenant, usuario) => Esteira.aprovar(db, tenant, req.params.id, usuario, req.body?.nota)));
 router.post('/:id/devolver', GESTAO, rota((req, tenant, usuario) => Esteira.devolver(db, tenant, req.params.id, usuario, req.body?.motivo)));
 router.post('/:id/ativar-papel', GESTAO, rota(async (req, tenant, usuario) => {
-    const p = await Esteira.ativarAssinadoEmPapel(db, tenant, req.params.id, usuario, req.body?.nota);
-    await previsaoNoCaixa(p, tenant);
-    await require('../services/contratos/cobranca').aoAtivarContrato(db, tenant, req.params.id, usuario);
-    await require('../services/contratos/visitas').aoAtivarContrato(db, tenant, req.params.id, usuario);
-    await require('../services/crm/avisarCrm').enfileirar(db, { contrato: p.contrato, evento: 'assinado' });
-    await require('../services/contratos/onboarding').aoAtivarContrato(db, tenant, req.params.id, usuario);
+    await Esteira.ativarAssinadoEmPapel(db, tenant, req.params.id, usuario, req.body?.nota);
+    // previsao no caixa, cobranca, visitas, aviso ao CRM e implantacao: cada um escuta contrato.assinado (services/ouvintes.js)
+    await Eventos.publicar(db, 'contrato.assinado', { contratoId: req.params.id, tenantId: tenant, origem: 'papel', usuario, em: new Date().toISOString() });
     return Esteira.painel(db, tenant, req.params.id);
 }));
 
