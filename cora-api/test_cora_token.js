@@ -2,7 +2,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const CoraGateway = require('./gateways/CoraGateway');
-const { dbGet, dbRun } = require('./database');
+const { dbGet, dbRun } = require('./db/provedor');
 
 async function runTests() {
     console.log('\n🔐 Teste de Token mTLS — API Cora');

@@ -1,8 +1,8 @@
 'use strict';
-// Fase 1.3, passo 3: fora das rotas, so o provedor (db/provedor.js) importa o database.js.
-// Gateways, infra, llm, mcp, middleware e os gerenciadores da raiz pedem o banco ao provedor,
-// o que deixa os testes trocarem o banco com definirBanco(). Ficam de fora, por enquanto:
-// routes/ (Fase 3), server.js (raiz de composicao) e os dois scripts avulsos.
+// Fases 1.3 (passos 3 e 4): fora das rotas, so o provedor (db/provedor.js) importa o database.js.
+// Gateways, infra, llm, mcp, middleware, gerenciadores da raiz, server.js e os scripts avulsos pedem o banco
+// ao provedor, o que deixa os testes trocarem o banco com definirBanco(). Fica de fora, por enquanto,
+// so routes/ (Fase 3).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -23,8 +23,9 @@ const MIGRADOS = [
     'middleware/bruteForce.js', 'middleware/errorHandler.js', 'middleware/portalAuth.js',
     'ChamadoManager.js', 'CobrancaManager.js', 'ContratoManager.js', 'CotacaoManager.js',
     'PmocManager.js', 'LeadManager.js', 'ReminderService.js',
+    'server.js', 'sync_banks.js', 'test_cora_token.js',
 ];
-const AINDA_FORA = new Set(['server.js', 'sync_banks.js', 'test_cora_token.js', 'database.js', path.join('db', 'provedor.js')]);
+const AINDA_FORA = new Set(['database.js', path.join('db', 'provedor.js')]);
 
 function arquivosJs(dir, acc = []) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -37,7 +38,7 @@ function arquivosJs(dir, acc = []) {
     return acc;
 }
 
-test('fora de routes/, so o provedor e os 3 arquivos listados importam database.js', () => {
+test('fora de routes/, so o provedor importa database.js', () => {
     const fora = arquivosJs(RAIZ)
         .map((f) => path.relative(RAIZ, f))
         .filter((rel) => !AINDA_FORA.has(rel))
@@ -45,7 +46,7 @@ test('fora de routes/, so o provedor e os 3 arquivos listados importam database.
     assert.deepEqual(fora, [], `ainda importam database.js direto: ${fora.join(', ')}`);
 });
 
-test('os 14 arquivos migrados importam o provedor', () => {
+test('os 17 arquivos migrados importam o provedor', () => {
     for (const rel of MIGRADOS) {
         const src = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
         assert.match(src, /require\((['"])(\.\.?\/)+db\/provedor\1\)/, `${rel} nao usa db/provedor`);

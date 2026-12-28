@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { dbRun, dbGet } = require('./database');
+const { dbRun, dbGet } = require('./db/provedor');
 
 const BANKS_URL = 'https://raw.githubusercontent.com/marcosantdm/bancos-br-ispb/main/banks.json';
 
