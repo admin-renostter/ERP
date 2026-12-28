@@ -16,10 +16,11 @@
  * cliente_negocios: liga o cliente a TODOS os negócios do CRM (renovação, nova unidade, perdidos). Preenchida
  * pelo negócio ganho (webhook) e sempre que a ficha lê os negócios do contato.
  */
+const Config = require('../../config');
 let enviarCrm = (url, opts) => fetch(url, opts);
 function _usarFetch(f) { enviarCrm = f || ((url, opts) => fetch(url, opts)); }
 
-const crmBase = () => String(process.env.CRM_API_URL || 'https://crm.renostter.com').replace(/\/+$/, '');
+const crmBase = () => String(Config.texto('CRM_API_URL')).replace(/\/+$/, '');
 const crmLink = (lead) => `${crmBase()}/app/kanban?lead=${encodeURIComponent(lead)}`;
 function erro(codigo, msg, status = 400) { return Object.assign(new Error(msg), { code: codigo, status }); }
 const txt = (v, max = 300) => (v == null ? null : String(v).replace(/\s+/g, ' ').trim().slice(0, max) || null);
@@ -73,7 +74,7 @@ async function localizar(db, { tenant = 'tnt_default', id, q, email, documento, 
 /* ---------- CRM ---------- */
 
 async function crmGet(caminho) {
-    const r = await enviarCrm(`${crmBase()}${caminho}`, { method: 'GET', headers: { Authorization: `Bearer ${process.env.CRM_API_TOKEN}`, Accept: 'application/json' } });
+    const r = await enviarCrm(`${crmBase()}${caminho}`, { method: 'GET', headers: { Authorization: `Bearer ${Config.bruto('CRM_API_TOKEN')}`, Accept: 'application/json' } });
     const corpo = await r.text().catch(() => '');
     if (!r.ok) throw Object.assign(new Error(`CRM respondeu ${r.status}`), { status: r.status });
     let j = null; try { j = JSON.parse(corpo); } catch (_) { j = null; }
@@ -177,7 +178,7 @@ async function ficha(db, { tenant = 'tnt_default', id, agora = new Date() }) {
 
     // CRM primeiro: os negócios do contato também dizem quais reuniões são deste cliente
     let crm = null;
-    if (c.crm_contato_id && process.env.CRM_API_TOKEN) {
+    if (c.crm_contato_id && Config.texto('CRM_API_TOKEN')) {
         try {
             crm = await lerCrm(c.crm_contato_id, agora);
             await guardarNegocios(db, tenant, c.id, c.crm_contato_id, crm.negocios, 'ficha', agora);

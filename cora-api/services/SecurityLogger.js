@@ -27,6 +27,7 @@
 const fs = require('fs');
 const path = require('path');
 const { dbRun } = require('../database');
+const Config = require('../config');
 
 // Tabela security_events (idempotente — criada no boot se não existir)
 const CREATE_SECURITY_EVENTS_SQL = `
@@ -66,7 +67,7 @@ function ensureTable() {
 }
 
 // Arquivo de log JSONL (opcional, se LOG_DIR configurado)
-const LOG_DIR = process.env.SECURITY_LOG_DIR || path.join(__dirname, '..', 'logs');
+const LOG_DIR = Config.texto('SECURITY_LOG_DIR') || path.join(__dirname, '..', 'logs');
 let _logFile = null;
 function getLogFile() {
     if (_logFile) return _logFile;
@@ -120,7 +121,7 @@ async function log(event) {
 
     // 2. Arquivo JSONL (best-effort, não bloqueia)
     // SECURITY HARDENING 3: skip em testes para não segurar event loop
-    if (process.env.NODE_ENV === 'test' || process.env.DISABLE_SECURITY_LOG_FILE === '1') {
+    if (Config.texto('NODE_ENV') === 'test' || Config.texto('DISABLE_SECURITY_LOG_FILE') === '1') {
         // skip file log
     } else {
         const logFile = getLogFile();

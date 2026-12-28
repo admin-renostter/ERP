@@ -13,12 +13,13 @@ const speakeasy = require('speakeasy');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { encrypt, decrypt } = require('../crypto');
+const Config = require('../config');
 
-const EMISSOR = process.env.TWOFA_EMISSOR || 'Renostter ERP';
+const EMISSOR = Config.texto('TWOFA_EMISSOR');
 
 function papeisObrigatorios() {
-    const v = process.env.TWOFA_OBRIGATORIO_PAPEIS;
-    return (v === undefined ? 'superadmin,admin,financeiro' : v).split(',').map(s => s.trim()).filter(Boolean);
+    const v = Config.bruto('TWOFA_OBRIGATORIO_PAPEIS');
+    return (v === undefined ? Config.padrao('TWOFA_OBRIGATORIO_PAPEIS') : v).split(',').map(s => s.trim()).filter(Boolean);
 }
 function obrigatorio(role) { return papeisObrigatorios().includes(String(role || '')); }
 

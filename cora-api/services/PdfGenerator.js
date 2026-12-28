@@ -15,9 +15,10 @@
 
 const path = require('path');
 const fs = require('fs');
+const Config = require('../config');
 
-const IS_PROD = process.env.NODE_ENV === 'production';
-const PDF_ENGINE = process.env.PDF_ENGINE || 'auto'; // 'auto' | 'puppeteer' | 'pdfkit' | 'pdf-lib'
+const IS_PROD = Config.emProducao();
+const PDF_ENGINE = Config.texto('PDF_ENGINE'); // 'auto' | 'puppeteer' | 'pdfkit' | 'pdf-lib'
 
 let _engine = null;
 let _engineName = null;
