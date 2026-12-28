@@ -13,6 +13,10 @@
  *
  *   pagamento.confirmado -> contratos.pagamento_recebido: anota o pagamento no historico do contrato
  *
+ *   reuniao.ata_aprovada -> reunioes.tarefas_crm, reunioes.rascunho_email. Nessa ordem, a mesma de antes. Publicado quando a ata e
+ *                           aprovada. Se o CRM estiver fora, a reuniao continua "aprovada" e a rotina de 2 em 2 minutos tenta de novo:
+ *                           a propria tabela e a fila, entao este fato nao precisa de tabela de eventos pendentes.
+ *
  * Os modulos dos dominios sao carregados na hora de usar (require dentro da funcao): este arquivo fica leve e nao cria
  * dependencia circular com quem publica.
  */
@@ -75,6 +79,18 @@ const OUVINTES = [
                 nota: `Cobrança de ${valor} (venc. ${fato.vencimento}) paga${fato.forma ? ` por ${fato.forma}` : ''}.`,
             });
         },
+    },
+    {
+        // uma tarefa por acao da Renostter, proposta em rascunho no negocio e resumo no negocio. CRM fora do ar: a reuniao fica 'aprovada' e a rotina refaz
+        evento: 'reuniao.ata_aprovada',
+        id: 'reunioes.tarefas_crm',
+        fn: (fato, { db }) => require('./reunioes').enviarTarefas(db, { tenant: fato.tenantId, id: fato.reuniaoId, agora: new Date(fato.em) }),
+    },
+    {
+        // fase 3: rascunho do e-mail de resumo ao cliente (nada sai sem voce clicar em Enviar)
+        evento: 'reuniao.ata_aprovada',
+        id: 'reunioes.rascunho_email',
+        fn: (fato, { db }) => require('./reunioes').prepararRascunhoDaAprovacao(db, { tenant: fato.tenantId, id: fato.reuniaoId, agora: new Date(fato.em) }),
     },
 ];
 

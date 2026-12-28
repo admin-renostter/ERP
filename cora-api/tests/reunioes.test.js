@@ -40,6 +40,7 @@ before(async () => {
     banco = await prepararBanco();
     db = require('../db/postgres');
     await require('../db/ensureSchema').ensureSchema(db.dbRun);
+    require('../services/ouvintes').registrarOuvintes();
     process.env.REUNIOES_DIR = pasta;
     process.env.APP_PUBLIC_URL = 'https://erp.teste';
     process.env.CRM_API_URL = 'https://crm.teste';

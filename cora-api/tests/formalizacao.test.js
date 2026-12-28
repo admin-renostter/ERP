@@ -32,6 +32,7 @@ before(async () => {
     banco = await prepararBanco();
     db = require('../db/postgres');
     await require('../db/ensureSchema').ensureSchema(db.dbRun);
+    require('../services/ouvintes').registrarOuvintes();
     R = require('../services/reunioes');
     F = require('../services/reunioes/formalizacao');
     process.env.CRM_API_URL = 'https://crm.teste';
