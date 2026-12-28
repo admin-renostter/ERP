@@ -2,6 +2,8 @@
  * Ponto único para os serviços pedirem um gateway de pagamento (Cora, Asaas, Itaú).
  * O server.js registra a fábrica getGateway na subida (definir); testes registram um simulado.
  */
+const Config = require('../../config');
+
 let fabrica = null;
 
 function definir(f) { fabrica = f; }
@@ -22,7 +24,7 @@ async function configAsaas(db) {
 /** Asaas configurado (chave cadastrada ou ASAAS_API_KEY no .env)? */
 async function asaasConfigurado(db) {
     const c = await configAsaas(db);
-    return !!((c && c.client_secret_encrypted) || process.env.ASAAS_API_KEY);
+    return !!((c && c.client_secret_encrypted) || Config.texto('ASAAS_API_KEY'));
 }
 
 /** Token que o Asaas manda no cabeçalho asaas-access-token (Admin > Bancos > segredo do webhook, ou .env). */
@@ -31,12 +33,12 @@ async function tokenWebhookAsaas(db) {
     if (c && c.webhook_secret_encrypted) {
         try { return require('../../crypto').decrypt(c.webhook_secret_encrypted); } catch (_) { /* cai no .env */ }
     }
-    return process.env.ASAAS_WEBHOOK_TOKEN || null;
+    return Config.texto('ASAAS_WEBHOOK_TOKEN') || null;
 }
 
 /** Gateway padrão das cobranças de contrato: CONTRATOS_COBRANCA_GATEWAY, senão Asaas se configurado, senão Cora. */
 async function padraoContratos(db) {
-    const env = String(process.env.CONTRATOS_COBRANCA_GATEWAY || '').toLowerCase();
+    const env = String(Config.texto('CONTRATOS_COBRANCA_GATEWAY')).toLowerCase();
     if (['asaas', 'cora'].includes(env)) return env;
     return (await asaasConfigurado(db)) ? 'asaas' : 'cora';
 }
