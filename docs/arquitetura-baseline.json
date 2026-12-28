@@ -4,6 +4,7 @@
     "arquivosQueImportamDatabase": 78,
     "copiasDoInsertDeAuditoria": 1,
     "servicosQueLeemProcessEnv": 0,
+    "arquivosQueLeemProcessEnv": 0,
     "rotasAcima300Linhas": 11,
     "telasComFetchDireto": 60
   },
@@ -16,5 +17,5 @@
     "telasTotal": 84
   },
   "medidoEm": "2026-12-28",
-  "commit": "f12a817"
+  "commit": "676e4d0"
 }

@@ -20,6 +20,9 @@ const API = path.join(RAIZ, 'cora-api');
 // ARQUITETURA_BASELINE existe so para os testes; no uso normal vale o arquivo em docs/.
 const BASE = process.env.ARQUITETURA_BASELINE || path.join(RAIZ, 'docs', 'arquitetura-baseline.json');
 const SQL = /SELECT |INSERT INTO|UPDATE [a-z_]+ SET|DELETE FROM/g;
+// Leitura de ambiente que fica FORA da catraca por desenho: o validador de variaveis de ambiente (le tudo de proposito)
+// e o script manual de teste da Cora (nao roda no servidor). Todo o resto le a configuracao por config/index.js.
+const LEITORES_DE_AMBIENTE_PERMITIDOS = ['envValidator.js', 'test_cora_token.js'];
 
 function arquivos(dir, ext, pular = []) {
   const out = [];
@@ -50,6 +53,7 @@ function medir() {
     arquivosQueImportamDatabase: todosApi.filter((f) => impDb.test(ler(f)) && path.basename(f) !== 'database.js').length,
     copiasDoInsertDeAuditoria: todosApi.filter((f) => /INSERT INTO logs_auditoria/.test(ler(f))).length,
     servicosQueLeemProcessEnv: servicos.filter((f) => /process\.env\./.test(ler(f))).length,
+    arquivosQueLeemProcessEnv: todosApi.filter((f) => !LEITORES_DE_AMBIENTE_PERMITIDOS.includes(path.basename(f)) && /process\.env\./.test(ler(f))).length,
     rotasAcima300Linhas: rotas.filter((f) => linhas(ler(f)) > 300).length,
     telasComFetchDireto: telas.filter((f) => /fetch\(/.test(ler(f))).length,
   };

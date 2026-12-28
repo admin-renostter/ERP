@@ -13,7 +13,7 @@ test('--json devolve os indicadores numericos esperados', () => {
   const saida = JSON.parse(execFileSync(process.execPath, [SCRIPT, '--json'], { encoding: 'utf8' }));
   for (const nome of [
     'sqlNasRotas', 'arquivosQueImportamDatabase', 'copiasDoInsertDeAuditoria',
-    'servicosQueLeemProcessEnv', 'rotasAcima300Linhas', 'telasComFetchDireto',
+    'servicosQueLeemProcessEnv', 'arquivosQueLeemProcessEnv', 'rotasAcima300Linhas', 'telasComFetchDireto',
   ]) {
     assert.strictEqual(typeof saida.indicadores[nome], 'number', nome);
     assert.ok(saida.indicadores[nome] >= 0, nome);
