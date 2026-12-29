@@ -83,4 +83,44 @@ function recebidasDesde(db, tenant, desde) {
     );
 }
 
-module.exports = { estatisticas, limiteSync, sincronizar, webhooksRecebidos, vencidasParaIA, aReceberNoPeriodo, recebidasDesde };
+/* ---------- leituras que o "Pergunte ao ERP" faz nas cobrancas (Fase 4.31, fatia 3a) ---------- */
+
+/** Devedores agrupados por cliente: titulos, valor e vencimento mais antigo das cobrancas vencidas ate `limite` (ate 200). */
+function inadimplentesPorCliente(db, tenant, hoje, limite) {
+    return db.dbAll(
+        `SELECT c.nome AS cliente, COUNT(*) AS titulos, COALESCE(SUM(cb.valor), 0) AS valor, MIN(cb.data_vencimento) AS mais_antigo
+         FROM cobrancas cb LEFT JOIN clientes c ON c.id = cb.client_id
+         WHERE COALESCE(cb.tenant_id, ?) = ? AND (cb.status = 'OVERDUE' OR (cb.status IN ('PENDING', 'OPEN') AND cb.data_vencimento < ?)) AND cb.data_vencimento <= ?
+         GROUP BY c.nome ORDER BY valor DESC LIMIT 200`,
+        [tenant, tenant, hoje, limite],
+    );
+}
+
+/**
+ * Cobrancas num periodo (ate 300). A data filtrada e o pagamento se a situacao for PAID e o vencimento nos demais casos;
+ * OVERDUE inclui as em aberto ja vencidas antes de `hoje`.
+ */
+function noPeriodoParaPergunta(db, tenant, { status, de, ate, hoje }) {
+    const col = status === 'PAID' ? 'cb.data_pagamento' : 'cb.data_vencimento';
+    const params = [tenant, tenant, de, `${ate} 23:59:59`];
+    let extra = '';
+    if (status === 'OVERDUE') { extra = " AND (cb.status = 'OVERDUE' OR (cb.status IN ('PENDING','OPEN') AND cb.data_vencimento < ?))"; params.push(hoje); }
+    else if (status) { extra = ' AND cb.status = ?'; params.push(status); }
+    return db.dbAll(
+        `SELECT cb.id, c.nome AS cliente, cb.valor, cb.data_vencimento, cb.data_pagamento, cb.status
+         FROM cobrancas cb LEFT JOIN clientes c ON c.id = cb.client_id
+         WHERE COALESCE(cb.tenant_id, ?) = ? AND ${col} BETWEEN ? AND ?${extra} ORDER BY ${col} LIMIT 300`,
+        params,
+    );
+}
+
+/** Cobrancas em aberto do cliente: quantas, quanto e quantas ja vencidas (OVERDUE ou vencimento antes de `hoje`). */
+function emAbertoDoCliente(db, clienteId, hoje) {
+    return db.dbGet(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(valor), 0) AS v, SUM(CASE WHEN status = 'OVERDUE' OR data_vencimento < ? THEN 1 ELSE 0 END) AS atrasadas
+         FROM cobrancas WHERE client_id = ? AND status IN ('PENDING', 'OPEN', 'OVERDUE')`,
+        [hoje, clienteId],
+    );
+}
+
+module.exports = { estatisticas, limiteSync, sincronizar, webhooksRecebidos, vencidasParaIA, aReceberNoPeriodo, recebidasDesde, inadimplentesPorCliente, noPeriodoParaPergunta, emAbertoDoCliente };
