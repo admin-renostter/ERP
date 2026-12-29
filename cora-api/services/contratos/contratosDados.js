@@ -240,7 +240,23 @@ function doClienteParaPergunta(db, clienteId) {
     );
 }
 
+/**
+ * Visitas preventivas dos contratos (ate 300), da mais proxima para a mais distante: so as atrasadas (agendadas ou com chamado
+ * aberto e data passada) ou as previstas entre `de` e `ate`. `tecnicoId` (mesmo nulo) limita aos chamados daquele tecnico.
+ */
+function visitasParaPergunta(db, tenant, { soAtrasadas, hoje, de, ate, tecnicoId } = {}) {
+    const params = [tenant, tenant];
+    let filtro;
+    if (soAtrasadas) { filtro = " AND v.status IN ('agendada', 'chamado_aberto') AND v.data_prevista < ?"; params.push(hoje); }
+    else { filtro = ' AND v.data_prevista BETWEEN ? AND ?'; params.push(de, ate); }
+    if (tecnicoId !== undefined) { filtro += ' AND ch.tecnico_id = ?'; params.push(tecnicoId); }
+    return db.dbAll(`SELECT v.contrato_id, c.nome AS cliente, v.data_prevista, v.status, v.chamado_id, COALESCE(ch.numero, ch.id) AS chamado, COALESCE(u.name, u.nome) AS tecnico
+        FROM contrato_visitas v LEFT JOIN clientes c ON c.id = v.cliente_id LEFT JOIN chamados ch ON ch.id = v.chamado_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
+        WHERE COALESCE(v.tenant_id, ?) = ? AND v.status <> 'cancelada'${filtro} ORDER BY v.data_prevista LIMIT 300`, params);
+}
+
 module.exports = {
+    visitasParaPergunta,
     vencendoParaPergunta, porStatusParaPergunta, mrrPorTipo, doClienteParaPergunta,
     vencendoParaIA, esteiraParaIA,
     CAMPOS_EDITAVEIS,

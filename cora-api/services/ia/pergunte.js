@@ -14,6 +14,9 @@ const crypto = require('crypto');
 const IA = require('./cliente');
 const Valor = require('../contratos/valor');
 const ContratosDados = require('../contratos/contratosDados');
+const Agenda = require('../agenda');
+const Colecoes = require('../colecoes');
+const CertificacoesDados = require('../rh/certificacoesDados');
 const ChamadosDados = require('../chamados/chamadosDados');
 const ClientesDados = require('../clientes/clientesDados');
 const CobrancasDados = require('../pagamentos/cobrancasDados');
@@ -193,17 +196,13 @@ const CONSULTAS = {
         descTecnico: 'os SEUS chamados não resolvidos (atribuídos a você); filtra por prioridade (Baixa, Média, Alta, Crítica), categoria e dias mínimos em aberto',
         parametros: { prioridade: P.lista('prioridade', ['Baixa', 'Média', 'Alta', 'Crítica']), categoria: P.texto('categoria (texto)', 40), dias_minimos: P.inteiro('aberto há pelo menos N dias', 0, 3650), sem_tecnico: P.sim('só os sem técnico atribuído') },
         async executar(db, t, p, hoje, ctx) {
-            const params = [t, t];
-            let extra = '';
-            if (ehTecnico(ctx)) { extra += ' AND ch.tecnico_id = ?'; params.push(meuId(ctx)); p = { ...p, sem_tecnico: false }; }
-            if (p.prioridade) { extra += ' AND ch.prioridade = ?'; params.push(p.prioridade); }
-            if (p.categoria) { extra += ` AND ${SEM_ACENTO_SQL('ch.categoria')} LIKE ?`; params.push(like(p.categoria)); }
-            if (p.dias_minimos) { extra += ' AND ch.data_abertura <= ?'; params.push(`${somaDias(hoje, -p.dias_minimos)} 23:59:59`); }
-            if (p.sem_tecnico) extra += ' AND ch.tecnico_id IS NULL';
-            const rows = await db.dbAll(`SELECT ch.id, COALESCE(ch.numero, ch.id) AS numero, ch.titulo, c.nome AS cliente, ch.prioridade, ch.status, ch.data_abertura, u.name AS tecnico
-                FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
-                WHERE COALESCE(ch.tenant_id, ?) = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.status NOT IN ('Resolvido', 'Fechado', 'Cancelado')${extra}
-                ORDER BY ch.data_abertura LIMIT 200`, params);
+            const rows = await ChamadosDados.abertosParaPergunta(db, t, {
+                tecnicoId: ehTecnico(ctx) ? meuId(ctx) : undefined,
+                prioridade: p.prioridade,
+                categoria: p.categoria,
+                abertoAte: p.dias_minimos ? `${somaDias(hoje, -p.dias_minimos)} 23:59:59` : undefined,
+                semTecnico: ehTecnico(ctx) ? false : p.sem_tecnico,
+            });
             return {
                 colunas: ['Chamado', 'Título', 'Cliente', 'Prioridade', 'Situação', 'Aberto há', 'Técnico'],
                 linhas: rows.map((r) => [r.numero, r.titulo, r.cliente || '—', r.prioridade, r.status, `${diasEntre(isoData(r.data_abertura), hoje)} dias`, r.tecnico || 'sem técnico']),
@@ -242,14 +241,8 @@ const CONSULTAS = {
         descTecnico: 'as SUAS visitas preventivas (chamados de visita atribuídos a você) num período, ou só as atrasadas',
         parametros: { data_de: P.data('início (AAAA-MM-DD)'), data_ate: P.data('fim (AAAA-MM-DD)'), so_atrasadas: P.sim('só as atrasadas (data passada e não realizadas)') },
         async executar(db, t, p, hoje, ctx) {
-            const params = [t, t];
-            let filtro;
-            if (p.so_atrasadas) { filtro = " AND v.status IN ('agendada', 'chamado_aberto') AND v.data_prevista < ?"; params.push(hoje); }
-            else { const de = p.data_de || hoje, ate = p.data_ate || somaDias(de, 30); filtro = ' AND v.data_prevista BETWEEN ? AND ?'; params.push(de, ate); }
-            if (ehTecnico(ctx)) { filtro += ' AND ch.tecnico_id = ?'; params.push(meuId(ctx)); }
-            const rows = await db.dbAll(`SELECT v.contrato_id, c.nome AS cliente, v.data_prevista, v.status, v.chamado_id, COALESCE(ch.numero, ch.id) AS chamado, COALESCE(u.name, u.nome) AS tecnico
-                FROM contrato_visitas v LEFT JOIN clientes c ON c.id = v.cliente_id LEFT JOIN chamados ch ON ch.id = v.chamado_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
-                WHERE COALESCE(v.tenant_id, ?) = ? AND v.status <> 'cancelada'${filtro} ORDER BY v.data_prevista LIMIT 300`, params);
+            const de = p.data_de || hoje, ate = p.data_ate || somaDias(de, 30);
+            const rows = await ContratosDados.visitasParaPergunta(db, t, { soAtrasadas: p.so_atrasadas, hoje, de, ate, tecnicoId: ehTecnico(ctx) ? meuId(ctx) : undefined });
             const SIT = { agendada: 'agendada', chamado_aberto: 'chamado aberto', realizada: 'realizada' };
             return {
                 colunas: ['Contrato', 'Cliente', 'Prevista', 'Situação', 'Chamado', 'Técnico'],
@@ -268,11 +261,7 @@ const CONSULTAS = {
         parametros: { data_de: P.data('início (AAAA-MM-DD)'), data_ate: P.data('fim (AAAA-MM-DD)'), tecnico: P.texto('nome (ou parte) do técnico', 60) },
         async executar(db, t, p, hoje, ctx) {
             const de = p.data_de || hoje, ate = p.data_ate || somaDias(de, 6);
-            const params = [t, `${de}T00:00:00-03:00`, `${ate}T23:59:59-03:00`];
-            let extra = '';
-            if (ehTecnico(ctx)) { extra = ' AND a.tecnico_id = ?'; params.push(meuId(ctx)); } else if (p.tecnico) { extra = ` AND ${SEM_ACENTO_SQL('COALESCE(u.name, u.nome)')} LIKE ?`; params.push(like(p.tecnico)); }
-            const rows = await db.dbAll(`SELECT a.tecnico_id, COALESCE(u.name, u.nome) AS tecnico, a.inicio, a.fim, a.status FROM agenda_tecnico a LEFT JOIN usuarios u ON u.id = a.tecnico_id
-                WHERE COALESCE(a.tenant_id, 'tnt_default') = ? AND a.status IN ('agendado', 'em_andamento', 'concluido') AND a.inicio BETWEEN ? AND ?${extra} ORDER BY a.inicio LIMIT 2000`, params);
+            const rows = await Agenda.blocosParaPergunta(db, t, { de, ate, tecnicoId: ehTecnico(ctx) ? meuId(ctx) : undefined, nome: p.tecnico });
             const por = new Map();
             for (const r of rows) {
                 const k = r.tecnico || 'sem nome';
@@ -296,7 +285,7 @@ const CONSULTAS = {
         papeis: ['admin', 'superadmin', 'financeiro', 'tech'],
         parametros: { todos: P.sim('listar todos os produtos, não só os abaixo do mínimo') },
         async executar(db, t, p) {
-            const rows = await db.dbAll(`SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND excluido_em IS NULL LIMIT 5000`, [t]);
+            const rows = await Colecoes.inventarioDoTenant(db, t);
             const itens = rows.map((r) => (typeof r.dados === 'string' ? JSON.parse(r.dados) : r.dados || {}))
                 .filter((d) => String(d.status || 'ATIVO').toUpperCase() === 'ATIVO')
                 .filter((d) => p.todos || (Number(d.minStock) > 0 && Number(d.currentStock) <= Number(d.minStock)))
@@ -361,8 +350,7 @@ const CONSULTAS = {
         parametros: { data_ate: P.data('vence até (AAAA-MM-DD)') },
         async executar(db, t, p, hoje) {
             const ate = p.data_ate || somaDias(hoje, 60);
-            const rows = await db.dbAll(`SELECT r.nome, k.tipo, k.nome_outro, k.valida_ate FROM rh_certificacoes k JOIN rh_colaboradores r ON r.id = k.colaborador_id
-                WHERE COALESCE(k.tenant_id, ?) = ? AND r.situacao <> 'desligado' AND k.valida_ate IS NOT NULL AND k.valida_ate <= ? ORDER BY k.valida_ate LIMIT 300`, [t, t, ate]);
+            const rows = await CertificacoesDados.vencendoParaPergunta(db, t, ate);
             return {
                 colunas: ['Colaborador', 'Certificação', 'Válida até', 'Situação'],
                 linhas: rows.map((r) => { const v = isoData(r.valida_ate); const d = diasEntre(hoje, v); return [r.nome, r.tipo === 'outro' && r.nome_outro ? r.nome_outro : String(r.tipo || '').toUpperCase(), dataBr(v), d < 0 ? `vencida há ${-d} dias` : `vence em ${d} dias`]; }),
@@ -379,15 +367,8 @@ const CONSULTAS = {
         async executar(db, t, p, hoje, ctx) {
             const dia = p.data || hoje;
             const eu = meuId(ctx);
-            const blocos = await db.dbAll(`SELECT a.id, a.tipo, a.titulo, a.inicio, a.fim, a.status, a.chamado_id, COALESCE(ch.numero, ch.id) AS chamado, ch.prioridade, c.nome AS cliente
-                FROM agenda_tecnico a LEFT JOIN chamados ch ON ch.id = a.chamado_id LEFT JOIN clientes c ON c.id = ch.cliente_id
-                WHERE COALESCE(a.tenant_id, 'tnt_default') = ? AND a.tecnico_id = ? AND a.status <> 'cancelado' AND a.inicio BETWEEN ? AND ?
-                ORDER BY a.inicio LIMIT 100`, [t, eu, `${dia}T00:00:00-03:00`, `${dia}T23:59:59-03:00`]);
-            const soltos = await db.dbAll(`SELECT ch.id AS chamado_id, COALESCE(ch.numero, ch.id) AS chamado, ch.titulo, ch.prioridade, ch.status, c.nome AS cliente
-                FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id
-                WHERE COALESCE(ch.tenant_id, ?) = ? AND ch.tecnico_id = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.status NOT IN ('Resolvido', 'Fechado', 'Cancelado')
-                  AND NOT EXISTS (SELECT 1 FROM agenda_tecnico a WHERE a.chamado_id = ch.id AND a.tecnico_id = ? AND a.status IN ('agendado', 'em_andamento') AND a.fim >= ?)
-                ORDER BY CASE ch.prioridade WHEN 'Crítica' THEN 0 WHEN 'Alta' THEN 1 WHEN 'Média' THEN 2 ELSE 3 END, ch.data_abertura LIMIT 50`, [t, t, eu, eu, `${dia}T00:00:00-03:00`]);
+            const blocos = await Agenda.doDiaDoTecnico(db, t, eu, dia);
+            const soltos = await ChamadosDados.semHorarioDoTecnico(db, t, eu, `${dia}T00:00:00-03:00`);
             const hora = (v) => new Date(v).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
             const SIT = { agendado: 'agendado', em_andamento: 'em andamento', concluido: 'concluído' };
             const TIPO = { atendimento: 'Atendimento', visita: 'Visita preventiva', bloqueio: 'Bloqueio' };
@@ -418,19 +399,13 @@ const CONSULTAS = {
         parametros: { cliente: P.texto('nome (ou parte) do cliente', 80), dias: P.inteiro('últimos N dias', 1, 1825) },
         async executar(db, t, p, hoje, ctx) {
             if (!p.cliente) throw erro('PARAMETRO_INVALIDO', 'Diga o nome do cliente.');
-            const params = [t, t, like(p.cliente), like(p.cliente)];
-            let meu = '';
             // técnico: só clientes em que ele já atendeu (tem ou teve chamado atribuído a ele)
-            if (ehTecnico(ctx)) { meu = ' AND EXISTS (SELECT 1 FROM chamados x WHERE x.cliente_id = clientes.id AND x.tecnico_id = ?)'; params.push(meuId(ctx)); }
-            const clientes = await db.dbAll(`SELECT id, nome FROM clientes WHERE COALESCE(tenant_id, ?) = ?
-                AND (${SEM_ACENTO_SQL('nome')} LIKE ? OR ${SEM_ACENTO_SQL('fantasia')} LIKE ?)${meu} ORDER BY nome LIMIT 5`, params);
+            const clientes = await ClientesDados.porNomeParaPergunta(db, t, p.cliente, { tecnicoId: ehTecnico(ctx) ? meuId(ctx) : undefined });
             if (!clientes.length) return { colunas: ['Aviso'], linhas: [[ehTecnico(ctx) ? `Nenhum cliente seu com "${p.cliente}" no nome.` : `Nenhum cliente com "${p.cliente}" no nome.`]], totais: { clientes: 0 } };
             if (clientes.length > 1) return { colunas: ['Clientes encontrados'], linhas: clientes.map((c) => [c.nome]), totais: { clientes: clientes.length, observacao: 'Mais de um cliente: pergunte de novo com o nome completo.' } };
             const c = clientes[0];
             const desde = somaDias(hoje, -(p.dias || 365));
-            const rows = await db.dbAll(`SELECT ch.id, COALESCE(ch.numero, ch.id) AS numero, ch.titulo, ch.categoria, ch.status, ch.data_abertura, ch.data_conclusao, COALESCE(ch.qtd_reaberturas, 0) AS reaberturas, COALESCE(u.name, u.nome) AS tecnico
-                FROM chamados ch LEFT JOIN usuarios u ON u.id = ch.tecnico_id
-                WHERE ch.cliente_id = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.data_abertura >= ? ORDER BY ch.data_abertura DESC LIMIT 100`, [c.id, `${desde} 00:00:00`]);
+            const rows = await ChamadosDados.historicoDoCliente(db, c.id, `${desde} 00:00:00`);
             const aberto = (s) => !['Resolvido', 'Fechado', 'Cancelado'].includes(s);
             return {
                 colunas: ['Chamado', 'Aberto em', 'O que foi', 'Categoria', 'Situação', 'Concluído em', 'Técnico'],
@@ -448,12 +423,7 @@ const CONSULTAS = {
         async executar(db, t, p, hoje, ctx) {
             const de = p.data_de || somaDias(hoje, -29), ate = p.data_ate || hoje;
             const eu = meuId(ctx);
-            const rows = await db.dbAll(`SELECT ch.id, COALESCE(ch.numero, ch.id) AS numero, ch.titulo, c.nome AS cliente, COALESCE(ch.data_conclusao, ch.sla_resolvido_em, ch.updated_at) AS concluido,
-                    (SELECT COALESCE(SUM(a.horas_trabalhadas), 0) FROM agenda_tecnico a WHERE a.chamado_id = ch.id AND a.tecnico_id = ?) AS horas
-                FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id
-                WHERE COALESCE(ch.tenant_id, ?) = ? AND ch.tecnico_id = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.status IN ('Resolvido', 'Fechado')
-                  AND COALESCE(ch.data_conclusao, ch.sla_resolvido_em, ch.updated_at) BETWEEN ? AND ?
-                ORDER BY 5 DESC LIMIT 200`, [eu, t, t, eu, `${de} 00:00:00`, `${ate} 23:59:59`]);
+            const rows = await ChamadosDados.concluidosDoTecnico(db, t, eu, `${de} 00:00:00`, `${ate} 23:59:59`);
             const total = rows.reduce((s, r) => s + Number(r.horas || 0), 0);
             const h = (n) => `${String(Math.round(Number(n || 0) * 10) / 10).replace('.', ',')} h`;
             return {
@@ -470,8 +440,7 @@ const CONSULTAS = {
         papeis: ['tech'],
         parametros: {},
         async executar(db, t, p, hoje, ctx) {
-            const rows = await db.dbAll(`SELECT k.tipo, k.nome_outro, k.numero, k.valida_ate FROM rh_certificacoes k JOIN rh_colaboradores r ON r.id = k.colaborador_id
-                WHERE COALESCE(k.tenant_id, ?) = ? AND r.usuario_id = ? AND r.situacao <> 'desligado' ORDER BY k.valida_ate NULLS LAST LIMIT 50`, [t, t, meuId(ctx)]);
+            const rows = await CertificacoesDados.doUsuarioParaPergunta(db, t, meuId(ctx));
             const sit = (v) => { if (!v) return 'sem validade'; const d = diasEntre(hoje, v); return d < 0 ? `vencida há ${-d} dias` : d <= 30 ? `vence em ${d} dias` : 'em dia'; };
             return {
                 colunas: ['Certificação', 'Número', 'Válida até', 'Situação'],
@@ -504,7 +473,7 @@ function catalogoParaIA(papel) {
 /** Nomes de clientes citados na pergunta saem mascarados (a pergunta é digitada livremente). */
 async function nomesNaPergunta(db, tenant, pergunta) {
     const q = semAcento(pergunta);
-    const rows = await db.dbAll(`SELECT nome, fantasia FROM clientes WHERE COALESCE(tenant_id, ?) = ? LIMIT 5000`, [tenant, tenant]);
+    const rows = await ClientesDados.nomesParaBusca(db, tenant);
     const nomes = new Set();
     for (const r of rows) for (const n of [r.nome, r.fantasia]) if (n && n.length >= 4 && q.includes(semAcento(n))) nomes.add(n);
     return [...nomes];

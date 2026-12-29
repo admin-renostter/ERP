@@ -92,4 +92,52 @@ function abertosDoCliente(db, clienteId) {
     );
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listarDoTenant, buscar, doTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, paraIA, abertosDoCliente };
+/* ---------- leituras que o "Pergunte ao ERP" faz nos chamados (Fase 4.31, fatia 3b) ---------- */
+
+const { like, SEM_ACENTO_SQL } = require('../sqlBusca');
+
+/**
+ * Chamados nao resolvidos (ate 200), do mais antigo para o mais novo. `tecnicoId` (quando informado, mesmo nulo) limita aos
+ * chamados daquele tecnico; `abertoAte` e o corte da data de abertura ("2026-11-01 23:59:59").
+ */
+function abertosParaPergunta(db, tenant, { tecnicoId, prioridade, categoria, abertoAte, semTecnico } = {}) {
+    const params = [tenant, tenant];
+    let extra = '';
+    if (tecnicoId !== undefined) { extra += ' AND ch.tecnico_id = ?'; params.push(tecnicoId); }
+    if (prioridade) { extra += ' AND ch.prioridade = ?'; params.push(prioridade); }
+    if (categoria) { extra += ` AND ${SEM_ACENTO_SQL('ch.categoria')} LIKE ?`; params.push(like(categoria)); }
+    if (abertoAte) { extra += ' AND ch.data_abertura <= ?'; params.push(abertoAte); }
+    if (semTecnico) extra += ' AND ch.tecnico_id IS NULL';
+    return db.dbAll(`SELECT ch.id, COALESCE(ch.numero, ch.id) AS numero, ch.titulo, c.nome AS cliente, ch.prioridade, ch.status, ch.data_abertura, u.name AS tecnico
+        FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id LEFT JOIN usuarios u ON u.id = ch.tecnico_id
+        WHERE COALESCE(ch.tenant_id, ?) = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.status NOT IN ('Resolvido', 'Fechado', 'Cancelado')${extra}
+        ORDER BY ch.data_abertura LIMIT 200`, params);
+}
+
+/** Chamados abertos do tecnico que nao tem horario marcado na agenda a partir de `desde` (ate 50, os mais urgentes primeiro). */
+function semHorarioDoTecnico(db, tenant, tecnicoId, desde) {
+    return db.dbAll(`SELECT ch.id AS chamado_id, COALESCE(ch.numero, ch.id) AS chamado, ch.titulo, ch.prioridade, ch.status, c.nome AS cliente
+        FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id
+        WHERE COALESCE(ch.tenant_id, ?) = ? AND ch.tecnico_id = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.status NOT IN ('Resolvido', 'Fechado', 'Cancelado')
+          AND NOT EXISTS (SELECT 1 FROM agenda_tecnico a WHERE a.chamado_id = ch.id AND a.tecnico_id = ? AND a.status IN ('agendado', 'em_andamento') AND a.fim >= ?)
+        ORDER BY CASE ch.prioridade WHEN 'Crítica' THEN 0 WHEN 'Alta' THEN 1 WHEN 'Média' THEN 2 ELSE 3 END, ch.data_abertura LIMIT 50`, [tenant, tenant, tecnicoId, tecnicoId, desde]);
+}
+
+/** Chamados do cliente abertos a partir de `desde` (ate 100), do mais novo para o mais antigo. */
+function historicoDoCliente(db, clienteId, desde) {
+    return db.dbAll(`SELECT ch.id, COALESCE(ch.numero, ch.id) AS numero, ch.titulo, ch.categoria, ch.status, ch.data_abertura, ch.data_conclusao, COALESCE(ch.qtd_reaberturas, 0) AS reaberturas, COALESCE(u.name, u.nome) AS tecnico
+        FROM chamados ch LEFT JOIN usuarios u ON u.id = ch.tecnico_id
+        WHERE ch.cliente_id = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.data_abertura >= ? ORDER BY ch.data_abertura DESC LIMIT 100`, [clienteId, desde]);
+}
+
+/** Chamados resolvidos ou fechados do tecnico no periodo (ate 200), com as horas registradas na agenda. */
+function concluidosDoTecnico(db, tenant, tecnicoId, de, ate) {
+    return db.dbAll(`SELECT ch.id, COALESCE(ch.numero, ch.id) AS numero, ch.titulo, c.nome AS cliente, COALESCE(ch.data_conclusao, ch.sla_resolvido_em, ch.updated_at) AS concluido,
+            (SELECT COALESCE(SUM(a.horas_trabalhadas), 0) FROM agenda_tecnico a WHERE a.chamado_id = ch.id AND a.tecnico_id = ?) AS horas
+        FROM chamados ch LEFT JOIN clientes c ON c.id = ch.cliente_id
+        WHERE COALESCE(ch.tenant_id, ?) = ? AND ch.tecnico_id = ? AND COALESCE(ch.deleted, 0) = 0 AND ch.status IN ('Resolvido', 'Fechado')
+          AND COALESCE(ch.data_conclusao, ch.sla_resolvido_em, ch.updated_at) BETWEEN ? AND ?
+        ORDER BY 5 DESC LIMIT 200`, [tecnicoId, tenant, tenant, tecnicoId, de, ate]);
+}
+
+module.exports = { COLUNAS_EDITAVEIS, listarDoTenant, buscar, doTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, paraIA, abertosDoCliente, abertosParaPergunta, semHorarioDoTecnico, historicoDoCliente, concluidosDoTecnico };
