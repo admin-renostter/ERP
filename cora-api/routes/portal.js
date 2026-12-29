@@ -359,6 +359,39 @@ router.get('/tickets/:id/location', portalAuthMiddleware, asyncHandler(async (re
     return res.json({ success: true, data: result });
 }));
 
+// Reagendamento da visita (cliente): propor, aceitar/recusar o pedido do tecnico ou cancelar o proprio pedido.
+// A regra fica em services/chamados/reagendamento.js, que so enxerga chamados do cliente logado.
+const reagendamento = () => require('../services/chamados/reagendamento');
+const ctxCliente = (req) => ({
+    tenantId: (req.portalCliente && req.portalCliente.tenant_id) || req.tenantId || 'tnt_default',
+    clienteId: req.portalUser.cliente_id,
+    nome: req.portalUser.nome || (req.portalCliente && (req.portalCliente.fantasia || req.portalCliente.nome)) || 'Cliente',
+    papel: 'cliente',
+});
+const rotaReagendamento = (fn) => asyncHandler(async (req, res) => {
+    try {
+        return res.json({ success: true, data: await fn(req, ctxCliente(req)) });
+    } catch (e) {
+        const s = e.status || 500;
+        if (s >= 500) console.error('[portal] reagendamento falhou:', e);
+        return res.status(s).json({ success: false, error: s >= 500 ? 'Não foi possível concluir agora. Tente de novo.' : e.message, code: s >= 500 ? undefined : e.code });
+    }
+});
+router.get('/tickets/:id/reagendamento', portalAuthMiddleware, rotaReagendamento((req, ctx) => reagendamento().doChamado(db, ctx, req.params.id)));
+router.post('/tickets/:id/reagendamento', portalAuthMiddleware, rotaReagendamento((req, ctx) => {
+    const b = req.body || {};
+    return reagendamento().propor(db, ctx, { chamadoId: req.params.id, inicio: b.inicio, fim: b.fim, motivo: b.motivo });
+}));
+router.post('/reagendamentos/:pid/responder', portalAuthMiddleware, rotaReagendamento((req, ctx) => {
+    const b = req.body || {};
+    if (typeof b.aceitar !== 'boolean') throw Object.assign(new Error('Informe aceitar: true ou false.'), { status: 400, code: 'ACEITAR' });
+    return reagendamento().responder(db, ctx, { id: req.params.pid, aceitar: b.aceitar, motivo: b.motivo, contraproposta: b.contraproposta });
+}));
+router.post('/reagendamentos/:pid/cancelar', portalAuthMiddleware, rotaReagendamento((req, ctx) => {
+    const b = req.body || {};
+    return reagendamento().cancelar(db, ctx, { id: req.params.pid, motivo: b.motivo });
+}));
+
 router.post('/tickets', portalAuthMiddleware, validate(schemas.portalTicket), asyncHandler(async (req, res) => {
     const { titulo, descricao, categoria, prioridade, equipamento_id } = req.body;
     const result = await PortalService.createTicket(req.portalUser.id, {
