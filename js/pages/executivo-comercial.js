@@ -104,8 +104,8 @@
     if ($('exAte').value) q.push('ate=' + $('exAte').value);
     if (funil) q.push('funil=' + encodeURIComponent(funil));
     $('coKpis').innerHTML = '<div class="ex-kpi"><div class="r">Carregando…</div></div>';
-    fetch('/api/executivo/comercial' + (q.length ? '?' + q.join('&') : '')).then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.success) throw new Error(j.error || 'Falhou'); carregado = true; render(j.data); })
+    Http.get('/api/executivo/comercial' + (q.length ? '?' + q.join('&') : ''))
+      .then(function (j) { carregado = true; render(j.data); })
       .catch(function (e) { $('coKpis').innerHTML = ''; $('coAvisos').innerHTML = '<div class="ex-aviso">Não foi possível carregar o painel comercial: ' + esc(e.message) + '</div>'; });
   }
 

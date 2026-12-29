@@ -45,7 +45,7 @@
   }
 
   function carregar() {
-    fetch('/api/auth/2fa/equipe').then(function (r) { return r.json(); }).then(function (j) {
+    Http.get('/api/auth/2fa/equipe').then(function (j) {
       mapa = {};
       ((j && j.data) || []).forEach(function (u) { if (u.email) mapa[u.email] = u; });
       anotar();
@@ -57,10 +57,9 @@
     if (!b) return;
     if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = 'Confirmar?'; return; }
     b.disabled = true;
-    fetch('/api/auth/2fa/redefinir/' + encodeURIComponent(b.getAttribute('data-2fa-redefinir')), { method: 'POST' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { b.textContent = j && j.success ? 'Redefinido' : (j.error || 'Falhou'); setTimeout(carregar, 600); })
-      .catch(function () { b.textContent = 'Falhou'; });
+    Http.post('/api/auth/2fa/redefinir/' + encodeURIComponent(b.getAttribute('data-2fa-redefinir')))
+      .then(function () { b.textContent = 'Redefinido'; setTimeout(carregar, 600); })
+      .catch(function (e) { b.textContent = (e && e.message) || 'Falhou'; });
   });
 
   function iniciar() {
