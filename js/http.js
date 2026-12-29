@@ -71,8 +71,18 @@
         return url + (url.indexOf('?') >= 0 ? '&' : '?') + partes.join('&');
     }
 
+    // Token da sessao: pelo auth (telas que carregam js/auth.js) ou direto da sessao guardada (telas que so
+    // carregam js/api-auth.js, como Cotacoes e Despacho). Assim o Http funciona nas duas e trata o 401 nas duas.
     function cabecalhoDeSessao() {
-        try { return (root.auth && root.auth.authHeader && root.auth.authHeader()) || {}; } catch (_) { return {}; }
+        try {
+            var h = root.auth && root.auth.authHeader && root.auth.authHeader();
+            if (h && h.Authorization) return h;
+        } catch (_) { /* segue para a sessao guardada */ }
+        try {
+            var s = JSON.parse(root.sessionStorage.getItem(CHAVE_SESSAO) || 'null');
+            if (s && s.accessToken) return { Authorization: 'Bearer ' + s.accessToken };
+        } catch (_) { /* sem sessao */ }
+        return {};
     }
 
     function requisitar(metodo, url, corpo, opcoes) {

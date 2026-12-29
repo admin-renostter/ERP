@@ -32,9 +32,7 @@ function initSidebar() {
 }
 
 async function api(path) {
-  const r = await fetch(BASE + path);
-  const j = await r.json();
-  if (!j.success) throw new Error(j.error);
+  const j = await Http.get(BASE + path);
   return j.data;
 }
 

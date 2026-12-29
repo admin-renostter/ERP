@@ -46,9 +46,7 @@ function initMap() {
 
 async function loadAll() {
   try {
-    const r = await fetch(BASE + '/tecnico/localizacao?since=120');
-    const j = await r.json();
-    if (!j.success) throw new Error(j.error);
+    const j = await Http.get(BASE + '/tecnico/localizacao?since=120');
 
     allLocations = j.data || [];
     renderList();

@@ -20,9 +20,7 @@ function initSidebar() {
 
 async function loadHistorico() {
   try {
-    const r = await fetch(`${BASE}/equipamentos/${equipId}/historico`);
-    const j = await r.json();
-    if (!j.success) throw new Error(j.error);
+    const j = await Http.get(`${BASE}/equipamentos/${equipId}/historico`);
 
     const d = j.data;
     renderEquipamento(d.equipamento);
