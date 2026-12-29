@@ -18,7 +18,10 @@ const Auditoria = require('./auditoria');
 const { renderContract } = require('./PdfGenerator');
 const signature = require('../infra/signature');
 const email = require('../infra/email');
-const ContratoManager = require('./contratos/ContratoManager');
+const { ContratoManager } = require('./contratos/ContratoManager');
+// buscar() e metodo de instancia; a instancia e criada no primeiro uso (nao ao carregar o modulo).
+let contratoManager = null;
+const gerenteDeContratos = () => (contratoManager = contratoManager || new ContratoManager());
 
 /**
  * Cria log de auditoria para o fluxo.
@@ -77,7 +80,7 @@ async function sendForSignature(contractId, opts = {}) {
     } = opts;
 
     // 1. Busca contrato
-    const contrato = await ContratoManager.buscar(contractId);
+    const contrato = await gerenteDeContratos().buscar(contractId);
     if (!contrato) {
         return { success: false, error: 'Contrato não encontrado' };
     }
@@ -212,7 +215,7 @@ async function processWebhook(envelopeId, payload) {
         // 4. Envia e-mail de confirmação
         try {
             // Pega o cliente
-            const contrato = await ContratoManager.buscar(contractId);
+            const contrato = await gerenteDeContratos().buscar(contractId);
             if (contrato) {
                 // Aqui precisaríamos do email do cliente — pega do primeiro signatário
                 const firstSigner = envelope.signers_history[0]?.user;

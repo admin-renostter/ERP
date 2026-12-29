@@ -10,7 +10,8 @@
  */
 const { dbGet, dbAll, dbRun, close } = require('../database');
 const { runWithTenant, dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareDb');
-const ContratoManager = require('../services/contratos/ContratoManager');
+const { ContratoManager } = require('../services/contratos/ContratoManager');
+const contratoManager = new ContratoManager();
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -127,12 +128,12 @@ function assertEq(a, b, msg) { if (a !== b) throw new Error(`${msg || 'eq'}: got
         );
 
         const foundByOwnTenant = await runWithTenant({ tenantId: TENANT_A, isSuperadmin: false }, async () => {
-            return await ContratoManager.buscar(CONTRATO_A);
+            return await contratoManager.buscar(CONTRATO_A);
         });
         assert(foundByOwnTenant, 'tenant A deveria conseguir buscar o próprio contrato');
 
         const leaked = await runWithTenant({ tenantId: TENANT_A, isSuperadmin: false }, async () => {
-            return await ContratoManager.buscar(CONTRATO_B);
+            return await contratoManager.buscar(CONTRATO_B);
         });
         assertEq(leaked, null, 'tenant A NÃO deveria conseguir buscar (e enviar p/ assinatura) o contrato de B');
     });
