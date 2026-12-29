@@ -30,15 +30,8 @@
         init();
 
         async function fetchApi(path, method = 'GET', body = null) {
-            const opts = { method, headers: { 'Content-Type': 'application/json' } };
-            if (body) opts.body = JSON.stringify(body);
             try {
-                const r = await fetch(`${API_URL}${path}`, opts);
-                if (!r.ok) {
-                    const err = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
-                    throw new Error(err.error || err.message || `Erro ${r.status}`);
-                }
-                return r.json();
+                return await Http.requisitar(method, `${API_URL}${path}`, body || undefined);
             } catch (e) {
                 console.error(`[API Error] ${method} ${path}:`, e.message);
                 throw e;
