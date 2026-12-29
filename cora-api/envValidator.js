@@ -165,6 +165,12 @@ function validateEnv() {
         }
     }
 
+    // Producao roda so Postgres (conferido na VPS em 29/12/2026). Subir em producao com SQLite
+    // (ou sem DB_DRIVER, que cai no padrao sqlite) abriria um banco vazio, longe dos dados reais.
+    if (isProd && dbDriver === 'sqlite') {
+        missing.push('DB_DRIVER=sqlite (ou vazio) em produção — a produção roda só Postgres. Defina DB_DRIVER=postgres e a DATABASE_URL');
+    }
+
     if (dbDriver === 'postgres') {
         const hasUrl = !!process.env.DATABASE_URL;
         const hasParts = !!(process.env.PGHOST && process.env.PGUSER && process.env.PGPASSWORD && process.env.PGDATABASE);
