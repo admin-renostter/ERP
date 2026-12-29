@@ -38,7 +38,7 @@ const rota = (fn) => async (req, res) => {
 
 router.post('/:id/status', ESCREVER, rota((req, ctx) => {
     const b = req.body || {};
-    return Ciclo.mudarStatus(db, ctx, { id: req.params.id, para: b.status, statusVisto: b.statusVisto, retornoPrevisto: b.retornoPrevisto, peca: b.peca, origem: 'api' });
+    return Ciclo.mudarStatus(db, ctx, { id: req.params.id, para: b.status, statusVisto: b.statusVisto, retornoPrevisto: b.retornoPrevisto, peca: b.peca, motivoEspera: b.motivoEspera, origem: 'api' });
 }));
 router.post('/:id/peca', ESCREVER, rota((req, ctx) => {
     const b = req.body || {};

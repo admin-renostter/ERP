@@ -99,15 +99,20 @@
 
     /**
      * Pede ao servidor para mudar o status do chamado (PR 3.4). Ele confere a tabela de transicoes, avisa se alguem mexeu
-     * antes (statusVisto), registra a auditoria e publica o fato "chamado resolvido". Nunca lanca. Devolve:
+     * antes (statusVisto), registra a auditoria e publica o fato "chamado resolvido". extra = { retornoPrevisto, peca }
+     * vale para "Aguardando Peça" (a data e obrigatoria no servidor). Nunca lanca. Devolve:
      *   { ok: true, semMudanca, dados }                                   o servidor mudou (ou o chamado ja estava la)
      *   { ok: false, bloqueado: true, codigo, mensagem, statusAtual }     o servidor recusou: a tela nao muda nada
      *   { ok: false, bloqueado: false, motivo }                           sem rede, sem sessao, chamado so local ou erro
      *                                                                     do servidor: a tela segue pelo caminho antigo
      */
-    function mudarStatus(id, para, statusVisto) {
+    function mudarStatus(id, para, statusVisto, extra) {
         var corpo = { status: para };
         if (statusVisto) corpo.statusVisto = statusVisto;
+        // "Aguardando Peça": o servidor exige a data prevista de retorno da peça (e aceita o nome da peça)
+        if (extra && extra.retornoPrevisto) corpo.retornoPrevisto = extra.retornoPrevisto;
+        if (extra && extra.peca) corpo.peca = extra.peca;
+        if (extra && extra.motivoEspera) corpo.motivoEspera = extra.motivoEspera; // aprovacao de orcamento/pecas: sem data de peca
         var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
         return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/status', { method: 'POST', headers: cab, body: JSON.stringify(corpo) })
             .then(function (r) {
@@ -176,9 +181,49 @@
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
 
+    /**
+     * Espera por peca do chamado (PR F2): a data prevista de retorno em aberto e o historico. Nunca lanca. Devolve:
+     *   { ok: true, aberta, historico }   aberta e null quando o chamado nao aguarda peca
+     *   { ok: false }                     sem rede, sem permissao ou erro: a tela simplesmente nao mostra o cartao
+     */
+    function esperaPeca(id) {
+        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/peca', { headers: cabecalhos() })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (j) {
+                if (!j || j.success === false || !j.data) return { ok: false };
+                return { ok: true, aberta: j.data.aberta || null, historico: j.data.historico || [] };
+            })
+            .catch(function () { return { ok: false }; });
+    }
+
+    /**
+     * Troca a data prevista de retorno (e a peca) de um chamado que ja aguarda peca. Nunca lanca. Devolve:
+     *   { ok: true, espera }                                          o servidor gravou e auditou
+     *   { ok: false, bloqueado: true, codigo, mensagem, statusAtual } o servidor recusou (data invalida, nao aguarda peca...)
+     *   { ok: false, bloqueado: false, motivo }                       sem rede, sem sessao ou erro do servidor
+     */
+    function trocarRetornoPeca(id, retornoPrevisto, peca) {
+        var corpo = { retornoPrevisto: retornoPrevisto };
+        if (peca) corpo.peca = peca;
+        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
+        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/peca', { method: 'POST', headers: cab, body: JSON.stringify(corpo) })
+            .then(function (r) {
+                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
+            })
+            .then(function (x) {
+                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) return { ok: true, espera: (x.j.data || {}).espera || null };
+                var j = x.j || {};
+                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
+                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou a nova data.', statusAtual: j.statusAtual || null };
+                }
+                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
+            })
+            .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
+    }
+
     function _limparCache() { cache = Object.create(null); }
 
-    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, abrirRetorno: abrirRetorno, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
+    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
     root.ChamadosApi = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

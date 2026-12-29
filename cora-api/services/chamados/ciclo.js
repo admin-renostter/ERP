@@ -41,6 +41,8 @@ const ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
 const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'retorno_chamado', 'excluir_chamado', 'retorno_peca_chamado'];
 const RETORNAVEL = ['Resolvido', 'Fechado'];
 const ESPERA = 'Aguardando Peça';
+// A tela mapeia "Aprovação de orçamento" e "Aprovação de peças" para o mesmo status do banco; nelas não há peça a esperar.
+const MOTIVO_APROVACAO = 'aprovacao';
 
 function erro(status, mensagem, codigo, extra) {
     return Object.assign(new Error(mensagem), { status, code: codigo }, extra || {});
@@ -93,6 +95,8 @@ async function publicarResolvido(db, ctx, ch, { origem, em }) {
  * Muda o status de um chamado seguindo a tabela de transicoes.
  * p = { id, para, statusVisto?, origem?, retornoPrevisto?, peca? }. Devolve { chamado, de, para, semMudanca, sla, espera? }.
  * Para "Aguardando Peça" a data prevista de retorno da peça (retornoPrevisto) é obrigatória: sem ela, 400 e nada muda.
+ * Exceção: motivoEspera = 'aprovacao' (aguardando aprovação de orçamento ou de peças, não falta de peça) dispensa a data
+ * e não abre espera por peça.
  * Já aguardando peça, mandar o mesmo status com uma nova retornoPrevisto troca a data (fica na auditoria).
  */
 async function mudarStatus(db, ctx, p) {
@@ -117,7 +121,8 @@ async function mudarStatus(db, ctx, p) {
     }
 
     // a data da peça é conferida antes de gravar qualquer coisa: sem ela o chamado não vai para "Aguardando Peça"
-    const retornoPeca = para === ESPERA ? EsperaPeca.validarRetorno(p.retornoPrevisto) : null;
+    const semData = para === ESPERA && p.motivoEspera === MOTIVO_APROVACAO;
+    const retornoPeca = para === ESPERA && !semData ? EsperaPeca.validarRetorno(p.retornoPrevisto) : null;
     const agora = new Date();
     const sets = ['status = ?', 'updated_at = CURRENT_TIMESTAMP'];
     const params = [para];
@@ -137,7 +142,7 @@ async function mudarStatus(db, ctx, p) {
     if (!r || !r.changes) throw erro(409, 'O chamado foi alterado por outra pessoa. Atualize a tela e tente de novo.', 'CONFLITO');
 
     let espera = null;
-    if (para === ESPERA) {
+    if (para === ESPERA && !semData) {
         try {
             espera = await EsperaPeca.abrir(db, ctx, ch, { peca: p.peca, retornoPrevisto: retornoPeca, origem: (p && p.origem) || 'api' });
         } catch (e) {
@@ -309,4 +314,4 @@ async function historico(db, ctx, id) {
     return linhas.map((l) => ({ em: l.created_at, acao: l.acao, usuarioId: l.user_id, usuarioNome: l.user_name, detalhes: json(l.detalhes_json) }));
 }
 
-module.exports = { mudarStatus, atualizarRetornoPeca, esperaDoChamado, transferir, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };
+module.exports = { MOTIVO_APROVACAO, mudarStatus, atualizarRetornoPeca, esperaDoChamado, transferir, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };

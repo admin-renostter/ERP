@@ -51,6 +51,9 @@ test('travas no codigo: ciclo, rotas, app tecnico e migracao falam da espera por
     assert.match(rotas, /router\.post\('\/:id\/peca'/);
     assert.match(rotas, /router\.get\('\/:id\/peca'/);
     assert.match(rotas, /retornoPrevisto: b\.retornoPrevisto/);
+    assert.match(rotas, /motivoEspera: b\.motivoEspera/, 'a rota repassa o motivo da espera');
+    assert.match(ciclo, /const semData = para === ESPERA && p\.motivoEspera === MOTIVO_APROVACAO;/, 'so aprovacao dispensa a data');
+    assert.match(ciclo, /MOTIVO_APROVACAO = 'aprovacao'/);
     const campo = ler('services', 'campo', 'CampoService.js');
     assert.match(campo, /EsperaPeca\.validarRetorno\(a\.retornoPrevisto/);
     assert.match(campo, /EsperaPeca\.encerrar\(/);

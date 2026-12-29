@@ -283,3 +283,23 @@ test('routes/crm.js: usa ChamadosDados e nao tem mais SQL da tabela chamados', (
     const sql = src.split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).filter((l) => /FROM chamados|INTO chamados|UPDATE chamados/.test(l));
     assert.deepEqual(sql, []);
 });
+
+test('PATCH /chamados/:id: sair de "Aguardando Peça" por esta rota (telas antigas) encerra a espera por peça aberta', async () => {
+    banco = bancoDoPatch(atualPadrao({ status: 'Aguardando Peça' }));
+    const r = await chamar('PATCH', '/chamados/ch_1', { status: 'Em Andamento' });
+    assert.equal(r.status, 200);
+    const enc = banco.escritas(/^UPDATE chamado_espera_peca SET encerrada_em/);
+    assert.equal(enc.length, 1);
+    assert.equal(enc[0].p.length, 2);
+    assert.equal(enc[0].p[0], 'ch_1', 'a espera do proprio chamado');
+    assert.match(enc[0].sql, /WHERE chamado_id = \? AND tenant_id = \? AND encerrada_em IS NULL/);
+});
+
+test('PATCH /chamados/:id: continuar em "Aguardando Peça" ou entrar nele por esta rota nao mexe na espera por peça', async () => {
+    banco = bancoDoPatch(atualPadrao({ status: 'Aguardando Peça' }));
+    await chamar('PATCH', '/chamados/ch_1', { status: 'Aguardando Peça', descricao: 'nova' });
+    assert.deepEqual(banco.escritas(/chamado_espera_peca/), []);
+    banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento' }));
+    await chamar('PATCH', '/chamados/ch_1', { status: 'Aguardando Peça' });
+    assert.deepEqual(banco.escritas(/chamado_espera_peca/), []);
+});

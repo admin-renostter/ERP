@@ -21,6 +21,7 @@ const { dbRun } = db;
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
 const Ciclo = require('../services/chamados/ciclo');
+const EsperaPeca = require('../services/chamados/esperaPeca');
 const ClientesDados = require('../services/clientes/clientesDados');
 const ComentariosDados = require('../services/chamados/comentariosDados');
 const ChamadosDados = require('../services/chamados/chamadosDados');
@@ -405,6 +406,8 @@ router.patch('/chamados/:id', ESCREVER, async (req, res) => {
         }
         if (!(await ChamadosDados.atualizar(db, id, alteracoes))) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
         if (c.status && c.status !== atual.status) await audit(req, 'status_chamado', 'chamado', id, { de: atual.status, para: c.status });
+        // Saiu de "Aguardando Peça" por esta rota (telas antigas): a espera por peça aberta acaba junto
+        if (c.status && c.status !== atual.status && atual.status === 'Aguardando Peça') await EsperaPeca.encerrar(db, tenantOf(req), id);
         // Fase 3.2: resolver pela tela tambem publica o fato (antes so o legado e o app do tecnico publicavam),
         // entao a visita do contrato fecha e o relatorio PMOC sai. publicar() nunca lanca.
         if (resolvendo) {
