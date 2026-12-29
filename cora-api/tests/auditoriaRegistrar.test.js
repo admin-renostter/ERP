@@ -78,7 +78,7 @@ function colunasDaTabela(arquivo) {
 
 test('as colunas que o registrar grava existem em logs_auditoria (PostgreSQL e SQLite)', () => {
     assert.ok(A.COLUNAS_INSERT.length >= 9);
-    for (const arquivo of ['schema-postgres.sql', 'database.js']) {
+    for (const arquivo of ['schema-postgres.sql', 'db/sqliteSchema.js']) {
         const reais = colunasDaTabela(arquivo);
         for (const c of A.COLUNAS_INSERT) assert.ok(reais.includes(c), `${arquivo}: coluna "${c}" nao existe`);
     }
