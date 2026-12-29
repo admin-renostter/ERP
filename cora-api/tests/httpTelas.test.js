@@ -56,6 +56,11 @@ const MIGRADAS = {
     'ia-pergunte.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
     'agenda.js': [/Http\.requisitar\(metodo \|\| 'GET', '\/api\/agenda' \+ url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
     'seguranca.js': [/Http\.requisitar\(corpo \? 'POST' : 'GET', '\/api\/auth\/2fa' \+ url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    // 5.14 (lote 7): perguntas do tecnico, dashboard do tecnico, etiquetas e bancos
+    'tech-pergunte.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'tech__dashboard.js': [/const lista = \(await Http\.get\('\/api\/rh\/minhas-certificacoes'\)\)\.data \|\| \[\];/],
+    'admin__etiquetas-equipamentos.js': [/Http\.requisitar\(metodo \|\| 'GET', BASE \+ caminho, corpo\);\s+return j\.data;/, /chamar\('\/equipamentos\/etiquetas', 'POST', \{ ids: ids \}\)/],
+    'admin__bancos.js': [/return await Http\.requisitar\(method, `\$\{API_URL\}\$\{path\}`, body \|\| undefined\);/, /catch \(e\) \{\r?\n\s+console\.error\(`\[API Error\] \$\{method\} \$\{path\}:`, e\.message\);\r?\n\s+throw e;/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).

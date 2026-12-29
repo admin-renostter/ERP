@@ -11,10 +11,8 @@
   }
   function msg(t, erro) { var m = $('msg'); m.textContent = t || ''; m.className = 'et-msg no-print' + (erro ? ' erro' : ''); }
 
-  async function chamar(caminho, opts) {
-    var r = await fetch(BASE + caminho, opts);
-    var j = await r.json().catch(function () { return {}; });
-    if (!r.ok || !j.success) throw new Error(j.error || 'Não foi possível concluir.');
+  async function chamar(caminho, metodo, corpo) {
+    var j = await Http.requisitar(metodo || 'GET', BASE + caminho, corpo);
     return j.data;
   }
 
@@ -52,7 +50,7 @@
     $('btnGerar').disabled = true;
     try {
       msg('Gerando etiquetas…');
-      var dados = await chamar('/equipamentos/etiquetas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids }) });
+      var dados = await chamar('/equipamentos/etiquetas', 'POST', { ids: ids });
       $('folha').innerHTML = dados.map(function (d) {
         return '<div class="et-etq"><img src="' + esc(d.png) + '" alt="QR ' + esc(d.etiqueta) + '" />'
           + '<div class="info"><div class="cod">' + esc(d.etiqueta) + '</div>' + esc(d.cliente) + '<br>' + esc((d.marca + ' ' + d.modelo).trim())

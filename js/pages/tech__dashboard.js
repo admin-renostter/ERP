@@ -77,9 +77,7 @@
 // RH Fase 4: certificações do próprio técnico (somente leitura)
 (async function minhasCertificacoes() {
     try {
-        const res = await fetch('/api/rh/minhas-certificacoes', { headers: auth.authHeader() });
-        if (!res.ok) return;
-        const lista = (await res.json()).data || [];
+        const lista = (await Http.get('/api/rh/minhas-certificacoes')).data || [];
         if (!lista.length) return;
         const cor = { valida: 'var(--green)', vencendo: 'var(--orange)', vencida: 'var(--red)' };
         const rot = { valida: 'Válida', vencendo: 'Vence em breve', vencida: 'Vencida' };
