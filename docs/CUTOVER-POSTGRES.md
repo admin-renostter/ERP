@@ -166,15 +166,17 @@ Se P95 ficar > 50ms, verificar:
 #    - "[DB] Driver: POSTGRES" deve aparecer no boot
 #    - Ausência de "[Postgres] Erro inesperado no pool"
 #    - Smoke via curl nos endpoints principais (/api/cobrancas, /api/approvals/pending)
-# 5. Manter DB_DRIVER=sqlite como rollback (só trocar o .env e reiniciar)
+# 5. Rollback: não há volta para SQLite em produção (desde a Fase 5.9 o servidor recusa subir assim). Ver "Rollback" abaixo.
 ```
 
-### Rollback instantâneo (se algo der errado)
+### Rollback (se algo der errado)
+
+> **Atualização (29/12/2026, Fase 5.9):** o rollback para SQLite acabou. A produção roda só Postgres e o `envValidator` recusa o boot com `DB_DRIVER=sqlite` (ou vazio) em produção.
 
 ```bash
-# Editar .env de produção:
-DB_DRIVER=sqlite
-# Reiniciar node. Volta pro SQLite em <30s.
+# 1. Problema no código: reverter o commit com defeito no main e rodar o workflow "Deploy to VPS".
+# 2. Problema nos dados: restaurar o backup do Postgres (container erp-backup) e subir o app de novo.
+# Nunca definir DB_DRIVER=sqlite no .env de produção: o servidor não sobe.
 ```
 
 ---
