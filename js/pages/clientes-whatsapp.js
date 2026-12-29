@@ -35,9 +35,9 @@
     box.textContent = 'WhatsApp: carregando…';
     info.appendChild(box);
     var id = atual;
-    fetch('/api/mensagens/clientes/' + encodeURIComponent(id) + '/whatsapp').then(function (r) { return r.json(); })
-      .then(function (j) { if (j.success) bloco(j.data); else box.textContent = 'WhatsApp: ' + (j.error || 'indisponível'); })
-      .catch(function () { box.textContent = 'WhatsApp: indisponível.'; });
+    Http.get('/api/mensagens/clientes/' + encodeURIComponent(id) + '/whatsapp')
+      .then(function (j) { bloco(j.data); })
+      .catch(function (e) { box.textContent = 'WhatsApp: ' + ((e && e.message) || 'indisponível.'); });
   }
 
   document.addEventListener('click', function (ev) {
@@ -46,10 +46,10 @@
     var sim = b.getAttribute('data-whats') === '1';
     if (sim && b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = 'Confirmo que o cliente autorizou'; return; }
     b.disabled = true;
-    fetch('/api/mensagens/clientes/' + encodeURIComponent(atual) + '/whatsapp', { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ autorizado: sim, origem: 'confirmado pela equipe na ficha do cliente' }) })
-      .then(function (r) { return r.json(); }).then(function (j) { if (j.success) bloco(j.data); else { b.disabled = false; b.textContent = j.error || 'Falhou'; } })
-      .catch(function () { b.disabled = false; });
+    Http.patch('/api/mensagens/clientes/' + encodeURIComponent(atual) + '/whatsapp',
+      { autorizado: sim, origem: 'confirmado pela equipe na ficha do cliente' })
+      .then(function (j) { bloco(j.data); })
+      .catch(function (e) { b.disabled = false; b.textContent = (e && e.message) || 'Falhou'; });
   });
 
   function iniciar() {

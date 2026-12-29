@@ -73,6 +73,8 @@ function medir() {
     migracoesVersionadas: fs.existsSync(path.join(API, 'db', 'migracoes')) ? fs.readdirSync(path.join(API, 'db', 'migracoes')).filter((f) => f.endsWith('.sql')).length : 0,
     arquivosDeTeste: arquivos(path.join(API, 'tests'), ['.test.js']).length,
     telasTotal: telas.length,
+    // Fase 5.3: telas que ja usam a camada unica de chamadas (js/http.js). Sobe a cada tela migrada; o fetch direto cai.
+    telasQueUsamHttp: telas.filter((f) => /\bHttp\.(get|post|put|patch|del|requisitar)\(/.test(ler(f))).length,
   };
   return { indicadores, informativos };
 }

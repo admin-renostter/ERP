@@ -1,0 +1,147 @@
+/**
+ * js/http.js — camada unica de chamadas a API do sistema (Fase 5.3 do plano de melhoria continua).
+ *
+ * Antes, cada tela fazia o seu proprio fetch: 74 arquivos, 143 chamadas, so 13 tratavam sessao vencida (401) e 18 nunca
+ * olhavam se a resposta deu certo. Quem tinha token vencido via tela vazia ou botao "que nao faz nada".
+ *
+ * O que esta camada faz, igual para todas as telas:
+ *   - manda o token da sessao (auth.authHeader) e o corpo em JSON (FormData passa direto);
+ *   - corta chamadas que demoram demais (padrao 20 s) em vez de deixar a tela esperando;
+ *   - devolve sempre o corpo ja lido, ou rejeita com um ErroHttp que diz o que aconteceu (status, code, message);
+ *   - trata 200 com { success: false } como erro, porque as rotas do servidor respondem assim;
+ *   - sessao vencida (401 com token enviado): limpa a sessao e volta para o login, uma unica vez.
+ *     O 401 do proprio login (senha errada, sem token) NAO derruba nada: chega como ErroHttp normal.
+ *
+ * Uso nas telas:
+ *   Http.get('/api/rotinas').then(function (j) { ... }).catch(function (e) { mostrar(e.message); });
+ *   Http.post('/api/x', { a: 1 });  Http.patch(url, corpo);  Http.put(url, corpo);  Http.del(url);
+ *   Opcoes (ultimo argumento): { consulta: {q: 1}, cabecalhos: {}, tempoMs: 5000, semSessao: true }.
+ *   semSessao: true = nao envia token e nao trata 401 como sessao vencida (telas publicas e login).
+ */
+(function (root) {
+    'use strict';
+
+    var TEMPO_PADRAO_MS = 20000;
+    var CHAVE_SESSAO = 'rcrm_session';
+
+    function ErroHttp(mensagem, status, code, corpo) {
+        var e = new Error(mensagem);
+        e.name = 'ErroHttp';
+        e.status = status;   // 0 quando nem chegou ao servidor
+        e.code = code;       // codigo do servidor ou FALHA_REDE / TEMPO_ESGOTADO / SESSAO / SEM_PERMISSAO / ERRO
+        e.corpo = corpo;     // corpo JSON da resposta, quando houve
+        return e;
+    }
+
+    function sessaoAtiva() {
+        try { return !!(root.sessionStorage && root.sessionStorage.getItem(CHAVE_SESSAO)); } catch (_) { return false; }
+    }
+
+    // Padrao: some com a sessao e volta ao login. Telas e testes podem trocar com Http.aoExpirar = fn.
+    function sairPorSessaoVencida() {
+        try { root.sessionStorage.removeItem(CHAVE_SESSAO); } catch (_) { /* sem storage */ }
+        try {
+            var caminho = String((root.location && root.location.pathname) || '').replace(/\\/g, '/');
+            var arq = caminho.split('/').pop() || '';
+            var naRaiz = ['index.html', 'forgot-password.html', 'trocar-senha.html', ''].indexOf(arq) >= 0;
+            if (arq === 'index.html') return; // ja esta no login
+            root.location.href = (naRaiz ? './' : '../') + 'index.html';
+        } catch (_) { /* sem navegador */ }
+    }
+
+    var avisouSessao = false;
+
+    function mensagemPadrao(status) {
+        if (status === 401) return 'Sua sessão expirou. Entre de novo.';
+        if (status === 403) return 'Seu usuário não tem permissão para isso.';
+        if (status === 404) return 'Não encontrado.';
+        if (status >= 500) return 'O servidor teve um problema. Tente de novo em instantes.';
+        return 'Erro ' + status + ' na chamada.';
+    }
+
+    function montarUrl(url, consulta) {
+        if (!consulta) return url;
+        var partes = [];
+        Object.keys(consulta).forEach(function (k) {
+            var v = consulta[k];
+            if (v === undefined || v === null || v === '') return;
+            partes.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+        });
+        if (!partes.length) return url;
+        return url + (url.indexOf('?') >= 0 ? '&' : '?') + partes.join('&');
+    }
+
+    function cabecalhoDeSessao() {
+        try { return (root.auth && root.auth.authHeader && root.auth.authHeader()) || {}; } catch (_) { return {}; }
+    }
+
+    function requisitar(metodo, url, corpo, opcoes) {
+        opcoes = opcoes || {};
+        var cabecalhos = { Accept: 'application/json' };
+        var enviouToken = false;
+        if (!opcoes.semSessao) {
+            var h = cabecalhoDeSessao();
+            Object.keys(h).forEach(function (k) { cabecalhos[k] = h[k]; });
+            enviouToken = !!h.Authorization;
+        }
+        Object.keys(opcoes.cabecalhos || {}).forEach(function (k) { cabecalhos[k] = opcoes.cabecalhos[k]; });
+
+        var init = { method: metodo, headers: cabecalhos };
+        var ehForm = typeof root.FormData !== 'undefined' && corpo instanceof root.FormData;
+        if (corpo !== undefined && corpo !== null && metodo !== 'GET') {
+            if (ehForm) init.body = corpo;
+            else { cabecalhos['Content-Type'] = 'application/json'; init.body = typeof corpo === 'string' ? corpo : JSON.stringify(corpo); }
+        }
+
+        var ctrl = typeof root.AbortController !== 'undefined' ? new root.AbortController() : null;
+        if (ctrl) init.signal = ctrl.signal;
+        var tempoMs = opcoes.tempoMs || TEMPO_PADRAO_MS;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, tempoMs) : null;
+
+        return root.fetch(montarUrl(url, opcoes.consulta), init).then(function (resp) {
+            if (timer) clearTimeout(timer);
+            return resp.text().then(function (texto) {
+                var json = null;
+                if (texto) { try { json = JSON.parse(texto); } catch (_) { json = null; } }
+                return { resp: resp, json: json };
+            });
+        }, function (err) {
+            if (timer) clearTimeout(timer);
+            var tempo = err && err.name === 'AbortError';
+            throw ErroHttp(tempo ? 'A chamada demorou demais. Tente de novo.' : 'Sem conexão com o servidor.', 0, tempo ? 'TEMPO_ESGOTADO' : 'FALHA_REDE', null);
+        }).then(function (r) {
+            var status = r.resp.status;
+            var j = r.json;
+            if (r.resp.ok && !(j && j.success === false)) return j;
+
+            var code = (j && j.code) || (status === 401 ? 'SESSAO' : status === 403 ? 'SEM_PERMISSAO' : 'ERRO');
+            var msg = (j && (j.error || j.message)) || mensagemPadrao(status);
+            if (status === 401 && enviouToken && !opcoes.semSessao) {
+                // sessao vencida: avisa uma vez so, mesmo que varias chamadas falhem juntas
+                if (!avisouSessao) {
+                    avisouSessao = true;
+                    try { api.aoExpirar(); } catch (_) { /* tela sem redirecionamento */ }
+                }
+                code = 'SESSAO';
+            }
+            throw ErroHttp(msg, status, code, j);
+        });
+    }
+
+    var api = {
+        ErroHttp: ErroHttp,
+        TEMPO_PADRAO_MS: TEMPO_PADRAO_MS,
+        aoExpirar: sairPorSessaoVencida,
+        sessaoAtiva: sessaoAtiva,
+        requisitar: requisitar,
+        get: function (url, opcoes) { return requisitar('GET', url, null, opcoes); },
+        post: function (url, corpo, opcoes) { return requisitar('POST', url, corpo === undefined ? {} : corpo, opcoes); },
+        put: function (url, corpo, opcoes) { return requisitar('PUT', url, corpo === undefined ? {} : corpo, opcoes); },
+        patch: function (url, corpo, opcoes) { return requisitar('PATCH', url, corpo === undefined ? {} : corpo, opcoes); },
+        del: function (url, opcoes) { return requisitar('DELETE', url, null, opcoes); },
+        _reiniciar: function () { avisouSessao = false; }
+    };
+
+    root.Http = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
