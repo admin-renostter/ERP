@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Deslocamento } from '@/components/deslocamento';
+import { PedirDataPeca, type PedidoPeca } from '@/components/pedir-data-peca';
 import { Botao, Campo, Etiqueta, Faixa, formatarData, tomDoStatus } from '@/components/ui';
 import { STATUS_TECNICO } from '@/config';
 import { useCampo } from '@/lib/campo';
+import { formatarDia } from '@/lib/data-retorno';
 import { escolherFoto } from '@/lib/foto';
 import { rotuloAtualizacao, useAgora } from '@/lib/tempo';
 import { espaco, raio, useTema } from '@/theme';
@@ -19,6 +21,7 @@ export default function ChamadoTela() {
   const [texto, setTexto] = useState('');
   const [fotos, setFotos] = useState<string[]>([]);
   const [erro, setErro] = useState('');
+  const [pedindoPeca, setPedindoPeca] = useState(false);
 
   if (!c) {
     return (
@@ -31,11 +34,31 @@ export default function ChamadoTela() {
   const pendentes = fila.filter((a) => a.chamadoId === c.id);
   // o status que o escritório tinha quando o técnico abriu a tela: se mudar até o envio, a ação vira comentário interno
   const statusVisto = c.status;
+  // a data de retorno já informada neste aparelho e ainda não enviada (a mais recente)
+  const esperaPendente = pendentes.filter((a) => a.tipo === 'status' && a.statusNovo === 'Aguardando Peça' && a.retornoPrevisto).pop();
 
   async function mudarStatus(novo: string) {
     if (novo === statusVisto) return;
     setErro('');
+    if (novo === 'Aguardando Peça') {
+      setPedindoPeca(true); // a data prevista de retorno é obrigatória: o status só entra depois do pop-up
+      return;
+    }
     await enfileirar({ tipo: 'status', chamadoId: c!.id, statusVisto, statusNovo: novo });
+  }
+
+  // vale tanto para entrar em "Aguardando Peça" quanto para trocar a data de quem já está nele
+  async function confirmarPeca(p: PedidoPeca) {
+    setPedindoPeca(false);
+    setErro('');
+    await enfileirar({
+      tipo: 'status',
+      chamadoId: c!.id,
+      statusVisto,
+      statusNovo: 'Aguardando Peça',
+      retornoPrevisto: p.retornoPrevisto,
+      ...(p.peca ? { peca: p.peca } : {}),
+    });
   }
 
   async function anexar(origem: 'camera' | 'galeria') {
@@ -68,9 +91,13 @@ export default function ChamadoTela() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.fundo }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: `Chamado #${c.numero}` }} />
+      <PedirDataPeca visivel={pedindoPeca} onConfirmar={confirmarPeca} onCancelar={() => setPedindoPeca(false)} />
       <ScrollView contentContainerStyle={{ padding: espaco.g, gap: espaco.g }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 6 }}>
           <Etiqueta texto={c.status} tom={tomDoStatus(c.status)} />
+          {esperaPendente ? (
+            <Text style={{ color: t.aviso, fontSize: 13 }}>Peça prevista para {formatarDia(esperaPendente.retornoPrevisto)} · aguardando envio</Text>
+          ) : null}
           <Text style={{ color: t.texto, fontSize: 20, fontWeight: '700' }}>{c.titulo}</Text>
           <Text style={{ color: t.suave }}>
             {c.cliente}
@@ -100,6 +127,9 @@ export default function ChamadoTela() {
               </View>
             ))}
           </View>
+          {c.status === 'Aguardando Peça' ? (
+            <Botao titulo="Alterar data de retorno da peça" variante="contorno" onPress={() => setPedindoPeca(true)} />
+          ) : null}
         </View>
 
         {pendentes.length ? (

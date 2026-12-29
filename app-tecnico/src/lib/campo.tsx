@@ -45,6 +45,8 @@ export type Acao = {
   quantidade?: number;
   statusVisto?: string;
   statusNovo?: string;
+  retornoPrevisto?: string; // AAAA-MM-DD; obrigatório ao pôr o chamado em "Aguardando Peça" (o servidor recusa sem ela)
+  peca?: string; // nome da peça aguardada (opcional)
 };
 export type Aviso = { t: number; texto: string; erro: boolean };
 type Cache = { geradoEm: string | null; chamados: Chamado[] };
