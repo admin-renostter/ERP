@@ -334,7 +334,7 @@
     /**
      * Mostra, dentro de `container`, a visita do chamado, o pedido de reagendamento em aberto e os botões que a pessoa pode
      * usar (o servidor diz quais). opts: { papel: 'escritorio'|'tecnico'|'cliente', api, aviso(titulo, texto, tipo),
-     * aoMudar() }. Nunca lança. Se outro chamado for aberto no mesmo container enquanto a resposta do servidor não chega, a
+     * aoMudar(), textoVazio (mostrado se nao ha visita nem pedido), textoFalha (mostrado se o carregamento falhar) }. Nunca lança. Se outro chamado for aberto no mesmo container enquanto a resposta do servidor não chega, a
      * resposta antiga é descartada.
      */
     function montarCartao(container, chamadoId, opts) {
@@ -347,7 +347,10 @@
         return api.estado(id).then(function (r) {
             if (container._rgId !== id) return null;
             var estado = r && r.ok ? r.estado : null;
-            container.innerHTML = cartaoHtml(estado, opts.papel);
+            var html = cartaoHtml(estado, opts.papel);
+            var aviso0 = estado ? opts.textoVazio : opts.textoFalha;
+            if (!html && aviso0) html = '<div class="rg-cartao" data-rg-aviso><small>' + esc(aviso0) + '</small></div>';
+            container.innerHTML = html;
             ligar(container, id, estado, opts, api);
             return estado;
         }).catch(function () { return null; });

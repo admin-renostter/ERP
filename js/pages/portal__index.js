@@ -4,10 +4,12 @@
   var s = window.__cspScope || (window.__cspScope = {});
   function def(n, g, st) { Object.defineProperty(s, n, { configurable: true, enumerable: true, get: g, set: st }); }
   def('closeNewTicketModal', function () { return typeof closeNewTicketModal !== 'undefined' ? closeNewTicketModal : undefined; }, function (v) { closeNewTicketModal = v; });
+  def('closeTicketReagendamento', function () { return typeof closeTicketReagendamento !== 'undefined' ? closeTicketReagendamento : undefined; }, function (v) { closeTicketReagendamento = v; });
   def('closeTicketLocationModal', function () { return typeof closeTicketLocationModal !== 'undefined' ? closeTicketLocationModal : undefined; }, function (v) { closeTicketLocationModal = v; });
   def('filterBills', function () { return typeof filterBills !== 'undefined' ? filterBills : undefined; }, function (v) { filterBills = v; });
   def('logout', function () { return typeof logout !== 'undefined' ? logout : undefined; }, function (v) { logout = v; });
   def('openNewTicketModal', function () { return typeof openNewTicketModal !== 'undefined' ? openNewTicketModal : undefined; }, function (v) { openNewTicketModal = v; });
+  def('openTicketReagendamento', function () { return typeof openTicketReagendamento !== 'undefined' ? openTicketReagendamento : undefined; }, function (v) { openTicketReagendamento = v; });
   def('openTicketLocation', function () { return typeof openTicketLocation !== 'undefined' ? openTicketLocation : undefined; }, function (v) { openTicketLocation = v; });
   def('showForgot', function () { return typeof showForgot !== 'undefined' ? showForgot : undefined; }, function (v) { showForgot = v; });
   def('showLogin', function () { return typeof showLogin !== 'undefined' ? showLogin : undefined; }, function (v) { showLogin = v; });
@@ -240,7 +242,7 @@ function renderTicketsTable(tickets, withActions = true) {
       <td>${escapeHtml(t.titulo)}</td>
       <td>${statusBadge(t.status)}</td>
       <td>${fmtDate(t.data_abertura)}</td>
-      ${withActions ? `<td>${t.status === 'Em Andamento' ? `<button class="btn btn-sm btn-secondary" data-on-click="openTicketLocation('${t.id}')">📍 Técnico</button>` : ''}</td>` : ''}
+      ${withActions ? `<td>${t.status === 'Em Andamento' ? `<button class="btn btn-sm btn-secondary" data-on-click="openTicketLocation('${t.id}')">📍 Técnico</button>` : ''}${['Resolvido', 'Fechado', 'Cancelado'].includes(t.status) ? '' : `<button class="btn btn-sm btn-secondary" data-on-click="openTicketReagendamento('${t.id}')">🔁 Reagendar</button>`}</td>` : ''}
     </tr>`).join('')
   }</tbody></table></div>`;
 }
@@ -275,6 +277,27 @@ async function openTicketLocation(ticketId) {
   }
 }
 function closeTicketLocationModal() { document.getElementById('ticketLocationModal').classList.remove('active'); }
+
+// Reagendamento da visita: o cliente propõe uma nova data ou responde ao pedido do técnico (js/reagendamento-ui.js; a regra fica no servidor)
+const apiReagendamento = window.ReagendamentoUi ? ReagendamentoUi.criarApi({
+  chamadoUrl: (id) => `${API}/tickets/${encodeURIComponent(id)}/reagendamento`,
+  pedidoUrl: (pid, acao) => `${API}/reagendamentos/${encodeURIComponent(pid)}/${acao}`,
+  cabecalhos: () => (authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+}) : null;
+function openTicketReagendamento(ticketId) {
+  const body = document.getElementById('ticketReagendamentoBody');
+  document.getElementById('ticketReagendamentoModal').classList.add('active');
+  if (!apiReagendamento) { body.innerHTML = '<div class="empty">Reagendamento indisponível no momento.</div>'; return; }
+  body.innerHTML = '<div class="empty">Carregando…</div>';
+  ReagendamentoUi.montarCartao(body, ticketId, {
+    papel: 'cliente',
+    api: apiReagendamento,
+    textoVazio: 'Este chamado não tem visita agendada para reagendar.',
+    textoFalha: 'Não foi possível carregar o reagendamento agora. Feche e tente de novo.',
+    aviso: (titulo, texto, tipo) => showNotification(texto ? `${titulo}: ${texto}` : titulo, tipo === 'error' ? 'error' : 'success'),
+  });
+}
+function closeTicketReagendamento() { document.getElementById('ticketReagendamentoModal').classList.remove('active'); }
 
 const ROTULO_STATUS = { Enviado: 'Aguardando seu aceite', 'Em assinatura': 'Em assinatura' };
 const propriaPendenteDoCliente = (c) => c.status === 'Em assinatura' && c.assinatura_modo === 'propria' && !Number(c.cliente_assinou);
