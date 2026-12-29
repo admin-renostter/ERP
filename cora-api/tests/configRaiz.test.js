@@ -191,7 +191,7 @@ test('guarda: server.js mantem os padroes de porta, rotina, pasta das telas, COR
         "Config.texto('CORA_CERT_PATH') || 'certs/certificate.pem'",
         "Config.texto('CORA_KEY_PATH') || 'certs/private-key.key'",
         "Config.bruto('CORA_ENV') || 'stage'",
-        "(Config.texto('DB_DRIVER') || 'sqlite').toLowerCase() === 'postgres'",
+        "(Config.texto('DB_DRIVER') || 'postgres').toLowerCase() === 'postgres'",
         'isStage: !Config.emProducao()',
         'status >= 500 && Config.emProducao()',
     ]) assert.ok(s.includes(trecho), `server.js perdeu: ${trecho}`);
@@ -202,7 +202,7 @@ test('guarda: o CSP so libera inline fora de producao', () => {
 });
 
 test('guarda: database, CobrancaManager, cora.service e db/postgres mantem as expressoes de antes', () => {
-    assert.ok(ler('database.js').includes("(Config.texto('DB_DRIVER') || 'sqlite').toLowerCase()"));
+    assert.ok(ler('database.js').includes("(Config.texto('DB_DRIVER') || 'postgres').toLowerCase()"));
     assert.ok(ler('services/pagamentos/CobrancaManager.js').includes("Number(Config.bruto('CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS") && ler('services/pagamentos/CobrancaManager.js').includes('?? 10)'), 'CobrancaManager perdeu o ?? 10');
     const c = ler('cora.service.js');
     assert.ok(c.includes("CORA_URLS[Config.bruto('CORA_ENV')] || CORA_URLS.stage"));

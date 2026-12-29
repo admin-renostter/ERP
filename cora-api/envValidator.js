@@ -154,21 +154,22 @@ function validateEnv() {
     }
 
     // ─── 6. DB_DRIVER ───
-    let dbDriver = (process.env.DB_DRIVER || 'sqlite').toLowerCase();
+    let dbDriver = (process.env.DB_DRIVER || 'postgres').toLowerCase();
     if (!VALID_DB_DRIVERS.includes(dbDriver)) {
         if (isProd) {
             missing.push(`DB_DRIVER inválido: "${process.env.DB_DRIVER}" (válidos: ${VALID_DB_DRIVERS.join(', ')})`);
         } else {
-            warnings.push(`DB_DRIVER inválido: "${process.env.DB_DRIVER}" — usando 'sqlite' como fallback.`);
-            process.env.DB_DRIVER = 'sqlite';
-            dbDriver = 'sqlite';
+            warnings.push(`DB_DRIVER inválido: "${process.env.DB_DRIVER}" — usando 'postgres' como fallback.`);
+            process.env.DB_DRIVER = 'postgres';
+            dbDriver = 'postgres';
         }
     }
 
     // Producao roda so Postgres (conferido na VPS em 29/12/2026). Subir em producao com SQLite
-    // (ou sem DB_DRIVER, que cai no padrao sqlite) abriria um banco vazio, longe dos dados reais.
+    // escolhido de proposito abriria um banco vazio, longe dos dados reais. Sem DB_DRIVER o padrao e postgres.
+    // (Fase 5.11)
     if (isProd && dbDriver === 'sqlite') {
-        missing.push('DB_DRIVER=sqlite (ou vazio) em produção — a produção roda só Postgres. Defina DB_DRIVER=postgres e a DATABASE_URL');
+        missing.push('DB_DRIVER=sqlite em produção — a produção roda só Postgres. Defina DB_DRIVER=postgres e a DATABASE_URL');
     }
 
     if (dbDriver === 'postgres') {

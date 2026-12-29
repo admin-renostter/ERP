@@ -294,7 +294,7 @@ const CATALOGO = {
     CRM_FRONTEND_URL: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Origens aceitas pelo CORS, separadas por virgula (vazio usa localhost:8080)' },
     PORT: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Porta do servidor (vazio usa 3000)' },
     CRON_SCHEDULE: { tipo: 'texto', padrao: '', grupo: 'Servidor', descricao: 'Horario das rotinas diarias no formato cron (vazio usa 0 3 * * *)' },
-    DB_DRIVER: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Banco de dados: postgres ou sqlite. Produção só aceita postgres; vazio usa sqlite (só desenvolvimento e testes)' },
+    DB_DRIVER: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Banco de dados: postgres ou sqlite. Produção só aceita postgres; vazio usa postgres (sqlite só desenvolvimento e testes, e só quando escolhido de propósito)' },
     DB_ENCRYPTION_KEY: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Banco', descricao: 'Chave que cifra os dados sensiveis no banco (32 bytes ou mais)' },
     DATABASE_URL: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Banco', descricao: 'Endereco de conexao do Postgres' },
     PGHOST: { tipo: 'texto', padrao: '', grupo: 'Banco', descricao: 'Servidor do Postgres (usado se DATABASE_URL estiver vazio)' },

@@ -1,7 +1,7 @@
 'use strict';
 // A producao roda so Postgres (conferido na VPS em 29/12/2026: DB_DRIVER=postgres, 105 tabelas, nenhum
-// arquivo .db). O validador de ambiente precisa recusar o boot em producao com SQLite, ou sem DB_DRIVER
-// (que cai no padrao sqlite e abriria um banco vazio). Fora de producao o SQLite segue valendo.
+// arquivo .db). O validador de ambiente precisa recusar o boot em producao com SQLite escolhido de proposito.
+// Sem DB_DRIVER o padrao e postgres (Fase 5.11), que exige a DATABASE_URL. Fora de producao o SQLite segue valendo.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -29,15 +29,15 @@ function validar(env) {
     for (const k of LIMPAR) { salvo[k] = process.env[k]; delete process.env[k]; }
     Object.assign(process.env, env);
     const exitOrig = process.exit, errOrig = console.error, warnOrig = console.warn;
-    const erros = [];
+    const erros = [], avisos = [];
     process.exit = (codigo) => { throw Object.assign(new Error('exit'), { saida: codigo }); };
     console.error = (...a) => { erros.push(a.join(' ')); };
-    console.warn = () => {};
+    console.warn = (...a) => { avisos.push(a.join(' ')); };
     try {
         delete require.cache[CAMINHO];
         const { validateEnv } = require(CAMINHO);
         const retorno = validateEnv();
-        return { saiu: false, retorno, erros };
+        return { saiu: false, retorno, erros, avisos, envDriver: process.env.DB_DRIVER };
     } catch (e) {
         if (e && e.message === 'exit') return { saiu: true, codigo: e.saida, erros };
         throw e;
@@ -61,11 +61,29 @@ test('producao com DB_DRIVER=sqlite: recusa o boot (codigo 1) e diz que a produc
     assert.match(r.erros.join('\n'), /só Postgres/);
 });
 
-test('producao sem DB_DRIVER (o padrao cairia em sqlite): recusa o boot', () => {
+test('producao sem DB_DRIVER: o padrao e postgres, entao sobe quando a DATABASE_URL existe', () => {
     const r = validar({ ...BASE_PROD });
+    assert.equal(r.saiu, false, 'sem DB_DRIVER mas com DATABASE_URL nao pode bloquear: ' + r.erros.join(' | '));
+    assert.equal(r.retorno.dbDriver, 'postgres');
+});
+
+test('producao sem DB_DRIVER e sem DATABASE_URL: recusa o boot pedindo a DATABASE_URL (nunca abre um SQLite vazio)', () => {
+    const { DATABASE_URL, ...semUrl } = BASE_PROD;
+    const r = validar(semUrl);
     assert.equal(r.saiu, true);
     assert.equal(r.codigo, 1);
-    assert.match(r.erros.join('\n'), /só Postgres/);
+    assert.match(r.erros.join('\n'), /DATABASE_URL/);
+});
+
+test('fora de producao: sem DB_DRIVER assume postgres, e um valor invalido cai em postgres com aviso', () => {
+    const a = validar({ NODE_ENV: 'development', DATABASE_URL: BASE_PROD.DATABASE_URL });
+    assert.equal(a.saiu, false);
+    assert.equal(a.retorno.dbDriver, 'postgres');
+    const b = validar({ NODE_ENV: 'development', DB_DRIVER: 'mysql', DATABASE_URL: BASE_PROD.DATABASE_URL });
+    assert.equal(b.saiu, false);
+    assert.equal(b.retorno.dbDriver, 'postgres');
+    assert.equal(b.envDriver, 'postgres', 'o fallback tambem grava postgres no ambiente do processo');
+    assert.match(b.avisos.join('\n'), /usando 'postgres' como fallback/);
 });
 
 test('producao com SQLite em maiusculas tambem e recusada, com a mesma mensagem', () => {

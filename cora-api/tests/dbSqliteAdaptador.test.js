@@ -40,11 +40,13 @@ function carregarSeletor(driver) {
     }
 }
 
-test('seletor: sem DB_DRIVER usa SQLite; com postgres usa Postgres (case-insensitive)', () => {
-    assert.equal(carregarSeletor(undefined).driver, 'sqlite-falso');
-    assert.equal(carregarSeletor('sqlite').driver, 'sqlite-falso');
+test('seletor: sem DB_DRIVER usa Postgres (Fase 5.11); so com sqlite de proposito usa SQLite (case-insensitive)', () => {
+    assert.equal(carregarSeletor(undefined).driver, 'postgres-falso');
+    assert.equal(carregarSeletor('').driver, 'postgres-falso');
     assert.equal(carregarSeletor('postgres').driver, 'postgres-falso');
     assert.equal(carregarSeletor('POSTGRES').driver, 'postgres-falso');
+    assert.equal(carregarSeletor('sqlite').driver, 'sqlite-falso');
+    assert.equal(carregarSeletor('SQLite').driver, 'sqlite-falso');
 });
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));

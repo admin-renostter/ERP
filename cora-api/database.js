@@ -2,15 +2,15 @@
  * Database Layer — Módulo de Cobrança
  *
  * Suporta DOIS drivers via feature flag `DB_DRIVER`:
- *   - `sqlite` (default): arquivo local `cora.sqlite`, ideal para dev/single-server
- *   - `postgres`: Supabase/RDS/Neon, recomendado para produção multi-tenant
+ *   - `postgres` (padrão, o único aceito em produção): Supabase/RDS/Neon ou o container do compose
+ *   - `sqlite`: arquivo local `cora.sqlite`, só quando escolhido de propósito (desenvolvimento e testes)
  *
  * A API pública (`dbRun`, `dbGet`, `dbAll`) é **idêntica** nos dois drivers.
  * O código de aplicação não precisa saber qual está ativo.
  *
  * Configuração via .env do cora-api:
- *   DB_DRIVER=sqlite                       # ou 'postgres'
- *   DATABASE_URL=postgres://user:pass@...  # obrigatório se DB_DRIVER=postgres
+ *   DB_DRIVER=postgres                     # padrão; 'sqlite' só em desenvolvimento e testes
+ *   DATABASE_URL=postgres://user:pass@...  # obrigatório com o padrão (postgres)
  *
  * Tabelas (criadas pelo initDb):
  *   cobrancas           — Cobranças emitidas (migração de cora_boletos)
@@ -29,7 +29,7 @@
 
 const Config = require('./config');
 
-const DB_DRIVER = (Config.texto('DB_DRIVER') || 'sqlite').toLowerCase();
+const DB_DRIVER = (Config.texto('DB_DRIVER') || 'postgres').toLowerCase();
 
 if (DB_DRIVER === 'postgres') {
     console.log('[DB] Driver: POSTGRES');
