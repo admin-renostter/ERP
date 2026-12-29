@@ -155,6 +155,93 @@ function desempenhoDosTecnicos(db, { sinceExpr, tt } = {}) {
          LIMIT 10`);
 }
 
+// ---- drillDown, coorte de retencao e anomalias (fatia 4b) ----
+
+function drillCobrancas(db, { sinceExpr, tt, statusFilter, limit } = {}) {
+    return db.dbAll(`SELECT id, contract_id, client_id, status, valor, data_vencimento, created_at
+                 FROM cobrancas
+                 WHERE created_at >= ${sinceExpr}${tt}${statusFilter}
+                 ORDER BY created_at DESC LIMIT ?`, [limit]);
+}
+
+function drillChamados(db, { sinceExpr, tt, statusFilter, limit } = {}) {
+    return db.dbAll(`SELECT id, cliente_id, tecnico_id, titulo, status, prioridade, data_abertura, data_conclusao
+                 FROM chamados
+                 WHERE data_abertura >= ${sinceExpr}${tt}${statusFilter}
+                 ORDER BY data_abertura DESC LIMIT ?`, [limit]);
+}
+
+function drillCotacoes(db, { sinceExpr, tt, statusFilter, limit } = {}) {
+    return db.dbAll(`SELECT id, cliente_id, lead_id, status, custo_total, titulo, created_at
+                 FROM cotacoes
+                 WHERE created_at >= ${sinceExpr}${tt}${statusFilter}
+                 ORDER BY created_at DESC LIMIT ?`, [limit]);
+}
+
+function drillLeads(db, { sinceExpr, tt, statusFilter, limit } = {}) {
+    return db.dbAll(`SELECT id, nome, email, telefone, origem, status, pontuacao, created_at
+                 FROM leads
+                 WHERE created_at >= ${sinceExpr}${tt}${statusFilter}
+                 ORDER BY created_at DESC LIMIT ?`, [limit]);
+}
+
+function drillClientesTop(db, { sinceExpr, tenantId, allTenants, limit } = {}) {
+    return db.dbAll(`SELECT c.id, c.nome, c.email, c.telefone,
+                        COUNT(DISTINCT co.id) as qtd_cobrancas,
+                        COALESCE(SUM(CASE WHEN co.status = 'PAID' THEN co.valor ELSE 0 END), 0) as receita_paga,
+                        COALESCE(SUM(CASE WHEN co.status = 'OVERDUE' THEN co.valor ELSE 0 END), 0) as valor_vencido
+                 FROM clientes c
+                 LEFT JOIN cobrancas co ON co.client_id = c.id AND co.created_at >= ${sinceExpr}
+                 ${allTenants || !tenantId ? '' : `WHERE c.tenant_id = '${tenantId}'`}
+                 GROUP BY c.id
+                 HAVING receita_paga > 0
+                 ORDER BY receita_paga DESC
+                 LIMIT ?`, [limit]);
+}
+
+function cohortNovosClientes(db, { tenantId, inicioMes, fimMes } = {}) {
+    return db.dbAll(`SELECT DISTINCT client_id FROM cobrancas
+             WHERE status = 'PAID' AND client_id IS NOT NULL
+             AND tenant_id ${tenantId ? `= '${tenantId}'` : `IS NOT NULL`}
+             AND client_id NOT IN (
+                SELECT DISTINCT client_id FROM cobrancas
+                WHERE status = 'PAID' AND client_id IS NOT NULL
+                AND date(data_pagamento) < date('${inicioMes}')
+             )
+             AND date(data_pagamento) >= date('${inicioMes}')
+             AND date(data_pagamento) <= date('${fimMes}')`, []);
+}
+
+function cohortRetidos(db, { ids, targetStart, targetEnd } = {}) {
+    const placeholders = ids.map(() => '?').join(',');
+    return db.dbGet(`SELECT COUNT(DISTINCT client_id) as n FROM cobrancas
+                 WHERE status = 'PAID' AND client_id IN (${placeholders})
+                 AND date(data_pagamento) >= date(?)
+                 AND date(data_pagamento) <= date(?)`, [...ids, targetStart, targetEnd]);
+}
+
+function receitaMensalParaAnomalias(db, { tt, desde } = {}) {
+    return db.dbAll(`SELECT strftime('%Y-%m', created_at) as mes,
+                    COALESCE(SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END), 0) as valor
+             FROM cobrancas
+             WHERE created_at >= ${desde}${tt}
+             GROUP BY mes ORDER BY mes ASC`);
+}
+
+function chamadosMensaisParaAnomalias(db, { tt, desde } = {}) {
+    return db.dbAll(`SELECT strftime('%Y-%m', data_abertura) as mes, COUNT(*) as valor
+             FROM chamados
+             WHERE data_abertura >= ${desde}${tt}
+             GROUP BY mes ORDER BY mes ASC`);
+}
+
+function leadsMensaisParaAnomalias(db, { tt, desde } = {}) {
+    return db.dbAll(`SELECT strftime('%Y-%m', created_at) as mes, COUNT(*) as valor
+             FROM leads
+             WHERE created_at >= ${desde}${tt}
+             GROUP BY mes ORDER BY mes ASC`);
+}
+
 module.exports = {
     cobrancasDoPeriodo,
     cobrancasPeriodoAnterior,
@@ -173,4 +260,14 @@ module.exports = {
     leadsPorOrigem,
     melhoresClientes,
     desempenhoDosTecnicos,
+    drillCobrancas,
+    drillChamados,
+    drillCotacoes,
+    drillLeads,
+    drillClientesTop,
+    cohortNovosClientes,
+    cohortRetidos,
+    receitaMensalParaAnomalias,
+    chamadosMensaisParaAnomalias,
+    leadsMensaisParaAnomalias,
 };

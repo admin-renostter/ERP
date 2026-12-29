@@ -293,60 +293,24 @@ async function drillDown(req, metric, opts = {}) {
     const sinceExpr = corte(periodToExpr(period));
     const tt = (allTenants || !tenantId) ? '' : ` AND tenant_id = '${tenantId}'`;
     const statusFilter = status ? ` AND status = '${status}'` : '';
+    const f = { sinceExpr, tt, statusFilter, limit, tenantId, allTenants };
 
     let rows = [];
     switch (metric) {
         case 'cobrancas':
-            rows = await dbAll(
-                `SELECT id, contract_id, client_id, status, valor, data_vencimento, created_at
-                 FROM cobrancas
-                 WHERE created_at >= ${sinceExpr}${tt}${statusFilter}
-                 ORDER BY created_at DESC LIMIT ?`,
-                [limit]
-            );
+            rows = await Dados.drillCobrancas(db, f);
             break;
         case 'tickets':
-            rows = await dbAll(
-                `SELECT id, cliente_id, tecnico_id, titulo, status, prioridade, data_abertura, data_conclusao
-                 FROM chamados
-                 WHERE data_abertura >= ${sinceExpr}${tt}${statusFilter}
-                 ORDER BY data_abertura DESC LIMIT ?`,
-                [limit]
-            );
+            rows = await Dados.drillChamados(db, f);
             break;
         case 'cotacoes':
-            rows = await dbAll(
-                `SELECT id, cliente_id, lead_id, status, custo_total, titulo, created_at
-                 FROM cotacoes
-                 WHERE created_at >= ${sinceExpr}${tt}${statusFilter}
-                 ORDER BY created_at DESC LIMIT ?`,
-                [limit]
-            );
+            rows = await Dados.drillCotacoes(db, f);
             break;
         case 'leads':
-            rows = await dbAll(
-                `SELECT id, nome, email, telefone, origem, status, pontuacao, created_at
-                 FROM leads
-                 WHERE created_at >= ${sinceExpr}${tt}${statusFilter}
-                 ORDER BY created_at DESC LIMIT ?`,
-                [limit]
-            );
+            rows = await Dados.drillLeads(db, f);
             break;
         case 'clientes_top':
-            rows = await dbAll(
-                `SELECT c.id, c.nome, c.email, c.telefone,
-                        COUNT(DISTINCT co.id) as qtd_cobrancas,
-                        COALESCE(SUM(CASE WHEN co.status = 'PAID' THEN co.valor ELSE 0 END), 0) as receita_paga,
-                        COALESCE(SUM(CASE WHEN co.status = 'OVERDUE' THEN co.valor ELSE 0 END), 0) as valor_vencido
-                 FROM clientes c
-                 LEFT JOIN cobrancas co ON co.client_id = c.id AND co.created_at >= ${sinceExpr}
-                 ${allTenants || !tenantId ? '' : `WHERE c.tenant_id = '${tenantId}'`}
-                 GROUP BY c.id
-                 HAVING receita_paga > 0
-                 ORDER BY receita_paga DESC
-                 LIMIT ?`,
-                [limit]
-            );
+            rows = await Dados.drillClientesTop(db, f);
             break;
         default:
             throw Object.assign(new Error(`Métrica desconhecida: ${metric}. Suportadas: cobrancas, tickets, cotacoes, leads, clientes_top`), { status: 400 });
@@ -393,19 +357,7 @@ async function cohortRetention(req, opts = {}) {
         const fimMes = new Date(cohortMes.getFullYear(), cohortMes.getMonth() + 1, 0).toISOString().substring(0, 10);
 
         // Clientes que pagaram pela 1ª vez neste mês
-        const novosClientes = await dbAll(
-            `SELECT DISTINCT client_id FROM cobrancas
-             WHERE status = 'PAID' AND client_id IS NOT NULL
-             AND tenant_id ${tenantId ? `= '${tenantId}'` : `IS NOT NULL`}
-             AND client_id NOT IN (
-                SELECT DISTINCT client_id FROM cobrancas
-                WHERE status = 'PAID' AND client_id IS NOT NULL
-                AND date(data_pagamento) < date('${inicioMes}')
-             )
-             AND date(data_pagamento) >= date('${inicioMes}')
-             AND date(data_pagamento) <= date('${fimMes}')`,
-            []
-        );
+        const novosClientes = await Dados.cohortNovosClientes(db, { tenantId, inicioMes, fimMes });
 
         const total = novosClientes.length;
         if (total === 0) {
@@ -422,15 +374,7 @@ async function cohortRetention(req, opts = {}) {
             const targetStart = targetDate.toISOString().substring(0, 10);
             const targetEnd = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0).toISOString().substring(0, 10);
 
-            // Placeholders para query IN (...)
-            const placeholders = ids.map(() => '?').join(',');
-            const retidos = await dbGet(
-                `SELECT COUNT(DISTINCT client_id) as n FROM cobrancas
-                 WHERE status = 'PAID' AND client_id IN (${placeholders})
-                 AND date(data_pagamento) >= date(?)
-                 AND date(data_pagamento) <= date(?)`,
-                [...ids, targetStart, targetEnd]
-            );
+            const retidos = await Dados.cohortRetidos(db, { ids, targetStart, targetEnd });
             const pct = total > 0 ? Math.round((retidos.n / total) * 100) : 0;
             retencao.push(pct);
         }
@@ -511,38 +455,29 @@ async function detectAnomalies(req, opts = {}) {
     const tenantId = req.tenantId;
     const tt = tenantId ? ` AND tenant_id = '${tenantId}'` : '';
     const lookbackMonths = opts.lookbackMonths || 6;
+    const desde = corte(lookbackMonths + ' months');
 
     const anomalies = [];
     const metrics = [
         {
             name: 'Receita mensal',
-            query: `SELECT strftime('%Y-%m', created_at) as mes,
-                    COALESCE(SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END), 0) as valor
-             FROM cobrancas
-             WHERE created_at >= ${corte(lookbackMonths + ' months')}${tt}
-             GROUP BY mes ORDER BY mes ASC`,
+            consulta: (db) => Dados.receitaMensalParaAnomalias(db, { desde, tt }),
             label: 'revenue',
         },
         {
             name: 'Chamados criados',
-            query: `SELECT strftime('%Y-%m', data_abertura) as mes, COUNT(*) as valor
-             FROM chamados
-             WHERE data_abertura >= ${corte(lookbackMonths + ' months')}${tt}
-             GROUP BY mes ORDER BY mes ASC`,
+            consulta: (db) => Dados.chamadosMensaisParaAnomalias(db, { desde, tt }),
             label: 'tickets',
         },
         {
             name: 'Leads captados',
-            query: `SELECT strftime('%Y-%m', created_at) as mes, COUNT(*) as valor
-             FROM leads
-             WHERE created_at >= ${corte(lookbackMonths + ' months')}${tt}
-             GROUP BY mes ORDER BY mes ASC`,
+            consulta: (db) => Dados.leadsMensaisParaAnomalias(db, { desde, tt }),
             label: 'leads',
         },
     ];
 
     for (const m of metrics) {
-        const rows = await dbAll(m.query);
+        const rows = await m.consulta(db);
         if (rows.length < 3) continue;
 
         const values = rows.map(r => r.valor || 0);
