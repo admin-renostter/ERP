@@ -151,6 +151,11 @@ async function cancelar(db, tenant, notaId) {
     return paraTela(await db.dbGet(`SELECT * FROM notas_fiscais WHERE id = ?`, [n.id]));
 }
 
+/** So o id da cobranca, e apenas se for do tenant: serve para dizer 404 a quem pede cobranca de outro tenant. */
+function cobrancaDoTenant(db, tenant, cobrancaId) {
+    return db.dbGet(`SELECT id FROM cobrancas WHERE id = ? AND COALESCE(tenant_id, 'tnt_default') = ?`, [cobrancaId, tenant]);
+}
+
 /** Situação para a tela (configuração + contagem do mês). */
 async function situacao(db, tenant) {
     const c = config();
@@ -167,4 +172,4 @@ async function porCobrancas(db, ids) {
     return out;
 }
 
-module.exports = { emitir, emitirPendentes, processarWebhook, cancelar, situacao, porCobrancas, notaDaCobranca, paraTela, config, configurada, ROTULO, FINAIS, _usarGateway };
+module.exports = { emitir, emitirPendentes, processarWebhook, cancelar, situacao, cobrancaDoTenant, porCobrancas, notaDaCobranca, paraTela, config, configurada, ROTULO, FINAIS, _usarGateway };

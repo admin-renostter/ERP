@@ -25,12 +25,6 @@
     "cora-api/routes/legado/cotacoes.js": [
       "importa-database"
     ],
-    "cora-api/routes/mensagens.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/nfse.js": [
-      "importa-database"
-    ],
     "cora-api/routes/reminders.js": [
       "importa-database"
     ],
