@@ -192,7 +192,10 @@ test('travas no codigo: rotina agendada as 07:05, migracao 003 e o dia do aviso'
     assert.match(ler('services', 'agendamentos.js'), /Rotinas\.agendar\(cron, '5 7 \* \* \*', 'chamados\.avisos_peca', \(db\) => require\('\.\/chamados\/avisosPeca'\)\.rotina\(db\), \{ \.\.\.TZ, diaria: true \}\);/);
     assert.match(ler('db', 'migracoes', '003-aviso-espera-peca.sql'), /ADD COLUMN IF NOT EXISTS avisado_vespera_em TIMESTAMPTZ/);
     const src = ler('services', 'chamados', 'avisosPeca.js');
-    assert.match(src, /toLocaleDateString\('en-CA', \{ timeZone: 'America\/Sao_Paulo' \}\)/);
+    assert.match(src, /new Intl\.DateTimeFormat\('en-US', \{ timeZone: 'America\/Sao_Paulo'/);
+    assert.match(src, /FORMATO_SP\.formatToParts\(new Date\(d\)\)/);
+    assert.doesNotMatch(src, /toLocaleDateString/);
+    assert.match(src, /v instanceof Date\r?\n\s*\? `\$\{v\.getFullYear\(\)\}-\$\{dois\(v\.getMonth\(\) \+ 1\)\}-\$\{dois\(v\.getDate\(\)\)\}`/);
     assert.match(src, /if \(faltam <= 0\) \{/);
     assert.match(src, /\} else if \(faltam === 1 && !e\.avisado_vespera_em\) \{/);
 });

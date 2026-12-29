@@ -17,10 +17,20 @@ function _usarMailer(f) { carteiro = f || ((m) => require('../Mailer').enviarEma
 
 const ESPERA = 'Aguardando Peça';
 
-/** Dia (AAAA-MM-DD) no fuso de Brasília. */
-const diaSP = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-/** O banco devolve DATE como texto AAAA-MM-DD; aceita também Date. */
-const diaDe = (v) => (typeof v === 'string' ? v.slice(0, 10) : diaSP(v));
+const FORMATO_SP = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+/** Dia (AAAA-MM-DD) no fuso de Brasília. Monta pelas partes: o texto pronto do formato local muda conforme o ICU do Node. */
+const diaSP = (d) => {
+    const p = Object.fromEntries(FORMATO_SP.formatToParts(new Date(d)).map((x) => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day}`;
+};
+/**
+ * Dia civil de uma coluna DATE. O driver do Postgres entrega DATE como Date à meia-noite do fuso do processo
+ * (no servidor, UTC); por isso o dia vem das partes locais, nunca convertido para Brasília, que daria o dia anterior.
+ */
+const dois = (n) => String(n).padStart(2, '0');
+const diaDe = (v) => (v instanceof Date
+    ? `${v.getFullYear()}-${dois(v.getMonth() + 1)}-${dois(v.getDate())}`
+    : String(v).slice(0, 10));
 const diasEntre = (de, ate) => Math.round((Date.parse(ate + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 86400000);
 const br = (dia) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dia || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
 const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
