@@ -25,7 +25,7 @@ const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../db/provedor');
 // Sprint 13.8: wrappers tenant-aware
 const { dbAllTenant, dbGetTenant, dbRunTenant } = require('../infra/tenantAwareDb');
-const { ChamadoManager } = require('../ChamadoManager');
+const { ChamadoManager } = require('./chamados/ChamadoManager');
 
 function newId(prefix) {
     return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;

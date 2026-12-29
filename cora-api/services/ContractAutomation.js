@@ -18,7 +18,7 @@ const Auditoria = require('./auditoria');
 const { renderContract } = require('./PdfGenerator');
 const signature = require('../infra/signature');
 const email = require('../infra/email');
-const ContratoManager = require('../ContratoManager');
+const ContratoManager = require('./contratos/ContratoManager');
 
 /**
  * Cria log de auditoria para o fluxo.

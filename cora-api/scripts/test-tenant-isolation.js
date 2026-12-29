@@ -61,7 +61,7 @@ function assertEq(a, b, msg) { if (a !== b) throw new Error(`${msg || 'eq'}: got
     });
 
     // Testes de isolamento
-    const CobrancaManager = require('../CobrancaManager');
+    const CobrancaManager = require('../services/pagamentos/CobrancaManager');
     const { listLeads, getLeadById } = require('../services/crm/LeadManager');
     const { listarCotacoes } = require('../services/comercial/CotacaoManager');
 

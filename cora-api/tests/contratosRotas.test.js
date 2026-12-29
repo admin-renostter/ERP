@@ -13,7 +13,7 @@ stub('infra/tenantAwareDb', {
 });
 stub('middleware/authJWT', { requireRole: () => (req, res, next) => { req.tenantId = 'tn-teste'; next(); } });
 stub('services/FinanceiroService', {});
-stub('ContratoManager', {
+stub('services/contratos/ContratoManager', {
     ContratoManager: class {
         async getRMRMetrics(t) { chamadas.push(['rmr', t]); return { mrr: 1800, arr: 21600 }; }
         async getRMRPorPlano(t) { chamadas.push(['plano', t]); return [{ tipo_contrato: 'pmoc', mrr: 1800 }]; }

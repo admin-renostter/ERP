@@ -11,9 +11,9 @@
  */
 
 const crypto = require('crypto');
-const { dbRun, dbGet, dbAll } = require('./db/provedor');
-const { dbGetTenant } = require('./infra/tenantAwareDb');
-const Valor = require('./services/contratos/valor');
+const { dbRun, dbGet, dbAll } = require('../../db/provedor');
+const { dbGetTenant } = require('../../infra/tenantAwareDb');
+const Valor = require('./valor');
 
 const TIPOS_CONTRATO = {
     basico:      { label: 'Básico',       slaResposta: 48, slaResolucao: 120 },

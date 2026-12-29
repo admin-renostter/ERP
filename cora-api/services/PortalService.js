@@ -25,7 +25,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { dbGet, dbAll, dbRun } = require('../db/provedor');
-const { ContratoManager } = require('../ContratoManager');
+const { ContratoManager } = require('./contratos/ContratoManager');
 
 const BCRYPT_ROUNDS = 10;
 const FAILED_LOGIN_MAX = 5;

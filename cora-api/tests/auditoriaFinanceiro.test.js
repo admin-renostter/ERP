@@ -104,7 +104,7 @@ test('se a auditoria falhar, aprovar, editar e rejeitar continuam devolvendo err
 });
 
 test('CobrancaManager._audit grava pelo servico: usuario system por padrao, detalhes e payload completo', async () => {
-    const CobrancaManager = require('../CobrancaManager');
+    const CobrancaManager = require('../services/pagamentos/CobrancaManager');
     await CobrancaManager.prototype._audit.call(null, null, 'COBRANCA_CRIADA', 'cobranca', 'cob_1', { valor: 10 }, null, '10.0.0.1');
     const a = ultima(auditorias, 'COBRANCA_CRIADA');
     assert.ok(a);
@@ -124,7 +124,7 @@ test('CobrancaManager._audit grava pelo servico: usuario system por padrao, deta
 });
 
 test('CobrancaManager._audit continua silencioso quando o banco falha', async () => {
-    const CobrancaManager = require('../CobrancaManager');
+    const CobrancaManager = require('../services/pagamentos/CobrancaManager');
     falhaAuditoria = true;
     try {
         await calar(() => CobrancaManager.prototype._audit.call(null, 'u', 'X', 'cobranca', 'c', {}));
@@ -165,7 +165,7 @@ test('configurar banco do legado de cobrancas grava a auditoria pelo servico e d
 });
 
 test('os tres arquivos do financeiro nao tem mais copia do INSERT e usam o servico', () => {
-    for (const rel of ['routes/approvals.js', 'CobrancaManager.js', 'routes/legado/cobrancas.js']) {
+    for (const rel of ['routes/approvals.js', 'services/pagamentos/CobrancaManager.js', 'routes/legado/cobrancas.js']) {
         const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
         assert.ok(!/INSERT\s+INTO\s+logs_auditoria/i.test(src), `${rel} ainda escreve o INSERT`);
         assert.ok(/uditoria['"]?\)?\.registrar\(|Auditoria\.registrar\(/.test(src), `${rel} nao usa o servico`);

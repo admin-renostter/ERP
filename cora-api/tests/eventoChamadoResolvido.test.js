@@ -17,7 +17,7 @@ const Ouvintes = require('../services/ouvintes');
 const Visitas = require('../services/contratos/visitas');
 const Pmoc = require('../services/contratos/pmocVisita');
 const Campo = require('../services/campo/CampoService');
-const { ChamadoManager } = require('../ChamadoManager');
+const { ChamadoManager } = require('../services/chamados/ChamadoManager');
 
 const RAIZ = path.join(__dirname, '..');
 const norm = (s) => String(s).replace(/\s+/g, ' ').trim();

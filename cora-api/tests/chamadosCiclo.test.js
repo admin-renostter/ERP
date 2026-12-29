@@ -298,5 +298,5 @@ test('ciclo: as rotas estao ligadas no server.js, sem importar database.js, e a 
         assert.doesNotMatch(src, /configuracoes_garantia/, `${rel} nao pode ter copia da regra da garantia`);
     }
     assert.doesNotMatch(ler('services/campo/CampoService.js'), /Eventos\.publicar/);
-    assert.match(ler('ChamadoManager.js'), /Eventos\.publicar\(\{ dbRun, dbGet, dbAll \}, 'chamado\.resolvido'/);
+    assert.match(ler('services/chamados/ChamadoManager.js'), /Eventos\.publicar\(\{ dbRun, dbGet, dbAll \}, 'chamado\.resolvido'/);
 });
