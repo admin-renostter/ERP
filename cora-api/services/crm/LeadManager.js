@@ -4,9 +4,9 @@
  *   LeadCreated → pontua automaticamente → converte em Cliente
  *   LeadConverted → pubblica evento de domínio
  */
-const db = require('./db/provedor');
+const db = require('../../db/provedor');
 // Sprint 13.8: wrappers tenant-aware
-const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
+const { dbAllTenant, dbGetTenant, dbRunTenant } = require('../../infra/tenantAwareDb');
 const crypto = require('crypto');
 
 // ─── Scoring rules ───────────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ async function listLeads(filters = {}) {
     }
     if (filters.search) {
         // SECURITY FIX V07: escapar wildcards em LIKE
-        const { escapeLike } = require('./infra/tenantAwareDb');
+        const { escapeLike } = require('../../infra/tenantAwareDb');
         const safe = escapeLike(filters.search);
         sql += ' AND (nome LIKE ? ESCAPE \'\\\\\' OR email LIKE ? ESCAPE \'\\\\\' OR empresa LIKE ? ESCAPE \'\\\\\')';
         const q = `%${safe}%`;

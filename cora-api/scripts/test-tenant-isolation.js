@@ -62,8 +62,8 @@ function assertEq(a, b, msg) { if (a !== b) throw new Error(`${msg || 'eq'}: got
 
     // Testes de isolamento
     const CobrancaManager = require('../CobrancaManager');
-    const { listLeads, getLeadById } = require('../LeadManager');
-    const { listarCotacoes } = require('../CotacaoManager');
+    const { listLeads, getLeadById } = require('../services/crm/LeadManager');
+    const { listarCotacoes } = require('../services/comercial/CotacaoManager');
 
     await test('CobrancaManager.getKPIs: tenant A só vê 3 PAID', async () => {
         const cm = new CobrancaManager();

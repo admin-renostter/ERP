@@ -3,9 +3,9 @@
 // Cálculo de carga térmica baseado em norma brasileira (ABNT NBR 16401)
 // ═══════════════════════════════════════════════════════════════
 
-const { dbRun, dbGet, dbAll } = require('./db/provedor');
+const { dbRun, dbGet, dbAll } = require('../../db/provedor');
 // Sprint 13.8: wrappers tenant-aware
-const { dbAllTenant, dbGetTenant, dbRunTenant } = require('./infra/tenantAwareDb');
+const { dbAllTenant, dbGetTenant, dbRunTenant } = require('../../infra/tenantAwareDb');
 const { randomUUID } = require('crypto');
 
 // ─── Fatores de cálculo (baseado em norma técnica HVAC) ─────
@@ -460,7 +460,7 @@ async function atualizarCotacao(id, data) {
 }
 
 async function listarCotacoes(filtros = {}) {
-    const { escapeLike } = require('./infra/tenantAwareDb');
+    const { escapeLike } = require('../../infra/tenantAwareDb');
     const { status, cliente_id, lead_id, search, limite = 100 } = filtros;
     let sql = 'SELECT c.*, cl.nome as cliente_nome, cl.nome as cliente_fantasia, l.nome as lead_nome FROM cotacoes c LEFT JOIN clientes cl ON cl.id = c.cliente_id LEFT JOIN leads l ON l.id = c.lead_id WHERE 1=1';
     const params = [];
