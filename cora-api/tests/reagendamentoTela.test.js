@@ -467,3 +467,50 @@ test('pedirRecusa: sugerir outra data nao exige motivo (so a proposta nova exige
     botao(doc.body, 'Recusar').emit('click');
     assert.deepEqual(await p, { ok: true, motivo: '', contraproposta: { inicio: '2027-01-02T08:00:00-03:00', fim: undefined, motivo: undefined } });
 });
+test('montarCartao: sem visita ou com falha ao carregar, mostra o texto pedido pela tela (e so ele); sem texto, nada', async () => {
+    const opts = { textoVazio: 'Sem visita <agendada>', textoFalha: 'Falhou ao carregar' };
+    const c = containerFalso();
+    await Ui.montarCartao(c, 'ch1', { ...opts, api: apiFalsa([estado({ visita: null })], {}) });
+    assert.match(c.innerHTML, /data-rg-aviso/);
+    assert.match(c.innerHTML, /Sem visita &lt;agendada&gt;/);
+    assert.doesNotMatch(c.innerHTML, /Falhou/);
+    await Ui.montarCartao(c, 'ch1', { ...opts, api: apiFalsa([null], {}) });
+    assert.match(c.innerHTML, /Falhou ao carregar/);
+    assert.doesNotMatch(c.innerHTML, /Sem visita/);
+    await Ui.montarCartao(c, 'ch1', { ...opts, api: apiFalsa([estado()], {}) });
+    assert.doesNotMatch(c.innerHTML, /data-rg-aviso/, 'com visita mostra o cartao, nao o aviso');
+    assert.match(c.innerHTML, /Visita:/);
+    await Ui.montarCartao(c, 'ch1', { api: apiFalsa([estado({ visita: null })], {}) });
+    assert.equal(c.innerHTML, '');
+    await Ui.montarCartao(c, 'ch1', { api: apiFalsa([null], {}) });
+    assert.equal(c.innerHTML, '');
+});
+
+test('portal do cliente: carrega o modulo antes da pagina, tem o pop-up, libera os nomes da CSP e usa as rotas do portal', () => {
+    const h = ler('portal/index.html');
+    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js"><\/script>/);
+    assert.match(h, /<div class="modal-overlay" id="ticketReagendamentoModal">/);
+    assert.match(h, /<div id="ticketReagendamentoBody">/);
+    assert.match(h, /data-on-click="closeTicketReagendamento\(\)"/);
+    assert.match(h, /\.rg-overlay, \.rg-cartao \{ --bg-surface: var\(--bg-card\); --text-primary: var\(--text\); --orange: var\(--primary\); \}/);
+    const js = ler('js/pages/portal__index.js');
+    for (const nome of ['openTicketReagendamento', 'closeTicketReagendamento']) {
+        assert.ok(js.includes(`def('${nome}', function () { return typeof ${nome} !== 'undefined' ? ${nome} : undefined; }, function (v) { ${nome} = v; });`), 'CSP: ' + nome);
+        assert.match(js, new RegExp('function ' + nome + '\\('));
+    }
+    assert.ok(js.includes('chamadoUrl: (id) => `${API}/tickets/${encodeURIComponent(id)}/reagendamento`'));
+    assert.ok(js.includes('pedidoUrl: (pid, acao) => `${API}/reagendamentos/${encodeURIComponent(pid)}/${acao}`'));
+    assert.ok(js.includes('cabecalhos: () => (authToken ? { Authorization: `Bearer ${authToken}` } : {})'));
+    assert.match(js, /papel: 'cliente'/);
+    assert.ok(js.includes("showNotification(texto ? `${titulo}: ${texto}` : titulo, tipo === 'error' ? 'error' : 'success')"), 'aviso de erro aparece como erro');
+    assert.ok(js.includes("function closeTicketReagendamento() { document.getElementById('ticketReagendamentoModal').classList.remove('active'); }"), 'fechar remove o active');
+    assert.ok(js.includes("document.getElementById('ticketReagendamentoModal').classList.add('active');"), 'abrir adiciona o active');
+    assert.match(js, /textoVazio: '[^']+'/);
+    assert.match(js, /textoFalha: '[^']+'/);
+    assert.match(js, /\['Resolvido', 'Fechado', 'Cancelado'\]\.includes\(t\.status\) \? '' : `<button class="btn btn-sm btn-secondary" data-on-click="openTicketReagendamento\('\$\{t\.id\}'\)">/);
+    const rotas = ler('cora-api/routes/portal.js');
+    assert.match(rotas, /router\.get\('\/tickets\/:id\/reagendamento'/);
+    assert.match(rotas, /router\.post\('\/tickets\/:id\/reagendamento'/);
+    assert.match(rotas, /router\.post\('\/reagendamentos\/:pid\/responder'/);
+    assert.match(rotas, /router\.post\('\/reagendamentos\/:pid\/cancelar'/);
+});
