@@ -388,9 +388,7 @@
         async function carregarAcessoPortal(id) {
             const box = document.getElementById('paResult'); if (!box) return;
             try {
-                const r = await fetch('/api/portal/admin/users');
-                const j = await r.json();
-                if (!r.ok || !j.success) throw new Error(j.error || ('Erro ' + r.status));
+                const j = await Http.get('/api/portal/admin/users');
                 const ativos = (j.data || []).filter(u => u.cliente_id === id);
                 box.textContent = ativos.length
                     ? 'Já tem acesso: ' + ativos.map(u => u.email + (u.ativo ? '' : ' (desativado)')).join(', ')
@@ -404,9 +402,7 @@
             if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('E-mail inválido', 'Informe o e-mail que o cliente vai usar para entrar.', 'error'); return; }
             btn.disabled = true;
             try {
-                const r = await fetch('/api/portal/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clienteId: id, email }) });
-                const j = await r.json().catch(() => ({}));
-                if (!r.ok || !j.success) throw new Error(j.error || ('Erro ' + r.status));
+                const j = await Http.post('/api/portal/admin/users', { clienteId: id, email });
                 box.innerHTML = 'Acesso criado para <b>' + esc(email) + '</b>. Senha temporária: <code style="user-select:all">' + esc(j.data.tempPassword) + '</code><br>Envie ao cliente junto com o endereço ' + esc(location.origin + '/crm/portal/') + ' e peça para trocar a senha no primeiro acesso. Ela não será mostrada de novo.';
                 toast('Acesso criado', 'O cliente já pode entrar no portal.', 'success');
             } catch (e) {

@@ -39,9 +39,7 @@
         // ─── Carregar config ───
         async function loadCoraConfig() {
             try {
-                const res = await fetch('/api/bancos/cadastrados');
-                if (!res.ok) throw new Error('Falha ao carregar');
-                const json = await res.json();
+                const json = await Http.get('/api/bancos/cadastrados');
                 const rows = json.data || [];
                 coraConfig = rows.find(r => (r.ref_comp || '').toUpperCase().includes('CORA') || (r.banco_nome_ref || '').toLowerCase().includes('cora'));
                 if (!coraConfig) coraConfig = rows[0]; // fallback para o primary
@@ -142,28 +140,21 @@
 
             try {
                 const start = Date.now();
-                const res = await fetch('/api/bancos/testar', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        provider: 'cora',
-                        client_id: coraConfig?.client_id,
-                        certificate: coraConfig?.cert_path,
-                        key: coraConfig?.key_path,
-                        ambiente: coraConfig?.ambiente
-                    })
+                const json = await Http.post('/api/bancos/testar', {
+                    provider: 'cora',
+                    client_id: coraConfig?.client_id,
+                    certificate: coraConfig?.cert_path,
+                    key: coraConfig?.key_path,
+                    ambiente: coraConfig?.ambiente
                 });
-                const json = await res.json();
                 const latency = Date.now() - start;
 
-                if (res.ok && json.success) {
+                { // o Http so entrega aqui respostas de sucesso
                     box.classList.add('success');
                     icon.textContent = '✓';
                     ttl.textContent = 'Conexão OK';
                     body.innerHTML = `<strong>${json.message}</strong><br>Token preview: <code>${json.token_preview}</code><br>Tempo: ${latency}ms · Ambiente: ${coraConfig?.ambiente}`;
                     toast('Sucesso', 'Banco Cora respondeu com sucesso.', 'success');
-                } else {
-                    throw new Error(json.error || 'Erro desconhecido');
                 }
             } catch (e) {
                 box.classList.add('error');
@@ -177,8 +168,7 @@
         // ─── Logs ───
         async function loadGatewayLogs() {
             try {
-                const res = await fetch('/api/cora/logs?limit=5');
-                const json = await res.json();
+                const json = await Http.get('/api/cora/logs', { consulta: { limit: 5 } });
                 const logs = json.data || [];
                 const list = document.getElementById('gatewayLogsList');
                 if (logs.length === 0) {
@@ -272,54 +262,40 @@
             // POST /api/bancos/cadastrados já trata de update se `id` estiver presente
             // (vide server.js handler), mas o endpoint expõe só "banco_referencia_id".
             // Para simplificar, enviamos via POST mantendo id como referência.
-            const res = await fetch('/api/bancos/cadastrados', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    ...payload,
-                    banco_referencia_id: coraConfig.banco_referencia_id,
-                    nome_exibicao: coraConfig.nome_exibicao,
-                    client_id: coraConfig.client_id,
-                    ambiente: payload.ambiente || coraConfig.ambiente
-                })
+            return Http.post('/api/bancos/cadastrados', {
+                ...payload,
+                banco_referencia_id: coraConfig.banco_referencia_id,
+                nome_exibicao: coraConfig.nome_exibicao,
+                client_id: coraConfig.client_id,
+                ambiente: payload.ambiente || coraConfig.ambiente
             });
-            const json = await res.json();
-            if (!res.ok) throw new Error(json.error || 'Falha ao salvar');
-            return json;
         }
 
         // ─── Emitir Boleto Teste ───
         async function emitirBoletoTeste() {
-            const result = await fetch('/api/cobrancas/sync').then(r => r.json());
+            // a sincronizacao so atualiza a lista: se falhar, o boleto de teste segue
+            await Http.get('/api/cobrancas/sync').catch(function () { /* ignora */ });
             if (!coraConfig.client_id) return toast('Erro', 'Configure o Cora primeiro.', 'error');
 
             const ok = confirm('Emitir um boleto de teste no Cora? Valor simbólico R$ 1,00 com vencimento D+5.');
             if (!ok) return;
             try {
-                const res = await fetch('/api/cobrancas/emitir', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        provider: 'cora',
-                        contractId: 'TEST_' + Date.now(),
-                        clientId: 'test_client',
-                        value: 1.00,
-                        dueDate: new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0],
-                        services: [{ name: 'Boleto de teste', amount: 100 }],
-                        customerPayload: {
-                            name: 'Teste Renostter',
-                            email: 'teste@renostter.com.br',
-                            document: { identity: '12345678000190', type: 'CNPJ' }
-                        }
-                    })
+                const json = await Http.post('/api/cobrancas/emitir', {
+                    provider: 'cora',
+                    contractId: 'TEST_' + Date.now(),
+                    clientId: 'test_client',
+                    value: 1.00,
+                    dueDate: new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0],
+                    services: [{ name: 'Boleto de teste', amount: 100 }],
+                    customerPayload: {
+                        name: 'Teste Renostter',
+                        email: 'teste@renostter.com.br',
+                        document: { identity: '12345678000190', type: 'CNPJ' }
+                    }
                 });
-                const json = await res.json();
-                if (res.ok && (json.success || json.duplicate)) {
-                    toast('Boleto emitido', `Cobrança ${json.cobrancaId || ''} criada no Cora. Veja em Cobranças.`, 'success');
-                    loadGatewayLogs();
-                } else {
-                    throw new Error(json.error || 'Falha ao emitir');
-                }
+                // duplicado volta como sucesso (success:true, duplicate:true)
+                toast('Boleto emitido', `Cobrança ${json.cobrancaId || ''} criada no Cora. Veja em Cobranças.`, 'success');
+                loadGatewayLogs();
             } catch (e) {
                 toast('Erro', e.message, 'error');
             }
