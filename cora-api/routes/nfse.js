@@ -6,7 +6,7 @@
  *   POST /nota/:id/cancelar        pede o cancelamento à prefeitura
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Nfse = require('../services/financeiro/nfse');
 
@@ -29,7 +29,7 @@ router.get('/servicos', ADMIN, rota(async (req) => {
     return gw.servicosMunicipais(String(req.query.descricao || '').slice(0, 80));
 }));
 router.post('/cobranca/:id/emitir', GESTAO, rota(async (req, t, u) => {
-    const cob = await db.dbGet(`SELECT id FROM cobrancas WHERE id = ? AND COALESCE(tenant_id, 'tnt_default') = ?`, [req.params.id, t]);
+    const cob = await Nfse.cobrancaDoTenant(db, t, req.params.id);
     if (!cob) throw Object.assign(new Error('Cobrança não encontrada.'), { status: 404 });
     return Nfse.emitir(db, cob.id, { usuario: u });
 }));

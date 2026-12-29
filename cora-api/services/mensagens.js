@@ -182,6 +182,19 @@ async function processarWebhook(db, body = {}, { agora = new Date() } = {}) {
     return { status, saidas };
 }
 
+/** Autorizacao de WhatsApp de um cliente do tenant (LGPD). Status 404 se o cliente nao for do tenant. */
+async function autorizacaoDoCliente(db, tenant, id) {
+    const c = await db.dbGet(`SELECT id, nome, celular, telefone, whatsapp_autorizado, whatsapp_autorizado_em, whatsapp_autorizado_por FROM clientes WHERE id = ? AND COALESCE(tenant_id, 'tnt_default') = ?`, [id, tenant]);
+    if (!c) throw Object.assign(new Error('Cliente não encontrado.'), { status: 404 });
+    return { cliente_id: c.id, autorizado: Number(c.whatsapp_autorizado) === 1, em: c.whatsapp_autorizado_em, por: c.whatsapp_autorizado_por,
+        telefone_valido: !!telefoneE164(c.celular || c.telefone) };
+}
+
+/** Grava quem autorizou (ou revogou) o WhatsApp do cliente e quando. A rota confere o tenant antes, com autorizacaoDoCliente. */
+function registrarAutorizacao(db, id, autorizado, por) {
+    return db.dbRun(`UPDATE clientes SET whatsapp_autorizado = ?, whatsapp_autorizado_em = CURRENT_TIMESTAMP, whatsapp_autorizado_por = ? WHERE id = ?`, [autorizado ? 1 : 0, por, id]);
+}
+
 /** Painel: situação do canal e números do mês. */
 async function situacao(db, tenant) {
     const r = await db.dbAll(`SELECT canal, status, COUNT(*) AS n FROM mensagens_saida WHERE COALESCE(tenant_id, 'tnt_default') = ? AND criado_em >= date_trunc('month', NOW()) GROUP BY canal, status`, [tenant]);
@@ -190,4 +203,4 @@ async function situacao(db, tenant) {
         mes: r.map((x) => ({ canal: x.canal, status: x.status, n: Number(x.n) })), clientes_autorizados: Number(aut && aut.sim) || 0, clientes: Number(aut && aut.total) || 0 };
 }
 
-module.exports = { MODELOS, enviar, entregarWhatsapp, processarWebhook, verificarAssinatura, situacao, telefoneE164, whatsappAtivo, _usar };
+module.exports = { MODELOS, enviar, entregarWhatsapp, processarWebhook, verificarAssinatura, situacao, autorizacaoDoCliente, registrarAutorizacao, telefoneE164, whatsappAtivo, _usar };
