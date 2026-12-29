@@ -661,7 +661,7 @@ app.listen(PORT, () => {
     console.log(`╚══════════════════════════════════════════╝\n`);
     // Postgres: o database.js nao cria/ajusta tabelas; aplica os ajustes
     // idempotentes que as telas de Clientes e Chamados precisam.
-    if ((Config.texto('DB_DRIVER') || 'sqlite').toLowerCase() === 'postgres') {
+    if ((Config.texto('DB_DRIVER') || 'postgres').toLowerCase() === 'postgres') {
         require('./db/ensureSchema').ensureSchema(dbRun)
             .catch(e => console.error('[ensureSchema] erro:', e.message))
             // migracoes versionadas (db/migracoes/NNN-*.sql): cada uma roda uma vez, em ordem, numa transacao

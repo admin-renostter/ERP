@@ -1,7 +1,7 @@
 'use strict';
-// Fase 5.10: o padrao entregue a quem monta um ambiente novo e postgres. O codigo ainda cai em sqlite
-// quando DB_DRIVER falta (os testes dependem disso), mas o .env.example, o catalogo e o runbook de
-// cutover precisam dizer a verdade: producao so Postgres, sem rollback para SQLite.
+// Fases 5.10 e 5.11: o padrao e postgres em todo lugar. O .env.example, o catalogo, o runbook de cutover e
+// agora o proprio codigo (database.js, envValidator.js e server.js) assumem postgres quando DB_DRIVER falta;
+// o SQLite so vale quando alguem pede de proposito (os testes do CI pedem no workflow).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -31,6 +31,7 @@ test('catalogo de configuracao: a descricao do DB_DRIVER diz que producao so ace
     assert.ok(linha, 'entrada DB_DRIVER do catalogo nao encontrada');
     assert.match(linha, /Produção só aceita postgres/);
     assert.doesNotMatch(linha, /\(vazio usa sqlite\)/);
+    assert.match(linha, /vazio usa postgres/);
 });
 
 test('runbook de cutover: nao manda mais manter DB_DRIVER=sqlite como rollback e explica a recusa do boot', () => {
@@ -46,9 +47,21 @@ test('roadmap antigo: a estrategia do rollback instantaneo ganha o aviso de que 
     assert.match(texto, /esta estratégia ficou no passado/);
 });
 
-test('o codigo continua com o padrao sqlite quando DB_DRIVER falta (os testes locais dependem disso) e o guard de producao segue ativo', () => {
+test('o codigo assume postgres quando DB_DRIVER falta, em database.js, no validador e no server.js, e o guard de producao segue ativo', () => {
     const banco = ler('cora-api/database.js');
-    assert.ok(banco.includes("(Config.texto('DB_DRIVER') || 'sqlite').toLowerCase()"));
+    assert.ok(banco.includes("(Config.texto('DB_DRIVER') || 'postgres').toLowerCase()"));
+    assert.ok(!banco.includes("|| 'sqlite'"), 'database.js ainda tem padrao sqlite');
     const validador = ler('cora-api/envValidator.js');
+    assert.ok(validador.includes("(process.env.DB_DRIVER || 'postgres').toLowerCase()"));
+    assert.ok(!validador.includes("|| 'sqlite'"), 'envValidator.js ainda tem padrao sqlite');
     assert.ok(validador.includes("if (isProd && dbDriver === 'sqlite')"));
+    const servidor = ler('cora-api/server.js');
+    assert.ok(servidor.includes("(Config.texto('DB_DRIVER') || 'postgres').toLowerCase() === 'postgres'"));
+    assert.ok(!servidor.includes("DB_DRIVER') || 'sqlite'"), 'server.js ainda tem padrao sqlite');
+});
+
+test('CI: o job de testes pede o SQLite de forma explicita (o padrao do codigo agora e postgres)', () => {
+    const ci = ler('.github/workflows/ci.yml');
+    assert.match(ci, /backend:[\s\S]*?env:\n\s+TEST_DATABASE_URL:[^\n]*\n(\s+#[^\n]*\n)*\s+DB_DRIVER: sqlite\n/);
+    assert.match(ci, /-e DB_DRIVER=postgres/, 'o smoke continua pedindo postgres');
 });
