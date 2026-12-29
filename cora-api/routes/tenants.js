@@ -28,7 +28,6 @@ const router = express.Router();
 const crypto = require('crypto');
 
 const TenantService = require('../services/TenantService');
-const { dbGet, dbRun, dbAll } = require('../database');
 const { requireRole } = require('../middleware/authJWT');
 const { requireTenantRole } = require('../middleware/tenantContext');
 
@@ -326,13 +325,7 @@ router.post('/:id/invites', assertCanManageTenant, asyncHandler(async (req, res)
  * Lista convites pendentes do tenant.
  */
 router.get('/:id/invites', assertCanManageTenant, asyncHandler(async (req, res) => {
-    const invites = await dbAll(
-        `SELECT id, tenant_id, email, role, expira_em, aceito_em, convidado_por, created_at
-         FROM tenant_invites
-         WHERE tenant_id = ? AND aceito_em IS NULL
-         ORDER BY created_at DESC`,
-        [req.params.id]
-    );
+    const invites = await TenantService.convitesPendentes(req.params.id);
     return res.json({ success: true, data: invites, total: invites.length });
 }));
 
