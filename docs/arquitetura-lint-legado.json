@@ -3,9 +3,5 @@
     "importa-database": "rota importa database.js. Peca o dado a um servico (services/) que receba o banco como argumento.",
     "insert-auditoria": "rota escreve INSERT INTO logs_auditoria. Use o servico unico de auditoria (auditoria.registrar) em vez de uma copia."
   },
-  "arquivos": {
-    "cora-api/routes/legado/cotacoes.js": [
-      "importa-database"
-    ]
-  }
+  "arquivos": {}
 }

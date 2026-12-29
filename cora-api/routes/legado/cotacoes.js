@@ -94,7 +94,7 @@ app.post('/api/cotacoes/:id/rejeitar', requireRole('admin', 'superadmin', 'finan
 app.post('/api/cotacoes/:id/gerar-contrato', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     // Fase 2: a cotacao aprovada vira um RASCUNHO de contrato com os itens dela (antes so mudava o status).
     try {
-        const db = require('../../database');
+        const db = require('../../db/provedor');
         const tenant = req.tenantId || 'tnt_default';
         await require('../../services/contratos/catalogo').garantirCatalogo(db, tenant, require('../../services/contratos/modelos').CLAUSULAS_INICIAIS);
         const r = await require('../../services/contratos/esteira').rascunhoDaCotacao(db, tenant, req.params.id,
