@@ -278,12 +278,12 @@
             if (!u) return;
             if (!window.confirm(`Resetar a senha de ${u.name} para 12345678?\n\nNo próximo login a pessoa será obrigada a criar uma nova senha.`)) return;
             try {
-                const res = await fetch('/api/crm/equipe/' + encodeURIComponent(id) + '/reset-senha', {
-                    method: 'POST',
-                    headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok || !data.success) return toast('Não foi possível resetar', data.error || ('Erro ' + res.status), 'error');
+                let data;
+                try { data = await Http.post('/api/crm/equipe/' + encodeURIComponent(id) + '/reset-senha'); }
+                catch (err) {
+                    if (!err || !err.status) throw err; // sem resposta do servidor: cai no aviso de conexao abaixo
+                    return toast('Não foi possível resetar', err.message || ('Erro ' + err.status), 'error');
+                }
                 const all = db.get('users'); const i = all.findIndex(x => x.id === id);
                 if (i >= 0) { all[i].pendingFirstAccess = true; db.set('users', all); }
                 avisoConvite('Senha resetada', u.name, u.email, data.conviteEmail);
@@ -388,13 +388,7 @@
 
         let lixeira = [];
         async function apiLixeira(method, path) {
-            const res = await fetch('/api/crm/equipe' + path, {
-                method,
-                headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok || data.success === false) throw new Error(data.error || ('Erro ' + res.status));
-            return data;
+            return Http.requisitar(method, '/api/crm/equipe' + path);
         }
         async function atualizarContagemLixeira() {
             if (session.role !== 'superadmin') return;
