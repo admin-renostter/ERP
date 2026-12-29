@@ -10,7 +10,7 @@
  *   POST /api/problemas/:id/acoes/:acao/executar     2º clique: { escolha } confere de novo, executa e audita
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Problemas = require('../services/problemas');
 

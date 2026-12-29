@@ -9,7 +9,7 @@
  *   POST  /:id/checkin  |  POST /:id/checkout   horas trabalhadas
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Agenda = require('../services/agenda');
 

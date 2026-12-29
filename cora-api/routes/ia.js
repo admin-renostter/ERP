@@ -20,7 +20,7 @@
  *                            → a IA (ou o atalho) escolhe uma consulta pronta; volta tabela (+ texto da IA)
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const IA = require('../services/ia/cliente');
 const Chamados = require('../services/ia/chamados');

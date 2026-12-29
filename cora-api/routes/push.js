@@ -3,7 +3,7 @@
  * Equipe interna (admin, financeiro e técnico). A chave pública é a única coisa que o navegador precisa.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Push = require('../services/PushService');
 

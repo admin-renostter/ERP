@@ -9,7 +9,7 @@
  *   GET  /documento/:docId/pdf               baixa relatório ou ART
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const P = require('../services/contratos/pmocVisita');
 

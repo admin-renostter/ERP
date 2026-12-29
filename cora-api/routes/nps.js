@@ -7,7 +7,7 @@
  *     GET  /api/nps/resumo?dias=90    NPS, taxa de resposta, por técnico, comentários
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const RateLimiter = require('../middleware/rateLimiter');
 const Nps = require('../services/chamados/nps');

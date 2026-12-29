@@ -5,7 +5,7 @@
  * Limite por IP para ninguém varrer códigos; resposta mínima, igual para "não existe" e "não confere".
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const RateLimiter = require('../middleware/rateLimiter');
 const A = require('../services/assinaturas');
 

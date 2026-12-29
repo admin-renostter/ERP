@@ -5,7 +5,7 @@
  *   GET /api/sla/chamados?ids=a,b,c  prazos e situação de vários chamados de uma vez (a lista da tela; até 200 ids)
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Sla = require('../services/chamados/sla');
 

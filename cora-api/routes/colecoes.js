@@ -6,7 +6,7 @@
  *   POST /api/colecoes/importar                      { colecoes: { nome: [...] } } (uma vez por navegador; não sobrescreve)
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Colecoes = require('../services/colecoes');
 const Auditoria = require('../services/auditoria');

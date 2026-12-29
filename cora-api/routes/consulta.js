@@ -16,7 +16,7 @@
  * por usuario e cada consulta fica registrada na auditoria com o CPF mascarado.
  */
 const express = require('express');
-const { dbRun } = require('../database');
+const { dbRun } = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const svc = require('../services/consultaDocumentos');
 const Auditoria = require('../services/auditoria');

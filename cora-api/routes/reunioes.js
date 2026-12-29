@@ -15,7 +15,7 @@
  *   DELETE /api/reunioes/:id             apaga áudio, transcrição e ata
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Reunioes = require('../services/reunioes');
 const Config = require('../config');

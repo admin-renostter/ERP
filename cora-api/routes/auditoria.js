@@ -3,7 +3,7 @@
  * Papéis: superadmin e admin. Exportar também fica registrado na auditoria.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
 
