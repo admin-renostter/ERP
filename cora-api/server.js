@@ -664,6 +664,9 @@ app.listen(PORT, () => {
     if ((Config.texto('DB_DRIVER') || 'sqlite').toLowerCase() === 'postgres') {
         require('./db/ensureSchema').ensureSchema(dbRun)
             .catch(e => console.error('[ensureSchema] erro:', e.message))
+            // migracoes versionadas (db/migracoes/NNN-*.sql): cada uma roda uma vez, em ordem, numa transacao
+            .then(() => require('./db/migrar').migrar(require('./db/provedor')))
+            .catch(e => console.error('[migrar] erro:', e.message))
             // configurações salvas na tela passam por cima do .env (valem sem reiniciar)
             .then(() => require('./services/configSistema').carregar({ dbAll, dbRun }))
             .then((n) => { if (n) console.log(`[config] ${n} configuração(ões) da tela aplicada(s)`); })

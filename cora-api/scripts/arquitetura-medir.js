@@ -70,7 +70,7 @@ function medir() {
     arquivosQueUsamEventos: todosApi.filter(usaBarramento).length,
     sqlNosServicos: servicos.reduce((s, f) => s + conta(ler(f), SQL), 0),
     linhasDoDatabaseJs: linhas(ler(path.join(API, 'database.js'))),
-    migracoesVersionadas: fs.existsSync(path.join(RAIZ, 'migrations')) ? fs.readdirSync(path.join(RAIZ, 'migrations')).length : 0,
+    migracoesVersionadas: fs.existsSync(path.join(API, 'db', 'migracoes')) ? fs.readdirSync(path.join(API, 'db', 'migracoes')).filter((f) => f.endsWith('.sql')).length : 0,
     arquivosDeTeste: arquivos(path.join(API, 'tests'), ['.test.js']).length,
     telasTotal: telas.length,
   };

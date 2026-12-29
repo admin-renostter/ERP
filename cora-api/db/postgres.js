@@ -277,6 +277,8 @@ async function transacao(fn) {
             const res = await client.query(pronto(sql), params);
             return { lastID: null, changes: res.rowCount || 0, rows: res.rows };
         },
+        // SQL bruto, sem o adaptador SQLite -> Postgres e com varios comandos de uma vez (usado pelas migracoes, db/migrar.js).
+        dbExec: async (sql) => { await client.query(sql); },
     };
     try {
         await client.query('BEGIN');
