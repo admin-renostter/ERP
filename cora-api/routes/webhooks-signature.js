@@ -26,6 +26,8 @@ const crypto = require('crypto');
 const router = express.Router();
 
 const ContractAutomation = require('../services/ContractAutomation');
+const Webhooks = require('../services/webhooksRecebidos');
+const db = require('../db/provedor');
 const Config = require('../config');
 
 const WEBHOOK_SECRET = Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null;
@@ -70,12 +72,7 @@ router.post('/autentique', async (req, res) => {
 
     // 2. Log do webhook
     try {
-        const { dbRun } = require('../database');
-        await dbRun(
-            `INSERT INTO webhooks_recebidos (provider, event_type, raw_payload, http_status, received_at)
-             VALUES ('autentique', ?, ?, 200, datetime('now'))`,
-            [event, rawBody.substring(0, 5000)]
-        );
+        await Webhooks.registrarAutentique(db, event, rawBody);
     } catch (_) {}
 
     // 3. Processa evento

@@ -16,22 +16,13 @@
     "cora-api/routes/auth-2fa.js": [
       "importa-database"
     ],
-    "cora-api/routes/health.js": [
-      "importa-database"
-    ],
     "cora-api/routes/legado/cobrancas.js": [
       "importa-database"
     ],
     "cora-api/routes/legado/cotacoes.js": [
       "importa-database"
     ],
-    "cora-api/routes/reminders.js": [
-      "importa-database"
-    ],
     "cora-api/routes/tenants.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/webhooks-signature.js": [
       "importa-database"
     ]
   }
