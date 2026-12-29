@@ -5,8 +5,12 @@
  */
 const RAIZ = require('path').join(__dirname, '..', '..'); // pasta cora-api (era o __dirname do server.js)
 const Config = require('../../config');
+const Bancos = require('../../services/pagamentos/bancosDados');
 
 module.exports = function registrar(app, { path, requireRole, dbAll, dbGet, dbRun, encrypt, decrypt, syncBanks, verifyWebhookSignature, getGateway, limparCacheGateways, manager, CoraGateway, ItauGateway, AsaasGateway }) {
+
+// Banco no formato dos servicos (as funcoes vem injetadas pelo server.js).
+const db = { dbGet, dbAll, dbRun };
 
 // ═══════════════════════════════════════════
 // ENDPOINTS NOVOS (/api/cobrancas/*)
@@ -85,7 +89,7 @@ app.post('/api/cobrancas/emitir', requireRole('admin', 'superadmin', 'financeiro
         const gw = await getGateway(provider);
         const corpo = { ...req.body };
         if (gw.providerName === 'asaas' && corpo.clientId) {
-            try { corpo.customerPayload = await require('../../services/contratos/cobranca').clienteParaCobranca(require('../../database'), corpo.clientId); } catch (_) { /* usa o que veio da tela */ }
+            try { corpo.customerPayload = await require('../../services/contratos/cobranca').clienteParaCobranca(db, corpo.clientId); } catch (_) { /* usa o que veio da tela */ }
         }
         const result = await manager.emitirCobranca(gw, corpo, req.auditInfo);
         res.json(result);
@@ -391,11 +395,7 @@ app.get('/api/cobrancas/webhooks', requireRole('admin', 'superadmin', 'financeir
 app.get('/api/bancos/referencia', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     const q = req.query.q || '';
     try {
-        const rows = await dbAll(`
-            SELECT * FROM bancos_referencia 
-            WHERE nome_reduzido LIKE ? OR codigo_comp LIKE ? OR ispb LIKE ?
-            LIMIT 20
-        `, [`%${q}%`, `%${q}%`, `%${q}%`]);
+        const rows = await Bancos.buscarReferencia(db, q);
         res.json({ success: true, data: rows });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -413,12 +413,7 @@ app.post('/api/bancos/referencia/sync', requireRole('admin', 'superadmin', 'fina
 // SECURITY HARDENING 2 — V02: configs bancárias sensíveis
 app.get('/api/bancos/cadastrados', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
-        const rows = await dbAll(`
-            SELECT b.*, r.nome_reduzido as banco_nome_ref, r.codigo_comp as ref_comp
-            FROM bancos_cadastrados b
-            LEFT JOIN bancos_referencia r ON b.banco_referencia_id = r.id
-            ORDER BY b.is_primary DESC, b.created_at DESC
-        `);
+        const rows = await Bancos.listarCadastrados(db);
         // Segredos nunca voltam para o navegador (nem criptografados): a tela so precisa saber se existem.
         const seguros = rows.map(({ client_secret_encrypted, webhook_secret_encrypted, ...b }) => ({
             ...b, tem_client_secret: !!client_secret_encrypted, tem_webhook_secret: !!webhook_secret_encrypted,
@@ -443,38 +438,23 @@ app.post('/api/bancos/cadastrados', requireRole('admin', 'superadmin'), async (r
 
         if (id) {
             // Update
-            await dbRun(`
-                UPDATE bancos_cadastrados SET
-                    banco_referencia_id = ?, nome_exibicao = ?, ambiente = ?, base_url = ?,
-                    client_id = ?, cert_path = ?, key_path = ?, webhook_url = ?, 
-                    ativo = ?, updated_at = CURRENT_TIMESTAMP
-                    ${client_secret ? ', client_secret_encrypted = ?' : ''}
-                    ${webhook_secret ? ', webhook_secret_encrypted = ?' : ''}
-                WHERE id = ?
-            `, [
-                banco_referencia_id, nome_exibicao, ambiente, base_url, 
-                client_id, cert_path, key_path, webhook_url, ativo,
-                ...(client_secret ? [secretEnc] : []),
-                ...(webhook_secret ? [webSecretEnc] : []),
-                id
-            ]);
+            await Bancos.atualizarCadastrado(db, {
+                id, bancoReferenciaId: banco_referencia_id, nomeExibicao: nome_exibicao, ambiente, baseUrl: base_url,
+                clientId: client_id, certPath: cert_path, keyPath: key_path, webhookUrl: webhook_url, ativo,
+                trocaClientSecret: !!client_secret, clientSecretCriptografado: secretEnc,
+                trocaWebhookSecret: !!webhook_secret, webhookSecretCriptografado: webSecretEnc,
+            });
             
             if (is_primary == 1) await setPrimaryBank(id);
             limparCacheGateways();
             res.json({ success: true, message: 'Banco atualizado' });
         } else {
             // Insert
-            const result = await dbRun(`
-                INSERT INTO bancos_cadastrados (
-                    banco_referencia_id, nome_exibicao, ambiente, base_url,
-                    client_id, client_secret_encrypted, cert_path, key_path,
-                    webhook_url, webhook_secret_encrypted, is_primary, ativo
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [
-                banco_referencia_id, nome_exibicao, ambiente, base_url,
-                client_id, secretEnc, cert_path, key_path,
-                webhook_url, webSecretEnc, is_primary || 0, ativo ?? 1
-            ]);
+            const result = await Bancos.inserirCadastrado(db, {
+                bancoReferenciaId: banco_referencia_id, nomeExibicao: nome_exibicao, ambiente, baseUrl: base_url,
+                clientId: client_id, clientSecretCriptografado: secretEnc, certPath: cert_path, keyPath: key_path,
+                webhookUrl: webhook_url, webhookSecretCriptografado: webSecretEnc, ehPrincipal: is_primary, ativo,
+            });
             
             if (is_primary == 1) await setPrimaryBank(result.lastID);
             limparCacheGateways();
@@ -495,14 +475,13 @@ app.post('/api/bancos/cadastrados/:id/primario', requireRole('admin', 'superadmi
 });
 
 async function setPrimaryBank(id) {
-    await dbRun("UPDATE bancos_cadastrados SET is_primary = 0");
-    await dbRun("UPDATE bancos_cadastrados SET is_primary = 1 WHERE id = ?", [id]);
+    await Bancos.definirPrincipal(db, id);
 }
 
 app.delete('/api/bancos/cadastrados/:id', requireRole('admin', 'superadmin'), async (req, res) => {
     if (!/^\d+$/.test(req.params.id)) return res.status(404).json({ success: false, error: 'Banco não encontrado' });
     try {
-        await dbRun("DELETE FROM bancos_cadastrados WHERE id = ?", [req.params.id]);
+        await Bancos.excluirCadastrado(db, req.params.id);
         res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
@@ -526,7 +505,7 @@ app.post('/api/bancos/testar', requireRole('admin', 'superadmin', 'financeiro'),
         } else if (provLower.includes('asaas')) {
             let chave = client_secret;
             if (!chave) {
-                const cfg = await require('../../services/pagamentos/gateways').configAsaas(require('../../database'));
+                const cfg = await require('../../services/pagamentos/gateways').configAsaas(db);
                 chave = cfg && cfg.client_secret_encrypted ? decrypt(cfg.client_secret_encrypted) : Config.bruto('ASAAS_API_KEY');
             }
             if (!chave) return res.status(400).json({ success: false, error: 'Informe a chave de API do Asaas (Integrações > Chave de API no painel do Asaas).' });
@@ -591,11 +570,7 @@ app.get('/api/cobrancas/auditoria', requireRole('admin', 'superadmin', 'financei
 // SECURITY HARDENING 2 — V02
 app.get('/api/configuracoes', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
-        const rows = await dbAll(`
-            SELECT b.*, r.nome_reduzido as provider_name 
-            FROM bancos_cadastrados b
-            LEFT JOIN bancos_referencia r ON b.banco_referencia_id = r.id
-        `);
+        const rows = await Bancos.listarComProvedor(db);
         // Mapear para o formato que cobrancas.html espera
         const legacyData = rows.map(b => ({
             id: b.id,
@@ -615,17 +590,13 @@ app.post('/api/configuracoes', requireRole('admin', 'superadmin'), async (req, r
     if (!provider || typeof provider !== 'string') return res.status(400).json({ success: false, error: 'Informe o provedor (provider).' });
     try {
         // Tentar encontrar um banco cadastrado que corresponda ao provider
-        const existing = await dbGet("SELECT id FROM bancos_cadastrados WHERE nome_exibicao LIKE ?", [`%${provider}%`]);
+        const existing = await Bancos.buscarPorNome(db, provider);
         
         if (existing) {
-            await dbRun(`UPDATE bancos_cadastrados SET 
-                ambiente = ?, client_id = ?, ativo = ?, 
-                updated_at = CURRENT_TIMESTAMP WHERE id = ?`, 
-                [ambiente, clientId, ativo, existing.id]);
+            await Bancos.atualizarConfiguracao(db, { id: existing.id, ambiente, clientId, ativo });
         } else {
             // Se não existir, cria um básico (idealmente o usuário usa a tela /admin/bancos para controle total)
-            await dbRun(`INSERT INTO bancos_cadastrados (nome_exibicao, ambiente, client_id, ativo) 
-                VALUES (?, ?, ?, ?)`, [provider.toUpperCase(), ambiente, clientId, ativo]);
+            await Bancos.criarConfiguracao(db, { provider, ambiente, clientId, ativo });
         }
 
         // Registrar auditoria
