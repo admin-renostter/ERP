@@ -27,8 +27,9 @@ function bancoFalso(respostas = {}) {
 const f = (extra = {}) => ({ sinceExpr: SINCE, prevExpr: PREV, tt: TT, tenantId: 'T1', allTenants: false, ...extra });
 const sql = async (fn, args) => { const b = bancoFalso(); await fn(b, args); assert.equal(b.chamadas.length, 1); return b.chamadas[0].s; };
 
-test('analytics: o modulo exporta as 17 consultas do getOverview', () => {
-    assert.deepEqual(Object.keys(Dados).sort(), [
+test('analytics: o modulo exporta as 17 consultas do getOverview (e as da fatia 4b, testadas em analyticsDados4b)', () => {
+    const doOverview = Object.keys(Dados).filter((n) => !/^(drill|cohort)|ParaAnomalias$/.test(n));
+    assert.deepEqual(doOverview.sort(), [
         'chamadosDoPeriodo', 'chamadosPeriodoAnterior', 'chamadosPorMes', 'cobrancasDoPeriodo', 'cobrancasPeriodoAnterior',
         'cotacoesDoPeriodo', 'cotacoesPeriodoAnterior', 'cotacoesPorMes', 'desempenhoDosTecnicos', 'equipamentosMaisCotados',
         'estoqueResumo', 'leadsDoPeriodo', 'leadsPeriodoAnterior', 'leadsPorOrigem', 'manutencoesPreventivas', 'melhoresClientes',
@@ -126,7 +127,7 @@ test('analytics: desempenho dos tecnicos so lista tecnico ativo e filtra o tenan
 
 test('analytics: sem filtro (todos os tenants) nenhuma consulta fala em tenant', async () => {
     const g = f({ tt: '', allTenants: true });
-    for (const nome of Object.keys(Dados)) {
+    for (const nome of Object.keys(Dados).filter((n) => !/^(drill|cohort)|ParaAnomalias$/.test(n))) {
         const b = bancoFalso();
         await Dados[nome](b, g);
         assert.doesNotMatch(b.chamadas[0].s, /tenant_id/, nome);
