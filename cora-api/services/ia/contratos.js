@@ -13,6 +13,9 @@ const crypto = require('crypto');
 const IA = require('./cliente');
 const Catalogo = require('../contratos/catalogo');
 const Modelos = require('../contratos/modelos');
+// A IA nao escreve SQL nas tabelas de outros dominios: pede ao servico de dados de cada um (Fase 4.31).
+const ContratosDados = require('../contratos/contratosDados');
+const ClientesDados = require('../clientes/clientesDados');
 
 const FREQ = { monthly: 'mensal', quarterly: 'trimestral', semiannual: 'semestral', annual: 'anual', unique: 'pagamento único' };
 const EM_ESTEIRA = ['Rascunho', 'Aguardando aprovação', 'Pronto para envio'];
@@ -36,9 +39,9 @@ function digital(html, agora = new Date()) {
 const arred = (n) => Math.round(n * 100) / 100;
 
 async function contratoECliente(db, contratoId, tenant) {
-    const c = await db.dbGet('SELECT * FROM contratos WHERE id = ? AND COALESCE(tenant_id, ?) = ?', [contratoId, tenant, tenant]);
+    const c = await ContratosDados.paraIA(db, contratoId, tenant);
     if (!c) throw erro('NAO_ENCONTRADO', 'Contrato não encontrado.', 404);
-    const cliente = c.cliente_id ? (await db.dbGet('SELECT * FROM clientes WHERE id = ?', [c.cliente_id])) || {} : {};
+    const cliente = c.cliente_id ? (await ClientesDados.buscar(db, c.cliente_id)) || {} : {};
     return { c, cliente };
 }
 
@@ -169,7 +172,7 @@ async function gerarResumo(db, { contratoId, usuario = {}, tenant = 'tnt_default
         .filter((p) => p.titulo && p.texto).slice(0, 10);
     if (pontos.length < 2) throw erro('IA_RESPOSTA_INVALIDA', 'A IA não devolveu o resumo. Tente de novo.', 502);
     const resumo = { pontos, avisos: numerosSemFonte(pontos, texto), fonte_sha: digital(html), gerado_em: new Date().toISOString(), modelo: r.modelo || null, gerado_por: usuario.nome || null };
-    await db.dbRun('UPDATE contratos SET resumo_cliente_json = ?, resumo_aprovado_em = NULL, resumo_aprovado_por = NULL WHERE id = ?', [JSON.stringify(resumo), contratoId]);
+    await ContratosDados.gravarResumoCliente(db, contratoId, JSON.stringify(resumo));
     return { ...resumo, fatos: fatos(c), aprovado: false, atual: true, ms: r.ms };
 }
 
@@ -192,13 +195,13 @@ async function aprovarResumo(db, { contratoId, usuario = {}, tenant = 'tnt_defau
     const s = await situacaoResumo(db, c, tenant);
     if (!s) throw erro('SEM_RESUMO', 'Gere o resumo antes de aprovar.', 409);
     if (!s.atual) throw erro('RESUMO_DESATUALIZADO', 'O contrato mudou depois do resumo. Gere o resumo de novo.', 409);
-    await db.dbRun('UPDATE contratos SET resumo_aprovado_em = ?, resumo_aprovado_por = ? WHERE id = ?', [new Date(), usuario.nome || usuario.id || null, contratoId]);
+    await ContratosDados.aprovarResumoCliente(db, contratoId, new Date(), usuario.nome || usuario.id || null);
     return obterResumo(db, { contratoId, tenant });
 }
 
 /** Portal: só aparece o resumo aprovado que ainda corresponde ao contrato. */
 async function resumoParaPortal(db, { clienteId, contratoId }) {
-    const c = await db.dbGet('SELECT * FROM contratos WHERE id = ? AND cliente_id = ?', [contratoId, clienteId]);
+    const c = await ContratosDados.doCliente(db, contratoId, clienteId);
     if (!c || !c.resumo_aprovado_em) return null;
     const s = await situacaoResumo(db, c, c.tenant_id || 'tnt_default');
     if (!s || !s.atual) return null;

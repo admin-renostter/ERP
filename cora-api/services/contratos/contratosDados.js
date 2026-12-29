@@ -145,9 +145,32 @@ async function cancelar(db, id) {
     return db.dbRun(`UPDATE contratos SET status = 'Cancelado', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [id]);
 }
 
+/* ---------- leituras e gravacoes que a IA faz no contrato (Fase 4.31) ---------- */
+
+/** O contrato inteiro, so se for do tenant (`COALESCE(tenant_id, ?)`: sem tenant conta como o padrao). */
+function paraIA(db, id, tenant) {
+    return db.dbGet('SELECT * FROM contratos WHERE id = ? AND COALESCE(tenant_id, ?) = ?', [id, tenant, tenant]);
+}
+
+/** O contrato inteiro, so se for daquele cliente (o portal do cliente nao ve contrato de outro). */
+function doCliente(db, id, clienteId) {
+    return db.dbGet('SELECT * FROM contratos WHERE id = ? AND cliente_id = ?', [id, clienteId]);
+}
+
+/** Guarda o resumo em linguagem simples e limpa a aprovacao anterior: texto novo precisa ser aprovado de novo. */
+function gravarResumoCliente(db, id, resumoJson) {
+    return db.dbRun('UPDATE contratos SET resumo_cliente_json = ?, resumo_aprovado_em = NULL, resumo_aprovado_por = NULL WHERE id = ?', [resumoJson, id]);
+}
+
+/** Marca o resumo como aprovado por uma pessoa, na data informada. */
+function aprovarResumoCliente(db, id, quando, quem) {
+    return db.dbRun('UPDATE contratos SET resumo_aprovado_em = ?, resumo_aprovado_por = ? WHERE id = ?', [quando, quem, id]);
+}
+
 module.exports = {
     CAMPOS_EDITAVEIS,
     listar, ultimoNumeroDoAno, statusDoContrato, contratosDoCliente, clienteDaEmpresa,
     historicoDeContratos, ticketMedioDoCliente, contratoComCliente, clienteResumo,
     contratoAtivoDoCliente, contratoDaEmpresa, idEStatusDoContrato, atualizar, cancelar,
+    paraIA, doCliente, gravarResumoCliente, aprovarResumoCliente,
 };

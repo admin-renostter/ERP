@@ -73,4 +73,12 @@ function marcarExcluido(db, id) {
     return db.dbRun("UPDATE clientes SET status = 'excluido', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido };
+/**
+ * Nome, endereco e contatos do cliente, para a IA montar o contexto de um chamado (Fase 4.31). Sem filtro de tenant:
+ * quem chama ja confirmou que o chamado e do tenant e so pede o cliente que ele aponta.
+ */
+function contatoParaIA(db, id) {
+    return db.dbGet('SELECT nome, fantasia, endereco, cidade, telefone, celular, email FROM clientes WHERE id = ?', [id]);
+}
+
+module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, contatoParaIA };

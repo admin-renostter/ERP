@@ -11,6 +11,10 @@
  */
 const crypto = require('crypto');
 const IA = require('./cliente');
+// A IA nao escreve SQL nas tabelas de outros dominios: pede ao servico de dados de cada um (Fase 4.31).
+const ChamadosDados = require('../chamados/chamadosDados');
+const ComentariosDados = require('../chamados/comentariosDados');
+const ClientesDados = require('../clientes/clientesDados');
 
 const CATEGORIAS = {
     corretiva: 'Manutenção corretiva: equipamento com defeito, parado, pingando, fazendo barulho, não gela, desarma',
@@ -40,15 +44,10 @@ const corta = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().s
 const lista = (v, n = 6) => (Array.isArray(v) ? v.map((x) => corta(x, 200)).filter(Boolean).slice(0, n) : []);
 
 async function carregar(db, chamadoId, tenant) {
-    const c = await db.dbGet(
-        `SELECT id, numero, cliente_id, titulo, descricao, categoria, prioridade, status, data_abertura, observacoes_garantia, dados_json
-         FROM chamados WHERE id = ? AND COALESCE(tenant_id, ?) = ? AND COALESCE(deleted, 0) = 0`, [chamadoId, tenant, tenant],
-    );
+    const c = await ChamadosDados.paraIA(db, chamadoId, tenant);
     if (!c) throw erro('NAO_ENCONTRADO', 'Chamado não encontrado.', 404);
-    const cliente = c.cliente_id ? await db.dbGet('SELECT nome, fantasia, endereco, cidade, telefone, celular, email FROM clientes WHERE id = ?', [c.cliente_id]) : null;
-    const comentarios = await db.dbAll(
-        `SELECT autor_papel, texto, interno, created_at FROM chamado_comentarios WHERE chamado_id = ? ORDER BY created_at, id LIMIT 40`, [chamadoId],
-    );
+    const cliente = c.cliente_id ? await ClientesDados.contatoParaIA(db, c.cliente_id) : null;
+    const comentarios = await ComentariosDados.paraIA(db, chamadoId);
     let dados = {};
     try { dados = c.dados_json ? JSON.parse(c.dados_json) : {}; } catch (_) { dados = {}; }
     return { chamado: c, cliente: cliente || {}, comentarios: comentarios || [], dados };
