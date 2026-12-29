@@ -73,4 +73,15 @@ function marcarExcluido(db, id) {
     return db.dbRun('UPDATE chamados SET deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listarDoTenant, buscar, doTenant, resumoNoTenant, inserir, atualizar, marcarExcluido };
+/**
+ * O chamado com as colunas que a IA le (Fase 4.31), so se for do tenant e nao estiver excluido.
+ * `COALESCE(tenant_id, ?)` mantem o criterio de sempre: chamado sem tenant conta como do tenant padrao.
+ */
+function paraIA(db, id, tenant) {
+    return db.dbGet(
+        `SELECT id, numero, cliente_id, titulo, descricao, categoria, prioridade, status, data_abertura, observacoes_garantia, dados_json
+         FROM chamados WHERE id = ? AND COALESCE(tenant_id, ?) = ? AND COALESCE(deleted, 0) = 0`, [id, tenant, tenant],
+    );
+}
+
+module.exports = { COLUNAS_EDITAVEIS, listarDoTenant, buscar, doTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, paraIA };

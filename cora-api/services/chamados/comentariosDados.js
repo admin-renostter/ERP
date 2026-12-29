@@ -33,4 +33,11 @@ function buscar(db, id) {
     return db.dbGet('SELECT * FROM chamado_comentarios WHERE id = ?', [id]);
 }
 
-module.exports = { listarDoTenant, chamadoDoTenant, inserir, buscar };
+/** Os primeiros 40 comentarios do chamado, do mais antigo ao mais novo, para a IA ler o historico (Fase 4.31). */
+function paraIA(db, chamadoId) {
+    return db.dbAll(
+        `SELECT autor_papel, texto, interno, created_at FROM chamado_comentarios WHERE chamado_id = ? ORDER BY created_at, id LIMIT 40`, [chamadoId],
+    );
+}
+
+module.exports = { listarDoTenant, chamadoDoTenant, inserir, buscar, paraIA };
