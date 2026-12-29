@@ -13,6 +13,11 @@
 const crypto = require('crypto');
 const IA = require('./cliente');
 const Valor = require('../contratos/valor');
+const ContratosDados = require('../contratos/contratosDados');
+const ChamadosDados = require('../chamados/chamadosDados');
+const ClientesDados = require('../clientes/clientesDados');
+const CobrancasDados = require('../pagamentos/cobrancasDados');
+const ContasDados = require('../financeiro/contasDados');
 
 function erro(codigo, msg, status = 400) {
     const e = new Error(msg);
@@ -25,7 +30,7 @@ const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', c
 const corta = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
 const isoData = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
 const dataBr = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
-const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const { semAcento, like, SEM_ACENTO_SQL } = require('../sqlBusca');
 
 function hojeSP(agora = new Date()) {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora);
@@ -87,9 +92,6 @@ const STATUS_CONTRATO = ['Rascunho', 'Aguardando aprovação', 'Pronto para envi
  */
 const ehTecnico = (ctx) => !!ctx && ctx.papel === 'tech';
 const meuId = (ctx) => (ctx && ctx.usuarioId) || '__sem_usuario__';
-const like = (s) => `%${semAcento(s).replace(/[%_]/g, '')}%`;
-// busca sem acento e sem diferenciar maiúsculas (translate cobre os acentos do português)
-const SEM_ACENTO_SQL = (col) => `lower(translate(COALESCE(${col}, ''), 'ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇç', 'AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCc'))`;
 
 const CONSULTAS = {
     contratos_vencendo: {
@@ -99,13 +101,7 @@ const CONSULTAS = {
         parametros: { data_de: P.data('início do período (AAAA-MM-DD)'), data_ate: P.data('fim do período (AAAA-MM-DD)'), tipo: P.texto('tipo do contrato (slug)', 40), renova_sozinho: P.sim('só os que renovam (true) ou não renovam (false)') },
         async executar(db, t, p, hoje) {
             const de = p.data_de || hoje, ate = p.data_ate || somaDias(de, 30);
-            const params = [t, t, de, ate];
-            let extra = '';
-            if (p.tipo) { extra += ' AND ct.tipo_contrato = ?'; params.push(p.tipo); }
-            if (p.renova_sozinho !== undefined) { extra += ' AND COALESCE(ct.renovacao_automatica, 0) = ?'; params.push(p.renova_sozinho ? 1 : 0); }
-            const rows = await db.dbAll(`SELECT ct.id, c.nome AS cliente, ct.tipo_contrato, ct.data_fim, ct.renovacao_automatica, ct.valor_mensal, ct.frequencia_cobranca
-                FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id
-                WHERE COALESCE(ct.tenant_id, ?) = ? AND ct.status = 'Ativo' AND ct.data_fim BETWEEN ? AND ?${extra} ORDER BY ct.data_fim LIMIT 200`, params);
+            const rows = await ContratosDados.vencendoParaPergunta(db, t, { de, ate, tipo: p.tipo, renovaSozinho: p.renova_sozinho });
             return {
                 colunas: ['Contrato', 'Cliente', 'Tipo', 'Vence em', 'Renova sozinho', 'Valor'],
                 linhas: rows.map((r) => [r.id, r.cliente || '—', r.tipo_contrato, dataBr(isoData(r.data_fim)), Number(r.renovacao_automatica) ? 'sim' : 'não', `${brl(r.valor_mensal)} ${Valor.periodoTexto(r.frequencia_cobranca)}`]),
@@ -120,12 +116,7 @@ const CONSULTAS = {
         papeis: COMERCIAL,
         parametros: { status: P.lista('situação', STATUS_CONTRATO), tipo: P.texto('tipo do contrato (slug)', 40) },
         async executar(db, t, p) {
-            const params = [t, t];
-            let extra = '';
-            if (p.status) { extra += ' AND ct.status = ?'; params.push(p.status); }
-            if (p.tipo) { extra += ' AND ct.tipo_contrato = ?'; params.push(p.tipo); }
-            const rows = await db.dbAll(`SELECT ct.id, c.nome AS cliente, ct.tipo_contrato, ct.status, ct.valor_mensal, ct.frequencia_cobranca, ct.data_inicio, ct.data_fim
-                FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id WHERE COALESCE(ct.tenant_id, ?) = ?${extra} ORDER BY ct.updated_at DESC LIMIT 200`, params);
+            const rows = await ContratosDados.porStatusParaPergunta(db, t, { status: p.status, tipo: p.tipo });
             return {
                 colunas: ['Contrato', 'Cliente', 'Tipo', 'Situação', 'Valor', 'Vigência'],
                 linhas: rows.map((r) => [r.id, r.cliente || '—', r.tipo_contrato, r.status, `${brl(r.valor_mensal)} ${Valor.periodoTexto(r.frequencia_cobranca)}`, `${dataBr(isoData(r.data_inicio))} a ${dataBr(isoData(r.data_fim))}`]),
@@ -140,8 +131,7 @@ const CONSULTAS = {
         papeis: COMERCIAL,
         parametros: {},
         async executar(db, t) {
-            const rows = await db.dbAll(`SELECT tipo_contrato, COUNT(*) AS qtd, COALESCE(SUM(${Valor.sqlMensal()}), 0) AS mrr
-                FROM contratos WHERE COALESCE(tenant_id, ?) = ? AND status = 'Ativo' GROUP BY tipo_contrato ORDER BY mrr DESC`, [t, t]);
+            const rows = await ContratosDados.mrrPorTipo(db, t, Valor.sqlMensal());
             const total = rows.reduce((s, r) => s + Number(r.mrr || 0), 0);
             return {
                 colunas: ['Tipo', 'Contratos ativos', 'MRR'],
@@ -157,10 +147,7 @@ const CONSULTAS = {
         parametros: { dias_minimos: P.inteiro('atraso mínimo em dias', 0, 3650), valor_minimo: P.numero('valor mínimo em reais', 0, 10000000) },
         async executar(db, t, p, hoje) {
             const limite = somaDias(hoje, -(p.dias_minimos || 0));
-            const rows = await db.dbAll(`SELECT c.nome AS cliente, COUNT(*) AS titulos, COALESCE(SUM(cb.valor), 0) AS valor, MIN(cb.data_vencimento) AS mais_antigo
-                FROM cobrancas cb LEFT JOIN clientes c ON c.id = cb.client_id
-                WHERE COALESCE(cb.tenant_id, ?) = ? AND (cb.status = 'OVERDUE' OR (cb.status IN ('PENDING', 'OPEN') AND cb.data_vencimento < ?)) AND cb.data_vencimento <= ?
-                GROUP BY c.nome ORDER BY valor DESC LIMIT 200`, [t, t, hoje, limite]);
+            const rows = await CobrancasDados.inadimplentesPorCliente(db, t, hoje, limite);
             const filtradas = rows.filter((r) => Number(r.valor) >= (p.valor_minimo || 0));
             return {
                 colunas: ['Cliente', 'Títulos', 'Valor em atraso', 'Maior atraso'],
@@ -176,14 +163,7 @@ const CONSULTAS = {
         parametros: { status: P.lista('situação', ['PAID', 'PENDING', 'OVERDUE']), data_de: P.data('início (AAAA-MM-DD)'), data_ate: P.data('fim (AAAA-MM-DD)') },
         async executar(db, t, p, hoje) {
             const de = p.data_de || hoje.slice(0, 8) + '01', ate = p.data_ate || hoje;
-            const col = p.status === 'PAID' ? 'cb.data_pagamento' : 'cb.data_vencimento';
-            const params = [t, t, de, `${ate} 23:59:59`];
-            let extra = '';
-            if (p.status === 'OVERDUE') { extra = " AND (cb.status = 'OVERDUE' OR (cb.status IN ('PENDING','OPEN') AND cb.data_vencimento < ?))"; params.push(hoje); }
-            else if (p.status) { extra = ' AND cb.status = ?'; params.push(p.status); }
-            const rows = await db.dbAll(`SELECT cb.id, c.nome AS cliente, cb.valor, cb.data_vencimento, cb.data_pagamento, cb.status
-                FROM cobrancas cb LEFT JOIN clientes c ON c.id = cb.client_id
-                WHERE COALESCE(cb.tenant_id, ?) = ? AND ${col} BETWEEN ? AND ?${extra} ORDER BY ${col} LIMIT 300`, params);
+            const rows = await CobrancasDados.noPeriodoParaPergunta(db, t, { status: p.status, de, ate, hoje });
             return {
                 colunas: ['Cliente', 'Valor', 'Vencimento', 'Pagamento', 'Situação'],
                 linhas: rows.map((r) => [r.cliente || '—', brl(r.valor), dataBr(isoData(r.data_vencimento)), dataBr(isoData(r.data_pagamento)) || '—', String(r.status)]),
@@ -198,8 +178,7 @@ const CONSULTAS = {
         parametros: { data_ate: P.data('vencimento até (AAAA-MM-DD)'), so_atrasadas: P.sim('só as já vencidas') },
         async executar(db, t, p, hoje) {
             const ate = p.so_atrasadas ? somaDias(hoje, -1) : (p.data_ate || somaDias(hoje, 30));
-            const rows = await db.dbAll(`SELECT descricao, fornecedor, valor_inicial AS valor, data_vencimento, status FROM fin_contas
-                WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'pagar' AND status IN ('aberto', 'atrasado') AND data_vencimento <= ? ORDER BY data_vencimento LIMIT 300`, [t, t, ate]);
+            const rows = await ContasDados.pagarAteLista(db, t, ate);
             return {
                 colunas: ['Conta', 'Fornecedor', 'Valor', 'Vencimento', 'Situação'],
                 linhas: rows.map((r) => [r.descricao, r.fornecedor || '—', brl(r.valor), dataBr(isoData(r.data_vencimento)), isoData(r.data_vencimento) < hoje ? 'atrasada' : 'a vencer']),
@@ -240,15 +219,13 @@ const CONSULTAS = {
         parametros: { cliente: P.texto('nome (ou parte) do cliente', 80) },
         async executar(db, t, p, hoje) {
             if (!p.cliente) throw erro('PARAMETRO_INVALIDO', 'Diga o nome do cliente.');
-            const clientes = await db.dbAll(`SELECT id, nome FROM clientes WHERE COALESCE(tenant_id, ?) = ?
-                AND (${SEM_ACENTO_SQL('nome')} LIKE ? OR ${SEM_ACENTO_SQL('fantasia')} LIKE ?) ORDER BY nome LIMIT 5`, [t, t, like(p.cliente), like(p.cliente)]);
+            const clientes = await ClientesDados.porNomeParaPergunta(db, t, p.cliente);
             if (!clientes.length) return { colunas: ['Aviso'], linhas: [[`Nenhum cliente com "${p.cliente}" no nome.`]], totais: { clientes: 0 } };
             if (clientes.length > 1) return { colunas: ['Clientes encontrados'], linhas: clientes.map((c) => [c.nome]), totais: { clientes: clientes.length, observacao: 'Mais de um cliente: pergunte de novo com o nome completo.' } };
             const c = clientes[0];
-            const contratos = await db.dbAll(`SELECT id, tipo_contrato, status, valor_mensal, frequencia_cobranca, data_fim FROM contratos WHERE cliente_id = ? AND status <> 'Cancelado' ORDER BY data_fim DESC LIMIT 20`, [c.id]);
-            const cobr = await db.dbGet(`SELECT COUNT(*) AS n, COALESCE(SUM(valor), 0) AS v, SUM(CASE WHEN status = 'OVERDUE' OR data_vencimento < ? THEN 1 ELSE 0 END) AS atrasadas
-                FROM cobrancas WHERE client_id = ? AND status IN ('PENDING', 'OPEN', 'OVERDUE')`, [hoje, c.id]);
-            const chamados = await db.dbGet(`SELECT COUNT(*) AS n FROM chamados WHERE cliente_id = ? AND COALESCE(deleted, 0) = 0 AND status NOT IN ('Resolvido', 'Fechado', 'Cancelado')`, [c.id]);
+            const contratos = await ContratosDados.doClienteParaPergunta(db, c.id);
+            const cobr = await CobrancasDados.emAbertoDoCliente(db, c.id, hoje);
+            const chamados = await ChamadosDados.abertosDoCliente(db, c.id);
             return {
                 colunas: ['Contrato', 'Tipo', 'Situação', 'Valor', 'Vence em'],
                 linhas: contratos.map((r) => [r.id, r.tipo_contrato, r.status, `${brl(r.valor_mensal)} ${Valor.periodoTexto(r.frequencia_cobranca)}`, dataBr(isoData(r.data_fim))]),

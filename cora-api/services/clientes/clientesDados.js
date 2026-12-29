@@ -81,4 +81,17 @@ function contatoParaIA(db, id) {
     return db.dbGet('SELECT nome, fantasia, endereco, cidade, telefone, celular, email FROM clientes WHERE id = ?', [id]);
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, contatoParaIA };
+/* ---------- leitura que o "Pergunte ao ERP" faz nos clientes (Fase 4.31, fatia 3a) ---------- */
+
+const { like, SEM_ACENTO_SQL } = require('../sqlBusca');
+
+/** Ate 5 clientes do tenant cujo nome ou fantasia contem o texto (sem acento, sem diferenciar maiusculas). */
+function porNomeParaPergunta(db, tenant, termo) {
+    return db.dbAll(
+        `SELECT id, nome FROM clientes WHERE COALESCE(tenant_id, ?) = ?
+         AND (${SEM_ACENTO_SQL('nome')} LIKE ? OR ${SEM_ACENTO_SQL('fantasia')} LIKE ?) ORDER BY nome LIMIT 5`,
+        [tenant, tenant, like(termo), like(termo)],
+    );
+}
+
+module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, contatoParaIA, porNomeParaPergunta };

@@ -84,4 +84,12 @@ function paraIA(db, id, tenant) {
     );
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listarDoTenant, buscar, doTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, paraIA };
+/** Quantos chamados do cliente ainda estao em aberto (nao excluidos, nao resolvidos, fechados nem cancelados). */
+function abertosDoCliente(db, clienteId) {
+    return db.dbGet(
+        `SELECT COUNT(*) AS n FROM chamados WHERE cliente_id = ? AND COALESCE(deleted, 0) = 0 AND status NOT IN ('Resolvido', 'Fechado', 'Cancelado')`,
+        [clienteId],
+    );
+}
+
+module.exports = { COLUNAS_EDITAVEIS, listarDoTenant, buscar, doTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, paraIA, abertosDoCliente };

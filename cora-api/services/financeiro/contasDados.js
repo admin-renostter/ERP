@@ -61,4 +61,13 @@ function caixaPrevisto(db, tenant, de, ate) {
     );
 }
 
-module.exports = { receberVencidas, receberNoPeriodo, pagarAte, pagarAtrasadas, recebidasDesde, caixaPrevisto };
+/** Lista (ate 300) as contas a pagar abertas ou atrasadas que vencem ate `ate`, por vencimento. */
+function pagarAteLista(db, tenant, ate) {
+    return db.dbAll(
+        `SELECT descricao, fornecedor, valor_inicial AS valor, data_vencimento, status FROM fin_contas
+         WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'pagar' AND status IN ('aberto', 'atrasado') AND data_vencimento <= ? ORDER BY data_vencimento LIMIT 300`,
+        [tenant, tenant, ate],
+    );
+}
+
+module.exports = { receberVencidas, receberNoPeriodo, pagarAte, pagarAtrasadas, recebidasDesde, caixaPrevisto, pagarAteLista };

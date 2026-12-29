@@ -190,7 +190,58 @@ function esteiraParaIA(db, tenant, limiteParado) {
     );
 }
 
+/* ---------- leituras que o "Pergunte ao ERP" faz nos contratos (Fase 4.31, fatia 3a) ---------- */
+
+/** Contratos ativos com fim no periodo (ate 200); filtra por tipo e por renovacao automatica quando informados. */
+function vencendoParaPergunta(db, tenant, { de, ate, tipo, renovaSozinho }) {
+    const params = [tenant, tenant, de, ate];
+    let extra = '';
+    if (tipo) { extra += ' AND ct.tipo_contrato = ?'; params.push(tipo); }
+    if (renovaSozinho !== undefined) { extra += ' AND COALESCE(ct.renovacao_automatica, 0) = ?'; params.push(renovaSozinho ? 1 : 0); }
+    return db.dbAll(
+        `SELECT ct.id, c.nome AS cliente, ct.tipo_contrato, ct.data_fim, ct.renovacao_automatica, ct.valor_mensal, ct.frequencia_cobranca
+         FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id
+         WHERE COALESCE(ct.tenant_id, ?) = ? AND ct.status = 'Ativo' AND ct.data_fim BETWEEN ? AND ?${extra} ORDER BY ct.data_fim LIMIT 200`,
+        params,
+    );
+}
+
+/** Contratos (ate 200), do mais recentemente alterado; filtra por situacao e por tipo quando informados. */
+function porStatusParaPergunta(db, tenant, { status, tipo }) {
+    const params = [tenant, tenant];
+    let extra = '';
+    if (status) { extra += ' AND ct.status = ?'; params.push(status); }
+    if (tipo) { extra += ' AND ct.tipo_contrato = ?'; params.push(tipo); }
+    return db.dbAll(
+        `SELECT ct.id, c.nome AS cliente, ct.tipo_contrato, ct.status, ct.valor_mensal, ct.frequencia_cobranca, ct.data_inicio, ct.data_fim
+         FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id WHERE COALESCE(ct.tenant_id, ?) = ?${extra} ORDER BY ct.updated_at DESC LIMIT 200`,
+        params,
+    );
+}
+
+/**
+ * Receita recorrente mensal dos contratos ativos, por tipo (quantidade e MRR), do maior para o menor.
+ * `sqlMensal` e o trecho SQL que converte o valor do contrato em mensal (Valor.sqlMensal()); o servico recebe o banco e
+ * o trecho, nao importa nada.
+ */
+function mrrPorTipo(db, tenant, sqlMensal) {
+    return db.dbAll(
+        `SELECT tipo_contrato, COUNT(*) AS qtd, COALESCE(SUM(${sqlMensal}), 0) AS mrr
+         FROM contratos WHERE COALESCE(tenant_id, ?) = ? AND status = 'Ativo' GROUP BY tipo_contrato ORDER BY mrr DESC`,
+        [tenant, tenant],
+    );
+}
+
+/** Ate 20 contratos do cliente que nao foram cancelados, pelo fim mais distante. */
+function doClienteParaPergunta(db, clienteId) {
+    return db.dbAll(
+        `SELECT id, tipo_contrato, status, valor_mensal, frequencia_cobranca, data_fim FROM contratos WHERE cliente_id = ? AND status <> 'Cancelado' ORDER BY data_fim DESC LIMIT 20`,
+        [clienteId],
+    );
+}
+
 module.exports = {
+    vencendoParaPergunta, porStatusParaPergunta, mrrPorTipo, doClienteParaPergunta,
     vencendoParaIA, esteiraParaIA,
     CAMPOS_EDITAVEIS,
     listar, ultimoNumeroDoAno, statusDoContrato, contratosDoCliente, clienteDaEmpresa,
