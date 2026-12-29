@@ -315,6 +315,7 @@
             initTimer(t);
             openModal('modalDetail');
             if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), id, { podeAlterar: true });
+    if (window.ReagendamentoUi) ReagendamentoUi.montarCartao(document.getElementById('detailReagendamento'), id, { papel: 'tecnico' });
         }
 
         function updateTotalPrevisto(t, parts) {
@@ -458,6 +459,7 @@
             if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', currentDetailId), session);
             toast('Status atualizado', '', 'success'); renderTable();
             if (window.EsperaPecaUi && t) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), t.id, { podeAlterar: true });
+        if (window.ReagendamentoUi && t) ReagendamentoUi.montarCartao(document.getElementById('detailReagendamento'), t.id, { papel: 'tecnico' });
         }
         async function addComment() {
             const text = document.getElementById('commentText').value.trim();
