@@ -10,8 +10,8 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function dataBr(s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—'; }
   function api(url, corpo) {
-    return fetch('/api/pmoc-visitas' + url, { method: corpo ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || 'Não foi possível concluir.'); return j.data; }); });
+    var u = '/api/pmoc-visitas' + url;
+    return (corpo ? Http.post(u, corpo) : Http.get(u)).then(function (j) { return j.data; });
   }
   function abrirPdf(docId) {
     var aba = window.open('', '_blank');

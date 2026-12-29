@@ -12,8 +12,7 @@
   function quando(d) { var x = new Date(d); return isNaN(x) ? '' : x.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
   function dataBr(s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : ''; }
   function api(url, metodo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' } })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; throw e; } return j.data; }); });
+    return (metodo === 'POST' ? Http.post(url) : Http.get(url)).then(function (j) { return j.data; });
   }
 
   function cartao(rotulo, valor, sub, cor) {

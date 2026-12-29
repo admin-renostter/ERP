@@ -11,8 +11,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function dataBr(s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—'; }
   function api(url, metodo, corpo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); throw e; } return j.data; }); });
+    return (metodo === 'POST' ? Http.post(url, corpo) : Http.get(url)).then(function (j) { return j.data; });
   }
   function carregar() { return api('/api/contratos/' + encodeURIComponent(id) + '/visitas').then(function (d) { dados = d; render(); }).catch(function () { if (caixa) caixa.hidden = true; }); }
 
