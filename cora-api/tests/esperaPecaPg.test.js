@@ -230,3 +230,25 @@ T('espera PG: se gravar a espera falhar, o chamado volta ao status de antes (na 
         assert.equal((await linha(id2)).status, 'Em Andamento', 'app: idem');
     } finally { EsperaPeca.abrir = original; }
 });
+
+T('espera PG: motivoEspera "aprovacao" (aprovacao de orcamento/pecas) dispensa a data e nao abre espera por peca', async () => {
+    const id = await criarChamado('Em Andamento');
+    const r = await Ciclo.mudarStatus(db, admin, { id, para: 'Aguardando Peça', motivoEspera: 'aprovacao' });
+    assert.equal(r.para, 'Aguardando Peça');
+    assert.equal((await linha(id)).status, 'Aguardando Peça');
+    assert.equal((await esperas(id)).length, 0, 'aprovacao nao e espera por peca');
+    assert.equal((await auditorias(id)).length, 0);
+    // sair desse status sem espera aberta nao quebra nada
+    await Ciclo.mudarStatus(db, admin, { id, para: 'Em Andamento' });
+    assert.equal((await linha(id)).status, 'Em Andamento');
+    assert.equal((await esperas(id)).length, 0);
+});
+
+T('espera PG: qualquer outro motivoEspera continua exigindo a data (so "aprovacao" dispensa)', async () => {
+    const id = await criarChamado('Em Andamento');
+    for (const motivoEspera of ['peca', 'APROVACAO ', 'sim', '']) {
+        await rejeita(Ciclo.mudarStatus(db, tec1, { id, para: 'Aguardando Peça', motivoEspera }), 400, 'RETORNO_PECA_OBRIGATORIO');
+    }
+    assert.equal((await linha(id)).status, 'Em Andamento');
+    assert.equal((await esperas(id)).length, 0);
+});

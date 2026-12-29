@@ -411,6 +411,7 @@
     </div>`;
             updateTotalPrevisto(t, parts);
             openModal('modalDetail');
+            if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), id, { podeAlterar: true });
         }
 
         let isInternal = false;
@@ -457,6 +458,10 @@
             const t = db.find('tickets', currentDetailId); if (!t) return;
             const seletor = document.getElementById('detailStatusSelect');
             const newStatus = seletor.value;
+            // Falta de peça: o pop-up pede a data prevista de retorno antes de qualquer gravação (cancelar não deixa rastro).
+            const pedidoPeca = window.EsperaPecaUi ? await EsperaPecaUi.extraDoStatus(newStatus, t.status) : { cancelado: false, extra: null };
+            if (pedidoPeca.cancelado) { seletor.value = t.status; return; }
+            const extraPeca = pedidoPeca.extra;
             const fechando = ['resolvido', 'fechado'].includes(newStatus) && !['resolvido', 'fechado'].includes(t.status);
             // Fase 3.4: a pergunta do estoque vem antes de qualquer gravacao; cancelar nao pode deixar rastro (aviso ao cliente, status).
             if (fechando && window.EstoqueChamado && !(await EstoqueChamado.fechar(db, t, session, confirm))) {
@@ -467,8 +472,8 @@
             const mapa = window.dbRemote && window.dbRemote.map;
             const de = mapa && mapa.statusUiParaDb ? mapa.statusUiParaDb(t.status) : null;
             const para = mapa && mapa.statusUiParaDb ? mapa.statusUiParaDb(newStatus) : null;
-            if (window.ChamadosApi && de && para && de !== para) {
-                const r = await ChamadosApi.mudarStatus(t.id, para, ChamadosApi.vistoSeguro(de));
+            if (window.ChamadosApi && de && para && (de !== para || (extraPeca && extraPeca.retornoPrevisto))) {
+                const r = await ChamadosApi.mudarStatus(t.id, para, ChamadosApi.vistoSeguro(de), extraPeca);
                 if (r.bloqueado) {
                     toast('Status não alterado', r.mensagem, 'error');
                     seletor.value = t.status;
@@ -501,6 +506,7 @@
             }
             if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', t.id), session);
             toast('Status atualizado', TICKET_STATUS[newStatus]?.label, 'success');
+            if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), t.id, { podeAlterar: true });
             loadKpis(); renderTable();
             if (window.updateTicketBadge) window.updateTicketBadge();
         }
@@ -547,6 +553,15 @@
             if (!text) { toast('Erro', 'Escreva uma mensagem.', 'error'); return; }
             const status = document.getElementById('commentStatus').value;
             const t = db.find('tickets', currentDetailId);
+            // Falta de peça pelo formulário de resposta: mesma regra do seletor de status (data prevista obrigatória)
+            const pedidoPeca = window.EsperaPecaUi && t ? await EsperaPecaUi.extraDoStatus(status, t.status) : { cancelado: false, extra: null };
+            if (pedidoPeca.cancelado) return;
+            if (t && pedidoPeca.extra && pedidoPeca.extra.retornoPrevisto && window.ChamadosApi) {
+                const mapaC = window.dbRemote && window.dbRemote.map;
+                const deC = mapaC && mapaC.statusUiParaDb ? mapaC.statusUiParaDb(t.status) : null;
+                const rC = await ChamadosApi.mudarStatus(t.id, 'Aguardando Peça', deC ? ChamadosApi.vistoSeguro(deC) : null, pedidoPeca.extra);
+                if (rC.bloqueado) { toast('Status não alterado', rC.mensagem, 'error'); return; }
+            }
             const update = { status };
             const fechandoC = ['resolvido', 'fechado'].includes(status) && t && !['resolvido', 'fechado'].includes(t.status);
             if (fechandoC && window.EstoqueChamado && !(await EstoqueChamado.fechar(db, t, session, confirm))) return;

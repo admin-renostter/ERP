@@ -158,8 +158,17 @@
     else if (ac === 'status') {
       var c = achar(aberto), novo = $('mcStatus').value; if (!c || !novo) return;
       var visto = (pendentesDe(c.id).filter(function (a) { return a.tipo === 'status'; }).pop() || {}).statusNovo || c.status;
-      if (!enfileirar({ tipo: 'status', chamadoId: c.id, statusVisto: visto, statusNovo: novo })) return;
-      c.status = novo; gravar(K_CACHE, cache); tudo(); sincronizar();
+      var enviar = function (extra) {
+        var acao = { tipo: 'status', chamadoId: c.id, statusVisto: visto, statusNovo: novo };
+        if (extra) { acao.retornoPrevisto = extra.retornoPrevisto; if (extra.peca) acao.peca = extra.peca; }
+        if (!enfileirar(acao)) return;
+        c.status = novo; gravar(K_CACHE, cache); tudo(); sincronizar();
+      };
+      // Falta de peça: a data prevista de retorno é obrigatória (o servidor confere de novo ao sincronizar)
+      if (novo === 'Aguardando Peça' && visto !== 'Aguardando Peça') {
+        if (!window.EsperaPecaUi) { aviso('Não foi possível abrir a janela da data. Atualize a página e tente de novo.', true); return; }
+        EsperaPecaUi.pedir({}).then(function (r) { if (r) enviar(r); });
+      } else enviar(null);
     } else if (ac === 'enviar') {
       var c2 = achar(aberto), t = ($('mcTexto').value || '').trim(); if (!c2) return;
       if (!t && !fotos.length) { aviso('Escreva uma mensagem ou anexe uma foto.', true); return; }
