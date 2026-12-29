@@ -6,6 +6,7 @@
 const RAIZ = require('path').join(__dirname, '..', '..'); // pasta cora-api (era o __dirname do server.js)
 const Config = require('../../config');
 const Bancos = require('../../services/pagamentos/bancosDados');
+const Cobrancas = require('../../services/pagamentos/cobrancasDados');
 
 module.exports = function registrar(app, { path, requireRole, dbAll, dbGet, dbRun, encrypt, decrypt, syncBanks, verifyWebhookSignature, getGateway, limparCacheGateways, manager, CoraGateway, ItauGateway, AsaasGateway }) {
 
@@ -132,29 +133,8 @@ app.get('/api/cobrancas', requireRole('admin', 'superadmin', 'financeiro'), asyn
 // SECURITY HARDENING 2 — V02
 app.get('/api/cobrancas/stats', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
-        // Volume por mês (últimos 6 meses)
-        const volumeMensal = await dbAll(`
-            SELECT strftime('%Y-%m', data_vencimento) as mes, 
-                   SUM(valor) as total,
-                   COUNT(*) as qtd
-            FROM cobrancas 
-            WHERE data_vencimento >= date('now', '-6 months')
-            GROUP BY mes ORDER BY mes ASC
-        `);
-
-        // Distribuição por Status
-        const statusDist = await dbAll(`
-            SELECT status, COUNT(*) as qtd, SUM(valor) as total
-            FROM cobrancas GROUP BY status
-        `);
-
-        // Volume por Provedor
-        const providerDist = await dbAll(`
-            SELECT gateway_provider, COUNT(*) as qtd, SUM(valor) as total
-            FROM cobrancas GROUP BY gateway_provider
-        `);
-
-        res.json({ success: true, data: { volumeMensal, statusDist, providerDist } });
+        const data = await Cobrancas.estatisticas(db);
+        res.json({ success: true, data });
     } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -311,23 +291,10 @@ app.post('/api/cobrancas/webhook', verifyWebhookSignature(), async (req, res) =>
 // SECURITY HARDENING 2 — V02
 app.get('/api/cobrancas/sync', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
-        // [PERF] Sync paginado — antes retornava TODAS as cobranças num único payload
-        // (degrada para 50ms+ com 1000 cobranças e trava memória do navegador).
-        // Agora aceita ?limit (default 100, max 500) e ?since (updated_at ISO).
-        const limit = Math.min(parseInt(req.query.limit) || 100, 500);
+        // Sync paginado: aceita ?limit (padrao 100, maximo 500) e ?since (updated_at ISO).
+        const limit = Cobrancas.limiteSync(req.query.limit);
         const since = req.query.since || null;
-        const params = [];
-        let where = '';
-        if (since) { where = 'WHERE updated_at > ?'; params.push(since); }
-        params.push(limit);
-        const rows = await dbAll(
-            `SELECT id as cobranca_id, contract_id, client_id, gateway_charge_id, gateway_invoice_id,
-                    status, barcode, linha_digitavel, pix_qrcode, pdf_url, valor, data_vencimento,
-                    data_pagamento, mock, updated_at
-             FROM cobrancas ${where}
-             ORDER BY updated_at DESC LIMIT ?`,
-            params
-        );
+        const rows = await Cobrancas.sincronizar(db, { limit, since });
         res.json({ success: true, data: rows, count: rows.length, hasMore: rows.length === limit });
     } catch (error) {
         res.status(500).json({ success: false, error: error.message });
@@ -381,7 +348,7 @@ app.post('/api/cobrancas/email', requireRole('admin', 'superadmin', 'financeiro'
 
 app.get('/api/cobrancas/webhooks', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
     try {
-        const data = await dbAll('SELECT * FROM webhooks_recebidos ORDER BY received_at DESC LIMIT 50');
+        const data = await Cobrancas.webhooksRecebidos(db);
         res.json({ success: true, data });
     } catch (error) {
         res.status(500).json({ success: false, error: error.message });
