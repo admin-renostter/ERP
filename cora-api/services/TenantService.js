@@ -476,6 +476,19 @@ async function acceptInvite({ token, userId }) {
     });
 }
 
+/**
+ * Convites que ainda não foram aceitos, dos mais novos para os mais antigos.
+ */
+async function convitesPendentes(tenantId) {
+    return dbAll(
+        `SELECT id, tenant_id, email, role, expira_em, aceito_em, convidado_por, created_at
+         FROM tenant_invites
+         WHERE tenant_id = ? AND aceito_em IS NULL
+         ORDER BY created_at DESC`,
+        [tenantId]
+    );
+}
+
 // ════════════════════════════════════════════════════════════════
 // ESTATÍSTICAS
 // ════════════════════════════════════════════════════════════════
@@ -541,6 +554,7 @@ module.exports = {
     // Convites
     inviteUserToTenant,
     acceptInvite,
+    convitesPendentes,
 
     // Stats
     getTenantStats,
