@@ -25,8 +25,7 @@
   function quando(d) { var x = new Date(d); return isNaN(x) ? '' : x.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
   function rotulo(k) { var t = String(k).replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); }
   function api(url, metodo, corpo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; e.status = r.status; throw e; } return j.data; }); });
+    return Http.requisitar(metodo || 'GET', url, corpo).then(function (j) { return j.data; });
   }
   function mensagemErro(e) {
     if (e.code === 'IA_DESLIGADA' || e.code === 'IA_INDISPONIVEL') return 'A IA está fora do ar agora. Use uma pergunta com ⚡ (não depende da IA) ou tente de novo em alguns minutos.';

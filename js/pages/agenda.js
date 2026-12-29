@@ -11,8 +11,7 @@
   function hora(t) { return new Date(t).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); }
   function diaCurto(d) { var x = new Date(d + 'T12:00:00-03:00'); return x.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }); }
   function api(url, metodo, corpo) {
-    return fetch('/api/agenda' + url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || 'Não foi possível concluir.'); e.code = j.code; throw e; } return j.data; }); });
+    return Http.requisitar(metodo || 'GET', '/api/agenda' + url, corpo).then(function (j) { return j.data; });
   }
   function msg(t, tipo) { $('agMsg').className = 'ag-msg ' + (tipo || ''); $('agMsg').textContent = t || ''; }
 

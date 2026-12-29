@@ -13,8 +13,7 @@
   function podeAgir() { try { return ['admin', 'superadmin', 'tecnico', 'tech'].indexOf(session.role) >= 0; } catch (e) { return false; } }
 
   function api(url, metodo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' } })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; throw e; } return j.data; }); });
+    return Http.requisitar(metodo || 'GET', url).then(function (j) { return j.data; });
   }
 
   function garantirPainel() {

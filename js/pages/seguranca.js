@@ -5,16 +5,7 @@
   var codigosAtuais = [];
 
   function api(url, corpo) {
-    return fetch('/api/auth/2fa' + url, {
-      method: corpo ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      body: corpo ? JSON.stringify(corpo) : undefined,
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok || j.success === false) throw new Error(j.error || 'Não foi possível concluir. Tente de novo.');
-        return j.data;
-      });
-    });
+    return Http.requisitar(corpo ? 'POST' : 'GET', '/api/auth/2fa' + url, corpo).then(function (j) { return j.data; });
   }
 
   function mostrar(id, sim) { $(id).hidden = !sim; }

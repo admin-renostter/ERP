@@ -50,6 +50,12 @@ const MIGRADAS = {
     'contrato-visitas.js': [/\(metodo === 'POST' \? Http\.post\(url, corpo\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
     'contrato-cobranca.js': [/\(metodo === 'POST' \? Http\.post\(url, corpo\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
     'ia-financeiro.js': [/\(metodo === 'POST' \? Http\.post\(url\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    // 5.13 (lote 6): IA, agenda e seguranca (2FA)
+    'ia-contrato.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'ia-chamados.js': [/Http\.requisitar\(metodo \|\| 'GET', url\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'ia-pergunte.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'agenda.js': [/Http\.requisitar\(metodo \|\| 'GET', '\/api\/agenda' \+ url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'seguranca.js': [/Http\.requisitar\(corpo \? 'POST' : 'GET', '\/api\/auth\/2fa' \+ url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\)/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
