@@ -19,6 +19,7 @@
 const crypto = require('crypto');
 const Auditoria = require('../auditoria');
 const Eventos = require('../eventos');
+const EsperaPeca = require('./esperaPeca');
 
 const STATUS = ['Aberto', 'Em Andamento', 'Aguardando Peça', 'Resolvido', 'Fechado', 'Cancelado', 'Reaberto', 'Em Garantia'];
 const FINAIS = ['Fechado', 'Cancelado'];
@@ -37,8 +38,9 @@ const SO_ADMIN = new Set(['Resolvido>Reaberto', 'Fechado>Reaberto', 'Cancelado>A
 const ADMINS = ['superadmin', 'admin'];
 const EQUIPE = [...ADMINS, 'financeiro', 'tech'];
 const ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
-const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'retorno_chamado', 'excluir_chamado'];
+const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'retorno_chamado', 'excluir_chamado', 'retorno_peca_chamado'];
 const RETORNAVEL = ['Resolvido', 'Fechado'];
+const ESPERA = 'Aguardando Peça';
 
 function erro(status, mensagem, codigo, extra) {
     return Object.assign(new Error(mensagem), { status, code: codigo }, extra || {});
@@ -89,7 +91,9 @@ async function publicarResolvido(db, ctx, ch, { origem, em }) {
 
 /**
  * Muda o status de um chamado seguindo a tabela de transicoes.
- * p = { id, para, statusVisto?, origem? }. Devolve { chamado, de, para, semMudanca, sla }.
+ * p = { id, para, statusVisto?, origem?, retornoPrevisto?, peca? }. Devolve { chamado, de, para, semMudanca, sla, espera? }.
+ * Para "Aguardando Peça" a data prevista de retorno da peça (retornoPrevisto) é obrigatória: sem ela, 400 e nada muda.
+ * Já aguardando peça, mandar o mesmo status com uma nova retornoPrevisto troca a data (fica na auditoria).
  */
 async function mudarStatus(db, ctx, p) {
     const para = String((p && p.para) || '');
@@ -100,6 +104,10 @@ async function mudarStatus(db, ctx, p) {
     if (p.statusVisto && p.statusVisto !== de) {
         throw erro(409, `O chamado já está em "${de}": alguém o alterou antes de você.`, 'CONFLITO', { statusAtual: de });
     }
+    if (para === de && para === ESPERA && p.retornoPrevisto) {
+        const espera = await EsperaPeca.atualizar(db, ctx, ch, { peca: p.peca, retornoPrevisto: p.retornoPrevisto, origem: (p && p.origem) || 'api' });
+        return { chamado: await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]), de, para, semMudanca: false, espera, sla: await slaDe(db, ctx, ch.id) };
+    }
     if (para === de) return { chamado: ch, de, para, semMudanca: true };
     if (!(TRANSICOES[de] || []).includes(para)) {
         throw erro(409, `Não é possível passar de "${de}" para "${para}". Permitido: ${(TRANSICOES[de] || []).join(', ') || 'nenhum'}.`, 'TRANSICAO_INVALIDA', { statusAtual: de });
@@ -108,6 +116,8 @@ async function mudarStatus(db, ctx, p) {
         throw erro(403, `Só o escritório pode passar um chamado de "${de}" para "${para}".`, 'SEM_PERMISSAO');
     }
 
+    // a data da peça é conferida antes de gravar qualquer coisa: sem ela o chamado não vai para "Aguardando Peça"
+    const retornoPeca = para === ESPERA ? EsperaPeca.validarRetorno(p.retornoPrevisto) : null;
     const agora = new Date();
     const sets = ['status = ?', 'updated_at = CURRENT_TIMESTAMP'];
     const params = [para];
@@ -126,6 +136,19 @@ async function mudarStatus(db, ctx, p) {
     const r = await db.dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ? AND status = ?`, [...params, ch.id, tenantDe(ctx), de]);
     if (!r || !r.changes) throw erro(409, 'O chamado foi alterado por outra pessoa. Atualize a tela e tente de novo.', 'CONFLITO');
 
+    let espera = null;
+    if (para === ESPERA) {
+        try {
+            espera = await EsperaPeca.abrir(db, ctx, ch, { peca: p.peca, retornoPrevisto: retornoPeca, origem: (p && p.origem) || 'api' });
+        } catch (e) {
+            // sem a data da peça gravada o chamado não pode ficar em "Aguardando Peça": volta ao status de antes
+            await db.dbRun(`UPDATE chamados SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND status = ?`, [de, ch.id, tenantDe(ctx), para]);
+            throw e;
+        }
+    } else if (de === ESPERA) {
+        await EsperaPeca.encerrar(db, tenantDe(ctx), ch.id);
+    }
+
     const origem = (p && p.origem) || 'api';
     await Auditoria.registrar(db, {
         acao: 'status_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',
@@ -134,7 +157,25 @@ async function mudarStatus(db, ctx, p) {
     if (para === 'Resolvido') await publicarResolvido(db, ctx, ch, { origem, em: agora.toISOString() });
 
     const chamado = await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]);
-    return { chamado, de, para, semMudanca: false, sla: await slaDe(db, ctx, ch.id) };
+    return { chamado, de, para, semMudanca: false, ...(espera ? { espera } : {}), sla: await slaDe(db, ctx, ch.id) };
+}
+
+/** Troca a data prevista (e a peça) de um chamado que já está aguardando peça. p = { id, retornoPrevisto, peca?, origem? }. */
+async function atualizarRetornoPeca(db, ctx, p) {
+    const ch = await carregar(db, ctx, p && p.id);
+    exigirDono(ctx, ch);
+    if (ch.status !== ESPERA) throw erro(409, 'O chamado não está aguardando peça.', 'NAO_AGUARDA_PECA', { statusAtual: ch.status });
+    const espera = await EsperaPeca.atualizar(db, ctx, ch, { peca: p.peca, retornoPrevisto: p.retornoPrevisto, origem: (p && p.origem) || 'api' });
+    return { chamado: ch, espera };
+}
+
+/** A espera por peça em aberto do chamado e o histórico das esperas. Técnico só vê as dos chamados dele. */
+async function esperaDoChamado(db, ctx, id) {
+    const ch = await carregar(db, ctx, id);
+    if (!EQUIPE.includes(papelDe(ctx))) throw erro(403, 'Seu perfil não pode ver a espera por peça do chamado.', 'SEM_PERMISSAO');
+    if (papelDe(ctx) === 'tech' && ch.tecnico_id !== ctx.usuarioId) throw erro(403, 'Você só vê os seus chamados.', 'SEM_PERMISSAO');
+    const tenant = tenantDe(ctx);
+    return { aberta: await EsperaPeca.aberta(db, tenant, ch.id), historico: await EsperaPeca.historico(db, tenant, ch.id) };
 }
 
 /** Situacao do prazo (SLA) do chamado; nunca derruba a resposta principal. */
@@ -268,4 +309,4 @@ async function historico(db, ctx, id) {
     return linhas.map((l) => ({ em: l.created_at, acao: l.acao, usuarioId: l.user_id, usuarioNome: l.user_name, detalhes: json(l.detalhes_json) }));
 }
 
-module.exports = { mudarStatus, transferir, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };
+module.exports = { mudarStatus, atualizarRetornoPeca, esperaDoChamado, transferir, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };
