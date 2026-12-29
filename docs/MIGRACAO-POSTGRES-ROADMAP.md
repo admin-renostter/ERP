@@ -233,6 +233,8 @@ if (driver === 'postgres') {
 
 Permite **rollback instantâneo** trocando `DB_DRIVER=sqlite` no `.env` e reiniciando.
 
+> **Atualização (29/12/2026):** esta estratégia ficou no passado. A produção roda só Postgres desde o cutover e, a partir da Fase 5.9, o servidor recusa subir em produção com `DB_DRIVER=sqlite` (ou vazio). O padrão do `.env.example` agora é `postgres`.
+
 **Opção B — Cutover direto**
 Mais arriscado. Recomendo só se estiver com tempo apertado.
 
