@@ -10,7 +10,7 @@
  */
 const { dbGet, dbAll, dbRun, close } = require('../database');
 const { runWithTenant, dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareDb');
-const ContratoManager = require('../ContratoManager');
+const ContratoManager = require('../services/contratos/ContratoManager');
 
 let passed = 0, failed = 0;
 const failures = [];

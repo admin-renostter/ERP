@@ -20,7 +20,7 @@ const { dbGetTenant, dbAllTenant } = require('../infra/tenantAwareDb');
 const { requireRole } = require('../middleware/authJWT');
 const { asyncHandler, handleError } = require('../middleware/errorHandler');
 const Financeiro = require('../services/FinanceiroService');
-const { ContratoManager } = require('../ContratoManager');
+const { ContratoManager } = require('../services/contratos/ContratoManager');
 
 const contratoManager = new ContratoManager();
 const db = require('../db/provedor');

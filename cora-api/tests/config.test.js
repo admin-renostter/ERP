@@ -122,7 +122,7 @@ test('catalogo coerente: tipo valido, padrao do tipo certo, descricao e grupo pr
 test('todo Config.<leitor>("NOME") escrito no codigo esta no catalogo e com o tipo certo', () => {
     const achados = [];
     const pastas = ['services', 'routes', 'middleware', 'jobs', 'infra', 'gateways', 'llm', 'mcp', 'openclaw', 'db', 'server.js',
-    'CobrancaManager.js', 'cora.service.js', 'GarantiaNotificationService.js', 'NotificationService.js', 'WhatsAppService.js', 'database.js', 'crypto.js'];
+    'cora.service.js', 'GarantiaNotificationService.js', 'NotificationService.js', 'WhatsAppService.js', 'database.js', 'crypto.js'];
     const visitar = (p) => {
         const abs = path.join(RAIZ, p);
         if (!fs.existsSync(abs)) return;

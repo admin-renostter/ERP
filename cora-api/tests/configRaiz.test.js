@@ -168,7 +168,7 @@ test('postgres: SSL so e desligado com PGSSLMODE=disable; o limite do pool vem d
 });
 
 // ---------- guardas de texto (arquivos pesados demais para carregar aqui) ----------
-const ARQUIVOS = ['server.js', 'CobrancaManager.js', 'cora.service.js', 'GarantiaNotificationService.js', 'NotificationService.js',
+const ARQUIVOS = ['server.js', 'services/pagamentos/CobrancaManager.js', 'cora.service.js', 'GarantiaNotificationService.js', 'NotificationService.js',
     'WhatsAppService.js', 'db/postgres.js', 'database.js', 'crypto.js'];
 
 test('guarda: nenhum desses arquivos le process.env direto (so o parametro env = process.env do WhatsApp)', () => {
@@ -203,7 +203,7 @@ test('guarda: o CSP so libera inline fora de producao', () => {
 
 test('guarda: database, CobrancaManager, cora.service e db/postgres mantem as expressoes de antes', () => {
     assert.ok(ler('database.js').includes("(Config.texto('DB_DRIVER') || 'sqlite').toLowerCase()"));
-    assert.ok(ler('CobrancaManager.js').includes("Number(Config.bruto('CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS") && ler('CobrancaManager.js').includes('?? 10)'), 'CobrancaManager perdeu o ?? 10');
+    assert.ok(ler('services/pagamentos/CobrancaManager.js').includes("Number(Config.bruto('CONTRATOS_COBRANCA_ANTECEDENCIA_DIAS") && ler('services/pagamentos/CobrancaManager.js').includes('?? 10)'), 'CobrancaManager perdeu o ?? 10');
     const c = ler('cora.service.js');
     assert.ok(c.includes("CORA_URLS[Config.bruto('CORA_ENV')] || CORA_URLS.stage"));
     assert.ok(c.includes("Config.texto('CORA_CERT_PATH') || './certs/certificate.pem'"));

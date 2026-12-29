@@ -27,7 +27,7 @@ stub('database', {
 stub('services/PdfGenerator', {});
 stub('infra/signature', { getDocument: async () => ({ signers_history: [] }) });
 stub('infra/email', {});
-stub('ContratoManager', {});
+stub('services/contratos/ContratoManager', {});
 
 const SQL_DO_SERVICO = 'INSERT INTO logs_auditoria (user_id, user_name, acao, entidade, entidade_id, detalhes_json, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)';
 const ultima = (acao) => [...auditorias].reverse().find((a) => a.p[2] === acao);

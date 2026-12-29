@@ -27,7 +27,7 @@
 
 const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../db/provedor');
-const { ContratoManager } = require('../ContratoManager');
+const { ContratoManager } = require('./contratos/ContratoManager');
 const contratoManager = new ContratoManager();
 
 const CACHE_TTL_SEC = 300;  // 5 min

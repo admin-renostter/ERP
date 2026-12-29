@@ -73,6 +73,6 @@ T('contrato trimestral: texto "por trimestre", valor anual e MRR corretos; cláu
     assert.match(html, /R\$\s?1\.690,00 \(mil seiscentos e noventa reais\) por trimestre/);
     assert.doesNotMatch(html, /por mês, com cobrança/);
     await db.dbRun(`UPDATE contratos SET status = 'Ativo', frequencia_cobranca = 'quarterly' WHERE id = ?`, [r.id]);
-    const m = await new (require('../ContratoManager').ContratoManager)().getRMRMetrics(TN);
+    const m = await new (require('../services/contratos/ContratoManager').ContratoManager)().getRMRMetrics(TN);
     assert.equal(m.mrr, 563.33, 'MRR = 1.690 ÷ 3');
 });

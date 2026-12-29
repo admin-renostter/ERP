@@ -81,7 +81,7 @@ async function indicadores(db, { tenant = 'tnt_default', agora = new Date() } = 
     const recebidoContas = await somaLinha(`SELECT COALESCE(SUM(COALESCE(valor_final, valor_inicial)), 0) AS valor, COUNT(*) AS qtd FROM fin_contas
         WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'receber' AND status = 'pago' AND data_pagamento >= ?`, [...T, ha7]);
 
-    const rmr = await seguro(() => new (require('../../ContratoManager').ContratoManager)().getRMRMetrics(tenant), {});
+    const rmr = await seguro(() => new (require('../contratos/ContratoManager').ContratoManager)().getRMRMetrics(tenant), {});
     const vencendo = await seguro(() => db.dbAll(
         `SELECT ct.id, ct.data_fim, ct.renovacao_automatica, ct.valor_mensal, ct.frequencia_cobranca, c.nome AS cliente
          FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id

@@ -42,7 +42,7 @@ before(async () => {
     Webhook = require('../services/pagamentos/asaasWebhook');
     Gateways = require('../services/pagamentos/gateways');
     Gateways.definir(async () => gw());
-    manager = new (require('../CobrancaManager'))();
+    manager = new (require('../services/pagamentos/CobrancaManager'))();
     manager.notifier = { enviarCobranca: async () => ({}) };
     Cobranca._usarManager(manager);
     await db.dbRun(`INSERT INTO clientes (id, nome, email, cnpj_cpf, celular, tenant_id) VALUES

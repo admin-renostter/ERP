@@ -30,7 +30,7 @@ stub('middleware/authJWT', {
     },
 });
 stub('services/FinanceiroService', {});
-stub('ContratoManager', { ContratoManager: class {} });
+stub('services/contratos/ContratoManager', { ContratoManager: class {} });
 stub('services/contratos/catalogo', { garantirCatalogo: async () => {}, listar: async () => [] });
 stub('services/contratos/modelos', { CLAUSULAS_INICIAIS: [], garantirModeloBase: async () => {} });
 stub('services/contratos/esteira', {

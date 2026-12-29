@@ -16,7 +16,7 @@ const express = require('express');
 const Eventos = require('../services/eventos');
 const Ouvintes = require('../services/ouvintes');
 const Provedor = require('../db/provedor');
-const { ChamadoManager } = require('../ChamadoManager');
+const { ChamadoManager } = require('../services/chamados/ChamadoManager');
 
 function bancoDaTela({ status = 'Em Andamento', conclusao = null, tecnico = 'u_tec' } = {}) {
     const est = { ch: { id: 'ch_1', tenant_id: 't1', numero: '77', titulo: 'Ar sem gelar', status, tecnico_id: tecnico, data_conclusao: conclusao }, ordem: [], updates: [], auditoria: [] };

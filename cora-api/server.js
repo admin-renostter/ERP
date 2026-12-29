@@ -92,10 +92,10 @@ const contractTemplatesRouter = require('./routes/contract-templates');
 const CoraGateway = require('./gateways/CoraGateway');
 const ItauGateway = require('./gateways/ItauGateway');
 const AsaasGateway = require('./gateways/AsaasGateway');
-const CobrancaManager = require('./CobrancaManager');
-const { ChamadoManager, STATUS: CHAMADO_STATUS } = require('./ChamadoManager');
+const CobrancaManager = require('./services/pagamentos/CobrancaManager');
+const { ChamadoManager, STATUS: CHAMADO_STATUS } = require('./services/chamados/ChamadoManager');
 const { PmocManager } = require('./services/pmoc/PmocManager');
-const { ContratoManager } = require('./ContratoManager');
+const { ContratoManager } = require('./services/contratos/ContratoManager');
 const leadManager = require('./services/crm/LeadManager');
 const cotacaoManager = require('./services/comercial/CotacaoManager');
 const { dbAll, dbGet, dbRun } = require('./db/provedor');
@@ -229,7 +229,7 @@ function limparCacheGateways() { _gatewayCache.clear(); }
 // Serviços usados por várias rotas antigas (routes/legado) e pelas rotinas das 3h
 const ReminderService = require('./ReminderService');
 const NotificationService = require('./NotificationService');
-const { MOTIVOS_REABERTURA } = require('./ChamadoManager');
+const { MOTIVOS_REABERTURA } = require('./services/chamados/ChamadoManager');
 const chamadoManager = new ChamadoManager();
 const reminders = new ReminderService();
 

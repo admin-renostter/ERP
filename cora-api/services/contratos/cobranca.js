@@ -32,7 +32,7 @@ function erro(codigo, msg, status = 400) {
     return e;
 }
 let manager = null;
-const gerente = () => manager || (manager = new (require('../../CobrancaManager'))());
+const gerente = () => manager || (manager = new (require('../pagamentos/CobrancaManager'))());
 function _usarManager(m) { manager = m; }
 
 function somaDias(dataIso, dias) { const x = new Date(`${dataIso}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + dias); return x.toISOString().slice(0, 10); }
