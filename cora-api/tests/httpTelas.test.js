@@ -37,6 +37,8 @@ const MIGRADAS = {
     'admin__cotacoes.js': [/Http\.get\(BASE \+ '\/cotacoes\?' \+ params\)/, /Http\.post\(BASE \+ '\/cotacoes', payload\)/, /Http\.post\(`\$\{BASE\}\/cotacoes\/\$\{id\}\/aprovar`\)/],
     'admin__dispatch.js': [/Http\.get\(BASE \+ '\/tecnico\/localizacao\?since=120'\)/],
     'admin__equipamento-historico.js': [/Http\.get\(`\$\{BASE\}\/equipamentos\/\$\{equipId\}\/historico`\)/],
+    // 5.6
+    'tech-agenda.js': [/Http\.get\('\/api\/agenda\/minha'\)/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).

@@ -45,13 +45,13 @@
   }
 
   function carregar() {
-    return fetch('/api/agenda/minha').then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.success) throw new Error(j.error || 'Falhou');
+    return Http.get('/api/agenda/minha').then(function (j) {
       dados = j.data;
       try { localStorage.setItem(CACHE, JSON.stringify(dados)); } catch (e) { /* */ }
       $('maOff').hidden = true;
       render();
-    }).catch(function () {
+    }).catch(function (e) {
+      if (e && e.code === 'SESSAO') return; // sessao vencida: o Http ja levou ao login (nao mostrar agenda velha)
       try { dados = JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { dados = null; }
       $('maOff').hidden = false;
       if (dados) render(); else $('maLista').innerHTML = '<p class="ma-sub">Sem internet e sem agenda guardada neste celular. Abra uma vez com internet.</p>';
