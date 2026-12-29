@@ -8,7 +8,7 @@
  *   POST /whatsapp/testar       confere token + ID do número na Meta (não envia mensagem)
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Config = require('../services/configSistema');
 

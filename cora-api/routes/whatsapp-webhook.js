@@ -5,7 +5,7 @@
  *        status das mensagens (enviado, entregue, lido, falhou) e pedidos de SAIR.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const Mensagens = require('../services/mensagens');
 const Config = require('../config');
 

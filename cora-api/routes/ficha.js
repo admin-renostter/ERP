@@ -5,7 +5,7 @@
  *   POST /api/ficha/implantacao/:passoId  { acao: concluir|dispensar|reabrir, nota }  (fase E)
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Ficha = require('../services/clientes/ficha');
 

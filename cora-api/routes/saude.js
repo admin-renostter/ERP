@@ -5,7 +5,7 @@
  * em saude_sinais; por isso não há rota de escrita aqui.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Saude = require('../services/saude');
 

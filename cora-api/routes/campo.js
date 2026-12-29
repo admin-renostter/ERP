@@ -18,7 +18,7 @@
  *   GET  /rotas?dia=AAAA-MM-DD    rotas do dia (admin pode passar &tecnico=)
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Campo = require('../services/campo/CampoService');
 const App = require('../services/campo/AppTecnicoService');

@@ -6,7 +6,7 @@
  *   POST /conciliacao/corrigir      sincroniza cobranças e lança o caixa que faltar
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Rec = require('../services/financeiro/recebiveis');
 

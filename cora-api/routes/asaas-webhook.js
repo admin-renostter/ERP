@@ -5,7 +5,7 @@
  * Responde 200 depois de gravar o evento; token errado → 401 (o Asaas tenta de novo e avisa por e-mail).
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const Gateways = require('../services/pagamentos/gateways');
 const Webhook = require('../services/pagamentos/asaasWebhook');
 

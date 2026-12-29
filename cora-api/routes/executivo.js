@@ -6,7 +6,7 @@
  *   GET /comercial?de=&ate=&funil=   painel comercial: prospecção, funil, reuniões, propostas e resultado
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const Executivo = require('../services/executivo');
 
