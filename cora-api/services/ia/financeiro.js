@@ -13,6 +13,9 @@
 const crypto = require('crypto');
 const IA = require('./cliente');
 const Config = require('../../config');
+const CobrancasDados = require('../pagamentos/cobrancasDados');
+const ContasDados = require('../financeiro/contasDados');
+const ContratosDados = require('../contratos/contratosDados');
 
 function erro(codigo, msg, status = 400) {
     const e = new Error(msg);
@@ -43,17 +46,8 @@ async function seguro(fn, padrao) {
 
 async function indicadores(db, { tenant = 'tnt_default', agora = new Date() } = {}) {
     const hoje = hojeSP(agora), em7 = somaDias(hoje, 7), ha7 = somaDias(hoje, -7), em30 = somaDias(hoje, 30);
-    const T = [tenant, tenant];
-
-    const vencidas = await seguro(() => db.dbAll(
-        `SELECT cb.id, cb.valor, cb.data_vencimento, c.nome AS cliente
-         FROM cobrancas cb LEFT JOIN clientes c ON c.id = cb.client_id
-         WHERE COALESCE(cb.tenant_id, ?) = ? AND (cb.status = 'OVERDUE' OR (cb.status IN ('PENDING', 'OPEN') AND cb.data_vencimento < ?))
-         ORDER BY cb.valor DESC`, [...T, hoje]), []);
-    const contasVencidas = await seguro(() => db.dbAll(
-        `SELECT f.id, f.valor_inicial AS valor, f.data_vencimento, COALESCE(c.nome, f.descricao) AS cliente
-         FROM fin_contas f LEFT JOIN clientes c ON c.id = f.cliente_id
-         WHERE COALESCE(f.tenant_id, ?) = ? AND f.tipo = 'receber' AND f.status IN ('aberto', 'atrasado') AND f.data_vencimento < ?`, [...T, hoje]), []);
+    const vencidas = await seguro(() => CobrancasDados.vencidasParaIA(db, tenant, hoje), []);
+    const contasVencidas = await seguro(() => ContasDados.receberVencidas(db, tenant, hoje), []);
     const devedores = {};
     for (const r of [...vencidas, ...contasVencidas]) {
         const nome = r.cliente || 'Sem cliente';
@@ -64,36 +58,21 @@ async function indicadores(db, { tenant = 'tnt_default', agora = new Date() } = 
     }
     const listaDevedores = Object.values(devedores).sort((a, b) => b.valor - a.valor);
 
-    const somaLinha = async (sql, params) => seguro(async () => {
-        const r = await db.dbGet(sql, params);
+    const somaLinha = async (consulta) => seguro(async () => {
+        const r = await consulta();
         return { valor: arred(r && r.valor), qtd: Number(r && r.qtd) || 0 };
     }, { valor: 0, qtd: 0 });
-    const receberCob = await somaLinha(`SELECT COALESCE(SUM(valor), 0) AS valor, COUNT(*) AS qtd FROM cobrancas
-        WHERE COALESCE(tenant_id, ?) = ? AND status IN ('PENDING', 'OPEN') AND data_vencimento BETWEEN ? AND ?`, [...T, hoje, em7]);
-    const receberContas = await somaLinha(`SELECT COALESCE(SUM(valor_inicial), 0) AS valor, COUNT(*) AS qtd FROM fin_contas
-        WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'receber' AND status = 'aberto' AND data_vencimento BETWEEN ? AND ?`, [...T, hoje, em7]);
-    const pagar = await somaLinha(`SELECT COALESCE(SUM(valor_inicial), 0) AS valor, COUNT(*) AS qtd FROM fin_contas
-        WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'pagar' AND status IN ('aberto', 'atrasado') AND data_vencimento <= ?`, [...T, em7]);
-    const pagarAtrasado = await somaLinha(`SELECT COALESCE(SUM(valor_inicial), 0) AS valor, COUNT(*) AS qtd FROM fin_contas
-        WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'pagar' AND status IN ('aberto', 'atrasado') AND data_vencimento < ?`, [...T, hoje]);
-    const recebidoCob = await somaLinha(`SELECT COALESCE(SUM(valor), 0) AS valor, COUNT(*) AS qtd FROM cobrancas
-        WHERE COALESCE(tenant_id, ?) = ? AND status = 'PAID' AND data_pagamento >= ?`, [...T, ha7]);
-    const recebidoContas = await somaLinha(`SELECT COALESCE(SUM(COALESCE(valor_final, valor_inicial)), 0) AS valor, COUNT(*) AS qtd FROM fin_contas
-        WHERE COALESCE(tenant_id, ?) = ? AND tipo = 'receber' AND status = 'pago' AND data_pagamento >= ?`, [...T, ha7]);
+    const receberCob = await somaLinha(() => CobrancasDados.aReceberNoPeriodo(db, tenant, hoje, em7));
+    const receberContas = await somaLinha(() => ContasDados.receberNoPeriodo(db, tenant, hoje, em7));
+    const pagar = await somaLinha(() => ContasDados.pagarAte(db, tenant, em7));
+    const pagarAtrasado = await somaLinha(() => ContasDados.pagarAtrasadas(db, tenant, hoje));
+    const recebidoCob = await somaLinha(() => CobrancasDados.recebidasDesde(db, tenant, ha7));
+    const recebidoContas = await somaLinha(() => ContasDados.recebidasDesde(db, tenant, ha7));
 
     const rmr = await seguro(() => new (require('../contratos/ContratoManager').ContratoManager)().getRMRMetrics(tenant), {});
-    const vencendo = await seguro(() => db.dbAll(
-        `SELECT ct.id, ct.data_fim, ct.renovacao_automatica, ct.valor_mensal, ct.frequencia_cobranca, c.nome AS cliente
-         FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id
-         WHERE COALESCE(ct.tenant_id, ?) = ? AND ct.status = 'Ativo' AND ct.data_fim IS NOT NULL AND ct.data_fim BETWEEN ? AND ?
-         ORDER BY ct.data_fim`, [...T, hoje, em30]), []);
-    const esteira = await seguro(() => db.dbAll(
-        `SELECT status, COUNT(*) AS qtd, SUM(CASE WHEN enviado_em IS NOT NULL AND enviado_em < ? THEN 1 ELSE 0 END) AS parados
-         FROM contratos WHERE COALESCE(tenant_id, ?) = ? AND status IN ('Rascunho', 'Aguardando aprovação', 'Pronto para envio', 'Enviado', 'Em assinatura')
-         GROUP BY status`, [new Date(agora.getTime() - 5 * 86400000), ...T]), []);
-    const caixa = await seguro(() => db.dbAll(
-        `SELECT tipo, COALESCE(SUM(valor), 0) AS valor FROM fin_fluxo_caixa
-         WHERE COALESCE(tenant_id, ?) = ? AND status = 'previsto' AND data BETWEEN ? AND ? GROUP BY tipo`, [...T, hoje, em30]), []);
+    const vencendo = await seguro(() => ContratosDados.vencendoParaIA(db, tenant, hoje, em30), []);
+    const esteira = await seguro(() => ContratosDados.esteiraParaIA(db, tenant, new Date(agora.getTime() - 5 * 86400000)), []);
+    const caixa = await seguro(() => ContasDados.caixaPrevisto(db, tenant, hoje, em30), []);
     const entradas30 = arred((caixa.find((x) => x.tipo === 'entrada') || {}).valor);
     const saidas30 = arred((caixa.find((x) => x.tipo === 'saida') || {}).valor);
     const Valor = require('../contratos/valor');

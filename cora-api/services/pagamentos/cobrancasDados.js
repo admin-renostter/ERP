@@ -52,4 +52,35 @@ function webhooksRecebidos(db) {
     return db.dbAll('SELECT * FROM webhooks_recebidos ORDER BY received_at DESC LIMIT 50');
 }
 
-module.exports = { estatisticas, limiteSync, sincronizar, webhooksRecebidos };
+/* ---------- leituras que o resumo financeiro da IA faz nas cobrancas (Fase 4.31, fatia 2) ---------- */
+
+/** Cobrancas vencidas (OVERDUE ou em aberto com vencimento antes de `hoje`), da maior para a menor, com o nome do cliente. */
+function vencidasParaIA(db, tenant, hoje) {
+    return db.dbAll(
+        `SELECT cb.id, cb.valor, cb.data_vencimento, c.nome AS cliente
+         FROM cobrancas cb LEFT JOIN clientes c ON c.id = cb.client_id
+         WHERE COALESCE(cb.tenant_id, ?) = ? AND (cb.status = 'OVERDUE' OR (cb.status IN ('PENDING', 'OPEN') AND cb.data_vencimento < ?))
+         ORDER BY cb.valor DESC`,
+        [tenant, tenant, hoje],
+    );
+}
+
+/** Soma e quantidade de cobrancas em aberto com vencimento entre `de` e `ate`. */
+function aReceberNoPeriodo(db, tenant, de, ate) {
+    return db.dbGet(
+        `SELECT COALESCE(SUM(valor), 0) AS valor, COUNT(*) AS qtd FROM cobrancas
+         WHERE COALESCE(tenant_id, ?) = ? AND status IN ('PENDING', 'OPEN') AND data_vencimento BETWEEN ? AND ?`,
+        [tenant, tenant, de, ate],
+    );
+}
+
+/** Soma e quantidade de cobrancas pagas desde `desde`. */
+function recebidasDesde(db, tenant, desde) {
+    return db.dbGet(
+        `SELECT COALESCE(SUM(valor), 0) AS valor, COUNT(*) AS qtd FROM cobrancas
+         WHERE COALESCE(tenant_id, ?) = ? AND status = 'PAID' AND data_pagamento >= ?`,
+        [tenant, tenant, desde],
+    );
+}
+
+module.exports = { estatisticas, limiteSync, sincronizar, webhooksRecebidos, vencidasParaIA, aReceberNoPeriodo, recebidasDesde };

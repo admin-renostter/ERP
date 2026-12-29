@@ -167,7 +167,31 @@ function aprovarResumoCliente(db, id, quando, quem) {
     return db.dbRun('UPDATE contratos SET resumo_aprovado_em = ?, resumo_aprovado_por = ? WHERE id = ?', [quando, quem, id]);
 }
 
+/* ---------- leituras que o resumo financeiro da IA faz nos contratos (Fase 4.31, fatia 2) ---------- */
+
+/** Contratos ativos com fim entre `de` e `ate`, pelo fim, com o nome do cliente. */
+function vencendoParaIA(db, tenant, de, ate) {
+    return db.dbAll(
+        `SELECT ct.id, ct.data_fim, ct.renovacao_automatica, ct.valor_mensal, ct.frequencia_cobranca, c.nome AS cliente
+         FROM contratos ct LEFT JOIN clientes c ON c.id = ct.cliente_id
+         WHERE COALESCE(ct.tenant_id, ?) = ? AND ct.status = 'Ativo' AND ct.data_fim IS NOT NULL AND ct.data_fim BETWEEN ? AND ?
+         ORDER BY ct.data_fim`,
+        [tenant, tenant, de, ate],
+    );
+}
+
+/** Esteira de contratos antes da assinatura: quantos em cada status e quantos enviados antes de `limiteParado`. */
+function esteiraParaIA(db, tenant, limiteParado) {
+    return db.dbAll(
+        `SELECT status, COUNT(*) AS qtd, SUM(CASE WHEN enviado_em IS NOT NULL AND enviado_em < ? THEN 1 ELSE 0 END) AS parados
+         FROM contratos WHERE COALESCE(tenant_id, ?) = ? AND status IN ('Rascunho', 'Aguardando aprovação', 'Pronto para envio', 'Enviado', 'Em assinatura')
+         GROUP BY status`,
+        [limiteParado, tenant, tenant],
+    );
+}
+
 module.exports = {
+    vencendoParaIA, esteiraParaIA,
     CAMPOS_EDITAVEIS,
     listar, ultimoNumeroDoAno, statusDoContrato, contratosDoCliente, clienteDaEmpresa,
     historicoDeContratos, ticketMedioDoCliente, contratoComCliente, clienteResumo,
