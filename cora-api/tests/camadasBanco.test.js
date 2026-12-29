@@ -21,8 +21,8 @@ const IMPORTA_DATABASE = /require\((['"`])(\.\.?\/)+(\.\.\/)*database\1\)/;
 const MIGRADOS = [
     'gateways/CoraGateway.js', 'infra/tenantAwareDb.js', 'llm/rag.js', 'mcp/audit.js',
     'middleware/bruteForce.js', 'middleware/errorHandler.js', 'middleware/portalAuth.js',
-    'ChamadoManager.js', 'CobrancaManager.js', 'ContratoManager.js', 'CotacaoManager.js',
-    'PmocManager.js', 'LeadManager.js', 'ReminderService.js',
+    'ChamadoManager.js', 'CobrancaManager.js', 'ContratoManager.js', 'services/comercial/CotacaoManager.js',
+    'services/pmoc/PmocManager.js', 'services/crm/LeadManager.js', 'ReminderService.js',
     'server.js', 'sync_banks.js', 'test_cora_token.js',
 ];
 const AINDA_FORA = new Set(['database.js', path.join('db', 'provedor.js')]);
