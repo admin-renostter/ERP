@@ -46,6 +46,10 @@ const MIGRADAS = {
     'admin__gateway-config.js': [/Http\.get\('\/api\/bancos\/cadastrados'\)/, /Http\.post\('\/api\/bancos\/testar'/, /Http\.get\('\/api\/cora\/logs'/, /Http\.post\('\/api\/bancos\/cadastrados'/, /Http\.post\('\/api\/cobrancas\/emitir'/],
     'admin__users.js': [/Http\.post\('\/api\/crm\/equipe\/' \+ encodeURIComponent\(id\) \+ '\/reset-senha'\)/, /Http\.requisitar\(method, '\/api\/crm\/equipe' \+ path\)/],
     'admin__clients.js': [/Http\.get\('\/api\/portal\/admin\/users'\)/, /Http\.post\('\/api\/portal\/admin\/users', \{ clienteId: id, email \}\)/],
+    // 5.12 (lote 5): contratos, IA financeira (o PMOC vai em PARCIAIS por causa do PDF)
+    'contrato-visitas.js': [/\(metodo === 'POST' \? Http\.post\(url, corpo\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'contrato-cobranca.js': [/\(metodo === 'POST' \? Http\.post\(url, corpo\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
+    'ia-financeiro.js': [/\(metodo === 'POST' \? Http\.post\(url\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
@@ -53,6 +57,9 @@ const PARCIAIS = {
     'admin__bi.js': { http: /Http\.get\(BASE \+ path\)/, fetchRestante: 1 },
     'admin__garantia.js': { http: /Http\.requisitar\(method, API \+ path, body/, fetchRestante: 1 },
     'auditoria-servidor.js': { http: /Http\.get\(API \+ '\?' \+ q\.toString\(\)\)/, fetchRestante: 1 },
+    // 5.12 (lote 5): o PDF do relatorio PMOC e blob, entao esse fetch fica
+    'contrato-pmoc.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
+    'pmoc-visita.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {

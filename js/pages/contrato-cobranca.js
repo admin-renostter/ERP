@@ -13,8 +13,7 @@
   function brl(v) { return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
   function dataBr(s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—'; }
   function api(url, metodo, corpo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; throw e; } return j.data; }); });
+    return (metodo === 'POST' ? Http.post(url, corpo) : Http.get(url)).then(function (j) { return j.data; });
   }
   function carregar() { return api('/api/contratos/' + encodeURIComponent(id) + '/cobranca').then(function (d) { dados = d; render(); }).catch(function () { if (caixa) caixa.hidden = true; }); }
 
