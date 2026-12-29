@@ -32,8 +32,7 @@
     pagina = p || 1;
     var q = filtros(); q.set('pagina', String(pagina));
     $('srvLista').innerHTML = '<p style="color:var(--text-muted);padding:12px 0">Carregando…</p>';
-    fetch(API + '?' + q.toString()).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.success) throw new Error('falha');
+    Http.get(API + '?' + q.toString()).then(function (j) {
       var d = j.data;
       $('srvCount').textContent = '(' + d.total + ' registro' + (d.total === 1 ? '' : 's') + ')';
       if (!d.itens.length) { $('srvLista').innerHTML = '<p style="color:var(--text-muted);padding:12px 0">Nenhum registro para esses filtros.</p>'; }
@@ -65,8 +64,7 @@
   }
 
   function opcoes() {
-    fetch(API + '/opcoes').then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.success) return;
+    Http.get(API + '/opcoes').then(function (j) {
       function preencher(id, lista) {
         var sel = $(id);
         lista.forEach(function (v) { var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); });

@@ -40,9 +40,7 @@
             if (tier) url += `tier=${tier}&`;
             if (status) url += `status=${status}&`;
             try {
-                const res = await fetch(url, { headers: setApiAuthHeaders() });
-                const json = await res.json();
-                if (!json.success) throw new Error(json.error || 'Erro');
+                const json = await Http.get(url, { cabecalhos: setApiAuthHeaders() });
                 approvals = json.data || [];
             } catch (e) {
                 approvals = [];
@@ -115,14 +113,12 @@
         async function loadKpis() {
             // Pendentes
             try {
-                const r = await fetch(`${API}/api/approvals/count`, { headers: setApiAuthHeaders() });
-                const j = await r.json();
+                const j = await Http.get(`${API}/api/approvals/count`, { cabecalhos: setApiAuthHeaders() });
                 document.getElementById('kpiPending').textContent = j.count || 0;
             } catch {}
             // Escaladas
             try {
-                const r = await fetch(`${API}/api/approvals?status=ESCALATED`, { headers: setApiAuthHeaders() });
-                const j = await r.json();
+                const j = await Http.get(`${API}/api/approvals?status=ESCALATED`, { cabecalhos: setApiAuthHeaders() });
                 const escs = j.data || [];
                 document.getElementById('kpiEscalated').textContent = escs.length;
                 // Total valor pendente
@@ -132,8 +128,7 @@
             } catch {}
             // Aprovadas hoje
             try {
-                const r = await fetch(`${API}/api/approvals?status=APPROVED&limit=200`, { headers: setApiAuthHeaders() });
-                const j = await r.json();
+                const j = await Http.get(`${API}/api/approvals?status=APPROVED&limit=200`, { cabecalhos: setApiAuthHeaders() });
                 const today = new Date().toISOString().split('T')[0];
                 const approvedToday = (j.data || []).filter(a => a.decided_at && a.decided_at.startsWith(today)).length;
                 document.getElementById('kpiApprovedToday').textContent = approvedToday;
@@ -142,8 +137,7 @@
 
         async function loadCount() {
             try {
-                const r = await fetch(`${API}/api/approvals/count`, { headers: setApiAuthHeaders() });
-                const j = await r.json();
+                const j = await Http.get(`${API}/api/approvals/count`, { cabecalhos: setApiAuthHeaders() });
                 const badge = document.getElementById('navBadge');
                 if (j.count > 0) {
                     badge.textContent = j.count;
@@ -236,13 +230,7 @@
             }
 
             try {
-                const res = await fetch(url, {
-                    method: 'POST',
-                    headers: setApiAuthHeaders(),
-                    body: JSON.stringify(body)
-                });
-                const json = await res.json();
-                if (!res.ok || !json.success) throw new Error(json.error || 'Erro ao decidir');
+                await Http.post(url, body, { cabecalhos: setApiAuthHeaders() });
                 toast('Sucesso', `Pendência ${action === 'approve' ? 'aprovada' : action === 'edit' ? 'editada' : 'rejeitada'}.`, 'success');
                 closeDecisionModal();
                 loadApprovals();

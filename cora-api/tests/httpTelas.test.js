@@ -39,12 +39,16 @@ const MIGRADAS = {
     'admin__equipamento-historico.js': [/Http\.get\(`\$\{BASE\}\/equipamentos\/\$\{equipId\}\/historico`\)/],
     // 5.6
     'tech-agenda.js': [/Http\.get\('\/api\/agenda\/minha'\)/],
+    // 5.7 (lote 3)
+    'admin__aprovacoes.js': [/Http\.get\(url, \{ cabecalhos: setApiAuthHeaders\(\) \}\)/, /Http\.post\(url, body, \{ cabecalhos: setApiAuthHeaders\(\) \}\)/, /Http\.get\(`\$\{API\}\/api\/approvals\/count`/],
+    'financeiro-conciliacao.js': [/Http\.post\('\/api\/financeiro\/lancamentos\/conciliacao\/corrigir'\)/, /Http\.get\('\/api\/financeiro\/lancamentos\/conciliacao', \{ consulta/, /Http\.post\('\/api\/financeiro\/nfse\/cobranca\//, /Http\.get\('\/api\/financeiro\/nfse\/situacao'\)/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
 const PARCIAIS = {
     'admin__bi.js': { http: /Http\.get\(BASE \+ path\)/, fetchRestante: 1 },
     'admin__garantia.js': { http: /Http\.requisitar\(method, API \+ path, body/, fetchRestante: 1 },
+    'auditoria-servidor.js': { http: /Http\.get\(API \+ '\?' \+ q\.toString\(\)\)/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {
