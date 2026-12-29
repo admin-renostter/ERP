@@ -35,9 +35,17 @@ if (Config.texto('DB_TIMESTAMP_UTC') !== 'false') {
 }
 const path = require('path');
 
-// Carrega .env do cora-api (silencioso se não tiver)
+// Carrega .env do cora-api (silencioso se não tiver).
+// Nos testes ele NÃO entra: o .env de cada máquina (chave de cifra, NODE_ENV, SMTP...) contaminava a suíte
+// e fazia o mesmo teste passar num PC e falhar em outro. O CI nunca tem .env; sob `node --test` o executor
+// marca NODE_TEST_CONTEXT nos arquivos filhos, e NODE_ENV=test cobre quem roda de outro jeito.
+function deveCarregarDotenv(env = process.env) {
+    if (env.NODE_ENV === 'test') return false;
+    if (env.NODE_TEST_CONTEXT) return false;
+    return true;
+}
 try {
-    require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+    if (deveCarregarDotenv()) require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 } catch (_) { /* dotenv opcional */ }
 
 // Lazy init — só falha se alguém realmente chamar dbRun/dbGet/dbAll
@@ -312,5 +320,6 @@ module.exports = {
     close,
     adaptSqliteToPostgres,
     convertPlaceholders,
+    deveCarregarDotenv,
     driver: 'postgres'
 };
