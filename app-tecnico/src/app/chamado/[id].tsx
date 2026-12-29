@@ -4,11 +4,13 @@ import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 
 import { Deslocamento } from '@/components/deslocamento';
 import { PedirDataPeca, type PedidoPeca } from '@/components/pedir-data-peca';
+import { ReagendarVisita } from '@/components/reagendar-visita';
 import { Botao, Campo, Etiqueta, Faixa, formatarData, tomDoStatus } from '@/components/ui';
 import { STATUS_TECNICO } from '@/config';
 import { useCampo } from '@/lib/campo';
 import { formatarDia } from '@/lib/data-retorno';
 import { escolherFoto } from '@/lib/foto';
+import { chamadoEncerrado } from '@/lib/reagendamento';
 import { rotuloAtualizacao, useAgora } from '@/lib/tempo';
 import { espaco, raio, useTema } from '@/theme';
 
@@ -111,6 +113,8 @@ export default function ChamadoTela() {
         </View>
 
         <Deslocamento chamadoId={c.id} />
+
+        {chamadoEncerrado(c.status) ? null : <ReagendarVisita chamadoId={c.id} />}
 
         <Link href={{ pathname: '/leitor', params: { chamadoId: c.id } }} asChild>
           <Pressable accessibilityRole="button" style={[s.lerPeca, { borderColor: t.primaria }]}>
