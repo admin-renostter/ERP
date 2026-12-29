@@ -22,25 +22,18 @@
 
 const express = require('express');
 const crypto = require('crypto');
-const { dbAll, dbGet, dbRun } = require('../database');
+const db = require('../db/provedor');
 const { dbGetTenant, dbAllTenant, dbRunTenant } = require('../infra/tenantAwareDb');
 const { encrypt, decrypt } = require('../crypto');
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
+const Aprovacoes = require('../services/aprovacoesDados');
 const router = express.Router();
 
-// Valores aceitos pelos enums approval_status / approval_tier do Postgres.
-const APPROVAL_STATUS = ['PENDING', 'ESCALATED', 'APPROVED', 'REJECTED', 'EXPIRED'];
-const APPROVAL_TIERS = ['admin', 'superadmin', 'compliance'];
+// Banco do tenant: filtra por tenant_id sozinho (leituras e INSERT). Os UPDATE usam o `db` puro.
+const dbTenant = { dbGet: dbGetTenant, dbAll: dbAllTenant, dbRun: dbRunTenant };
 
-const TIER_ORDER = { admin: 1, superadmin: 2, compliance: 3 };
-const ADMIN_LIMIT = 1000; // até R$ 1k → admin; R$ 1k-5k → super; >R$ 5k → compliance
-
-function calcTier(value) {
-    if (value > 5000) return 'compliance';
-    if (value > ADMIN_LIMIT) return 'superadmin';
-    return 'admin';
-}
+const { calcTier } = Aprovacoes;
 
 function canDecide(requesterRole) {
     // Admin e Superadmin decidem qualquer tier — mesmas permissões
@@ -74,12 +67,7 @@ function authorizeReader(req, res, next) {
 /* ── Listar pendentes ── */
 router.get('/pending', authorizeAdmin, async (req, res) => {
     try {
-        // Admin e Superadmin veem o mesmo escopo: TODAS as pendências (mesmo direito).
-        const sql = `SELECT * FROM pending_approvals WHERE status IN ('PENDING', 'ESCALATED') ORDER BY
-            CASE status WHEN 'ESCALATED' THEN 0 ELSE 1 END,
-            CASE tier WHEN 'compliance' THEN 0 WHEN 'superadmin' THEN 1 ELSE 2 END,
-            created_at ASC`;
-        const data = await dbAllTenant(sql);
+        const data = await Aprovacoes.listarPendentes(dbTenant);
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -89,10 +77,7 @@ router.get('/pending', authorizeAdmin, async (req, res) => {
 /* ── Contagem (badge sidebar) ── */
 router.get('/count', authorizeReader, async (req, res) => {
     try {
-        // Admin e Financeiro veem o mesmo escopo: pendências ativas (qualquer tier).
-        const sql = `SELECT COUNT(*) as count FROM pending_approvals WHERE status IN ('PENDING', 'ESCALATED')`;
-        const row = await dbGetTenant(sql);
-        res.json({ success: true, count: row.count });
+        res.json({ success: true, count: await Aprovacoes.contarAtivas(dbTenant) });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -101,7 +86,7 @@ router.get('/count', authorizeReader, async (req, res) => {
 /* ── Detalhe ── */
 router.get('/:id', authorizeReader, async (req, res) => {
     try {
-        const row = await dbGetTenant(`SELECT * FROM pending_approvals WHERE id = ?`, [req.params.id]);
+        const row = await Aprovacoes.buscarPorId(dbTenant, req.params.id);
         if (!row) return res.status(404).json({ success: false, error: 'Não encontrado' });
         res.json({ success: true, data: row });
     } catch (e) {
@@ -112,30 +97,9 @@ router.get('/:id', authorizeReader, async (req, res) => {
 /* ── Histórico filtrado ── */
 router.get('/', authorizeReader, async (req, res) => {
     try {
-        const { status, tier, clientId, limit = 50, offset = 0 } = req.query;
-        let sql = `SELECT * FROM pending_approvals WHERE 1=1`;
-        const params = [];
-        // A tela usa status=active para "Pendente + Escalada". No Postgres a coluna
-        // e um enum: um valor fora da lista derrubava a consulta (erro 500
-        // "invalid input value for enum approval_status").
-        if (status === 'active') {
-            sql += ` AND status IN ('PENDING', 'ESCALATED')`;
-        } else if (status) {
-            if (!APPROVAL_STATUS.includes(status)) {
-                return res.status(400).json({ success: false, error: 'status inválido' });
-            }
-            sql += ' AND status = ?'; params.push(status);
-        }
-        if (tier) {
-            if (!APPROVAL_TIERS.includes(tier)) {
-                return res.status(400).json({ success: false, error: 'tier inválido' });
-            }
-            sql += ' AND tier = ?'; params.push(tier);
-        }
-        if (clientId) { sql += ' AND client_id = ?'; params.push(clientId); }
-        sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-        params.push(Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500), Math.max(parseInt(offset, 10) || 0, 0));
-        const data = await dbAllTenant(sql, params);
+        const { erro, filtros } = Aprovacoes.filtrosDoHistorico(req.query);
+        if (erro) return res.status(400).json({ success: false, error: erro });
+        const data = await Aprovacoes.historico(dbTenant, filtros);
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -152,13 +116,9 @@ router.post('/', authorizeAdmin, async (req, res) => {
         }
         const id = 'appr_' + crypto.randomUUID().split('-')[0];
         const tier = calcTier(value);
-        await dbRunTenant(
-            `INSERT INTO pending_approvals
-             (id, ticket_id, client_id, requested_by, request_value, original_value,
-              requires_approval_reason, tier, status)
-             VALUES (?,?,?,?,?,?,?,?,'PENDING')`,
-            [id, ticketId, clientId, audit.userId, value, value, reason || 'manual', tier]
-        );
+        await Aprovacoes.criar(dbTenant, {
+            id, ticketId, clientId, solicitante: audit.userId, valor: value, motivo: reason, tier,
+        });
         res.json({ success: true, id, tier });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -169,7 +129,7 @@ router.post('/', authorizeAdmin, async (req, res) => {
 router.post('/:id/approve', authorizeAdmin, async (req, res) => {
     try {
         const audit = getAuditInfo(req);
-        const pa = await dbGetTenant(`SELECT * FROM pending_approvals WHERE id = ?`, [req.params.id]);
+        const pa = await Aprovacoes.buscarPorId(dbTenant, req.params.id);
         if (!pa) return res.status(404).json({ success: false, error: 'Não encontrado' });
         if (!['PENDING', 'ESCALATED'].includes(pa.status)) {
             return res.status(400).json({ success: false, error: 'Esta pendência não pode mais ser aprovada (status: ' + pa.status + ')' });
@@ -184,16 +144,7 @@ router.post('/:id/approve', authorizeAdmin, async (req, res) => {
         // pertence ao tenant do request (id é PK global); dbRunTenant
         // desalinharia os parâmetros aqui (SET tem placeholders próprios —
         // ver aviso em infra/tenantAwareDb.js).
-        await dbRun(
-            `UPDATE pending_approvals
-             SET status = 'APPROVED',
-                 decided_by = ?,
-                 decided_at = CURRENT_TIMESTAMP,
-                 decision_type = 'approve',
-                 decision_reason = ?
-             WHERE id = ?`,
-            [audit.userId, req.body.reason || null, req.params.id]
-        );
+        await Aprovacoes.aprovar(db, { id: req.params.id, decididoPor: audit.userId, motivo: req.body.reason });
         // Audit log (dbRunTenant: sem parênteses aninhados no VALUES, seguro aqui)
         // estrito: a falha da auditoria continua devolvendo erro, como antes da migracao.
         await Auditoria.registrar({ dbRun: dbRunTenant }, {
@@ -215,7 +166,7 @@ router.post('/:id/approve', authorizeAdmin, async (req, res) => {
 router.post('/:id/edit', authorizeAdmin, async (req, res) => {
     try {
         const audit = getAuditInfo(req);
-        const pa = await dbGetTenant(`SELECT * FROM pending_approvals WHERE id = ?`, [req.params.id]);
+        const pa = await Aprovacoes.buscarPorId(dbTenant, req.params.id);
         if (!pa) return res.status(404).json({ success: false, error: 'Não encontrado' });
         if (!['PENDING', 'ESCALATED'].includes(pa.status)) {
             return res.status(400).json({ success: false, error: 'Esta pendência não pode mais ser editada' });
@@ -238,17 +189,7 @@ router.post('/:id/edit', authorizeAdmin, async (req, res) => {
             });
         }
         // dbRun puro — mesma razão do /approve acima.
-        await dbRun(
-            `UPDATE pending_approvals
-             SET status = 'APPROVED',
-                 decided_by = ?,
-                 decided_at = CURRENT_TIMESTAMP,
-                 decision_type = 'edit',
-                 decision_reason = ?,
-                 new_value = ?
-             WHERE id = ?`,
-            [audit.userId, reason, newValue, req.params.id]
-        );
+        await Aprovacoes.editarValor(db, { id: req.params.id, decididoPor: audit.userId, motivo: reason, novoValor: newValue });
         await Auditoria.registrar({ dbRun: dbRunTenant }, {
             usuarioId: audit.userId,
             usuarioNome: '',
@@ -268,7 +209,7 @@ router.post('/:id/edit', authorizeAdmin, async (req, res) => {
 router.post('/:id/reject', authorizeAdmin, async (req, res) => {
     try {
         const audit = getAuditInfo(req);
-        const pa = await dbGetTenant(`SELECT * FROM pending_approvals WHERE id = ?`, [req.params.id]);
+        const pa = await Aprovacoes.buscarPorId(dbTenant, req.params.id);
         if (!pa) return res.status(404).json({ success: false, error: 'Não encontrado' });
         if (!['PENDING', 'ESCALATED'].includes(pa.status)) {
             return res.status(400).json({ success: false, error: 'Esta pendência não pode mais ser rejeitada' });
@@ -281,16 +222,7 @@ router.post('/:id/reject', authorizeAdmin, async (req, res) => {
             return res.status(400).json({ success: false, error: 'Motivo de rejeição deve ter pelo menos 20 caracteres' });
         }
         // dbRun puro — mesma razão dos handlers acima.
-        await dbRun(
-            `UPDATE pending_approvals
-             SET status = 'REJECTED',
-                 decided_by = ?,
-                 decided_at = CURRENT_TIMESTAMP,
-                 decision_type = 'reject',
-                 decision_reason = ?
-             WHERE id = ?`,
-            [audit.userId, reason, req.params.id]
-        );
+        await Aprovacoes.rejeitar(db, { id: req.params.id, decididoPor: audit.userId, motivo: reason });
         await Auditoria.registrar({ dbRun: dbRunTenant }, {
             usuarioId: audit.userId,
             usuarioNome: '',
@@ -309,16 +241,12 @@ router.post('/:id/reject', authorizeAdmin, async (req, res) => {
 /* ── Escalonar (uso interno do cron: PENDING → ESCALATED após 24h) ── */
 router.post('/:id/escalate', authorizeAdmin, async (req, res) => {
     try {
-        const pa = await dbGetTenant(`SELECT * FROM pending_approvals WHERE id = ?`, [req.params.id]);
+        const pa = await Aprovacoes.buscarPorId(dbTenant, req.params.id);
         if (!pa) return res.status(404).json({ success: false, error: 'Não encontrado' });
         if (pa.status !== 'PENDING') {
             return res.status(400).json({ success: false, error: 'Só PENDING pode ser escalada' });
         }
-        const newTier = calcTier(pa.request_value) === 'compliance' ? 'compliance' : 'superadmin';
-        await dbRun(
-            `UPDATE pending_approvals SET status = 'ESCALATED', tier = ? WHERE id = ?`,
-            [newTier, req.params.id]
-        );
+        const newTier = await Aprovacoes.escalar(db, { id: req.params.id, valor: pa.request_value });
         res.json({ success: true, status: 'ESCALATED', tier: newTier });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -333,22 +261,10 @@ router.post('/:id/escalate', authorizeAdmin, async (req, res) => {
 router.post('/cron-escalate', requireRole('admin', 'superadmin'), async (req, res) => {
     try {
         // Escalar: PENDING > 24h → ESCALATED com tier superadmin
-        const escalated = await dbRun(
-            `UPDATE pending_approvals
-             SET status = 'ESCALATED',
-                 tier = 'superadmin'
-             WHERE status = 'PENDING'
-               AND tier = 'admin'
-               AND created_at < datetime('now', '-24 hours')`
-        );
+        const escalated = await Aprovacoes.escalarVencidas(db);
 
         // Expirar: PENDING/ESCALATED > 7 dias → EXPIRED
-        const expired = await dbRun(
-            `UPDATE pending_approvals
-             SET status = 'EXPIRED'
-             WHERE status IN ('PENDING', 'ESCALATED')
-               AND created_at < datetime('now', '-7 days')`
-        );
+        const expired = await Aprovacoes.expirarVencidas(db);
 
         res.json({
             success: true,
