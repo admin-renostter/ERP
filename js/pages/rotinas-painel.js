@@ -41,21 +41,20 @@
       if (b.getAttribute('data-rotinas') === 'recarregar') return carregar();
       var nome = b.getAttribute('data-rotinas');
       b.disabled = true; b.textContent = 'Rodando…';
-      fetch(API + '/rotinas/' + encodeURIComponent(nome) + '/executar', { method: 'POST' })
-        .then(function (r) { return r.json(); })
+      Http.post(API + '/rotinas/' + encodeURIComponent(nome) + '/executar')
         .then(function (j) {
           var st = j && j.data && j.data.status;
           b.textContent = st === 'ok' ? 'Concluída' : st === 'pulada' ? 'Já em execução' : 'Falhou';
           setTimeout(carregar, 800);
         })
-        .catch(function () { b.textContent = 'Falhou'; });
+        .catch(function (e) { b.textContent = e && e.code === 'SESSAO' ? 'Sessão expirada' : 'Falhou'; });
     });
     carregar();
   }
   function carregar() {
     var tb = document.getElementById('rotinasBody');
     if (!tb) return;
-    fetch(API + '/rotinas').then(function (r) { return r.json(); }).then(function (j) {
+    Http.get(API + '/rotinas').then(function (j) {
       var lista = (j && j.data) || [];
       if (!lista.length) { tb.innerHTML = '<tr><td colspan="7">Nenhuma rotina registrada.</td></tr>'; return; }
       tb.innerHTML = lista.map(function (r) {
