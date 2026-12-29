@@ -36,6 +36,16 @@ const MODELOS = {
         assunto: () => 'Como foi o nosso atendimento?',
         texto: (d) => `Olá, ${d.cliente}! Concluímos o chamado ${d.chamado}. Leva 1 minuto avaliar: ${d.link}`,
     },
+    reagendamento_proposta: {
+        template: 'renostter_reagendamento_proposta', parametros: ['cliente', 'chamado', 'quem', 'data'],
+        assunto: (d) => `Pedido de reagendamento do chamado ${d.chamado}`,
+        texto: (d) => `Olá, ${d.cliente}! ${d.quem} pediu para remarcar o atendimento do chamado ${d.chamado} para ${d.data}. Responda pelo portal do cliente, no chamado.`,
+    },
+    reagendamento_resposta: {
+        template: 'renostter_reagendamento_resposta', parametros: ['cliente', 'chamado', 'resultado', 'data'],
+        assunto: (d) => `Reagendamento do chamado ${d.chamado}: ${d.resultado}`,
+        texto: (d) => `Olá, ${d.cliente}! O pedido de reagendamento do chamado ${d.chamado} foi ${d.resultado}. Atendimento: ${d.data}.`,
+    },
 };
 const ESPERAS_MIN = [1, 5, 15, 60];
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

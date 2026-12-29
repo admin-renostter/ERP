@@ -61,6 +61,8 @@ function registrar(cron) {
     Rotinas.agendar(cron, '*/15 * * * *', 'chamados.sla', (db) => require('./chamados/sla').rotina(db), { silenciosa: quieta, travaMin: 10 });
     // Falta de peça: avisa na véspera da data prevista de retorno e, no dia, devolve o chamado para "Em andamento" (07:05 Brasília)
     Rotinas.agendar(cron, '5 7 * * *', 'chamados.avisos_peca', (db) => require('./chamados/avisosPeca').rotina(db), { ...TZ, diaria: true });
+    // Reagendamento da visita: pedido sem resposta vence em 48 h (ou 1 h antes da visita) e quem pediu e avisado.
+    Rotinas.agendar(cron, '*/15 * * * *', 'chamados.reagendamento_expira', (db) => require('./chamados/reagendamento').expirar(db), { silenciosa: quieta, travaMin: 10 });
     Rotinas.agendar(cron, '*/15 * * * *', 'chamados.nps_convites', (db) => require('./chamados/nps').convidarEncerrados(db), { silenciosa: quieta, travaMin: 10 });
     Rotinas.agendar(cron, '* * * * *', 'mensagens.whatsapp', (db) => require('./mensagens').entregarWhatsapp(db), { silenciosa: quieta, travaMin: 5 });
     Rotinas.agendar(cron, '5 17 * * *', 'agenda.lembretes', (db) => require('./agenda').lembretes(db), { ...TZ, diaria: true });

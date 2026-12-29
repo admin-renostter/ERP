@@ -59,7 +59,7 @@ test('toda chave da tela de Configuracoes existe no catalogo (senao a tela quebr
 
 test('todo modelo de mensagem tem a variavel WHATSAPP_MODELO_<NOME> no catalogo', () => {
     const modelos = Object.keys(Mensagens.MODELOS);
-    assert.equal(modelos.length, 4);
+    assert.equal(modelos.length, 6);
     for (const m of modelos) assert.ok(Config.CATALOGO[`WHATSAPP_MODELO_${m.toUpperCase()}`], `modelo ${m} sem variavel no catalogo`);
 });
 

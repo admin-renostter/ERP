@@ -221,6 +221,8 @@ const CATALOGO = {
     WHATSAPP_MODELO_LEMBRETE_VISITA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
     WHATSAPP_MODELO_COBRANCA_EMITIDA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
     WHATSAPP_MODELO_NPS_CONVITE: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
+    WHATSAPP_MODELO_REAGENDAMENTO_PROPOSTA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
+    WHATSAPP_MODELO_REAGENDAMENTO_RESPOSTA: { tipo: 'texto', padrao: '', grupo: 'WhatsApp', descricao: 'Nome do modelo aprovado na Meta (vazio usa o nome padrao do ERP)' },
     ASAAS_API_KEY: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Cobranca', descricao: 'Chave da API do Asaas (reserva da cadastrada em Admin > Bancos)' },
     ASAAS_WEBHOOK_TOKEN: { tipo: 'texto', padrao: '', sensivel: true, grupo: 'Cobranca', descricao: 'Token que o Asaas envia no webhook (reserva do cadastrado em Admin > Bancos)' },
     CONTRATOS_COBRANCA_GATEWAY: { tipo: 'texto', padrao: '', grupo: 'Cobranca', descricao: 'Gateway das cobrancas de contrato: asaas ou cora (vazio escolhe sozinho)' },
