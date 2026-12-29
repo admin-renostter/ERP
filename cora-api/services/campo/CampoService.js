@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const App = require('./AppTecnicoService');
 const Auditoria = require('../auditoria');
 const Ciclo = require('../chamados/ciclo');
+const EsperaPeca = require('../chamados/esperaPeca');
 
 const ABERTOS_FORA = ['Fechado', 'Cancelado'];
 const STATUS_TECNICO = ['Em Andamento', 'Aguardando Peça', 'Resolvido'];
@@ -124,7 +125,15 @@ async function aplicar(db, ctx, a) {
         await comentar(db, ctx, ch, `Sem sinal às ${hora(em)}, o técnico tentou mudar o chamado para "${novo}", mas ele já estava em "${ch.status}". Nada foi alterado.`, marca, true, a);
         return { ok: true, conflito: true, statusAtual: ch.status };
     }
+    if (novo === ch.status && novo === 'Aguardando Peça' && a.retornoPrevisto) {
+        // já aguardando peça: o técnico só está trocando a data prevista de retorno
+        const e = await EsperaPeca.atualizar(db, ctx, ch, { peca: a.peca, retornoPrevisto: a.retornoPrevisto, origem: 'modo-campo', agora: new Date(em) });
+        await comentar(db, ctx, ch, `Retorno da peça previsto para ${e.retorno_previsto.split('-').reverse().join('/')} (informado pelo técnico às ${hora(em)}).`, marca, true, a);
+        return { ok: true, statusAtual: novo, retornoAtualizado: true };
+    }
     if (novo === ch.status) return { ok: true, semMudanca: true, statusAtual: ch.status };
+    // para "Aguardando Peça" o técnico informa a data prevista de retorno da peça (conferida em relação ao momento da ação)
+    const retornoPeca = novo === 'Aguardando Peça' ? EsperaPeca.validarRetorno(a.retornoPrevisto, new Date(em)) : null;
     const sets = ['status = ?', 'updated_at = CURRENT_TIMESTAMP'];
     const params = [novo];
     const dados = json(ch.dados_json);
@@ -138,7 +147,20 @@ async function aplicar(db, ctx, a) {
         sets.push('dados_json = ?'); params.push(JSON.stringify(dados));
     }
     await db.dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ?`, [...params, ch.id]);
-    await comentar(db, ctx, ch, `Status: ${ch.status} → ${novo} (feito pelo técnico às ${hora(em)}${a.offline ? ', sem sinal' : ''}).${novo === 'Resolvido' ? ' Peças pendentes e avaliação do cliente seguem para o escritório.' : ''}`, marca, true, a);
+    let espera = null;
+    if (novo === 'Aguardando Peça') {
+        try {
+            espera = await EsperaPeca.abrir(db, ctx, ch, { peca: a.peca, retornoPrevisto: retornoPeca, origem: 'modo-campo' });
+        } catch (e) {
+            await db.dbRun(`UPDATE chamados SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`, [ch.status, ch.id, novo]);
+            throw e;
+        }
+    } else if (ch.status === 'Aguardando Peça') {
+        await EsperaPeca.encerrar(db, ctx.tenantId || 'tnt_default', ch.id);
+    }
+    // um comentário só por ação (o id sai do uid da ação): a peça aguardada e a data vão no mesmo texto do status
+    const notaPeca = retornoPeca ? ` Peça aguardada${espera && espera.peca ? ` (${espera.peca})` : ''}: retorno previsto para ${retornoPeca.split('-').reverse().join('/')}.` : '';
+    await comentar(db, ctx, ch, `Status: ${ch.status} → ${novo} (feito pelo técnico às ${hora(em)}${a.offline ? ', sem sinal' : ''}).${novo === 'Resolvido' ? ' Peças pendentes e avaliação do cliente seguem para o escritório.' : ''}${notaPeca}`, marca, true, a);
     // auditoria nunca derruba a ação: o serviço só registra o aviso quando o banco recusa
     await Auditoria.registrar(db, {
         usuarioId: ctx.usuarioId,

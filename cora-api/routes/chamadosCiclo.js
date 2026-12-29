@@ -1,7 +1,10 @@
 'use strict';
 /**
  * Fase 3.2 — ciclo de vida do chamado no servidor (services/chamados/ciclo.js), em /api/chamados:
- *   POST /api/chamados/:id/status        { status, statusVisto? }   muda o status pela tabela de transicoes
+ *   POST /api/chamados/:id/status        { status, statusVisto?, retornoPrevisto?, peca? }   muda o status pela tabela de transicoes
+ *                                         (para "Aguardando Peça" a data retornoPrevisto, AAAA-MM-DD, e obrigatoria)
+ *   POST /api/chamados/:id/peca          { retornoPrevisto, peca? } troca a data prevista de retorno da peca (chamado aguardando peca)
+ *   GET  /api/chamados/:id/peca                             espera por peca em aberto e historico das esperas
  *   POST /api/chamados/:id/transferir    { tecnicoId, motivo }      passa o chamado a outro tecnico
  *   POST /api/chamados/:id/retorno       { motivo }                 abre um chamado novo ligado a um resolvido/fechado (so o escritorio)
  *   GET  /api/chamados/:id/historico                                 linha do tempo do chamado
@@ -35,8 +38,13 @@ const rota = (fn) => async (req, res) => {
 
 router.post('/:id/status', ESCREVER, rota((req, ctx) => {
     const b = req.body || {};
-    return Ciclo.mudarStatus(db, ctx, { id: req.params.id, para: b.status, statusVisto: b.statusVisto, origem: 'api' });
+    return Ciclo.mudarStatus(db, ctx, { id: req.params.id, para: b.status, statusVisto: b.statusVisto, retornoPrevisto: b.retornoPrevisto, peca: b.peca, origem: 'api' });
 }));
+router.post('/:id/peca', ESCREVER, rota((req, ctx) => {
+    const b = req.body || {};
+    return Ciclo.atualizarRetornoPeca(db, ctx, { id: req.params.id, retornoPrevisto: b.retornoPrevisto, peca: b.peca, origem: 'api' });
+}));
+router.get('/:id/peca', LER, rota((req, ctx) => Ciclo.esperaDoChamado(db, ctx, req.params.id)));
 router.post('/:id/transferir', ESCREVER, rota((req, ctx) => {
     const b = req.body || {};
     return Ciclo.transferir(db, ctx, { id: req.params.id, paraTecnicoId: b.tecnicoId, motivo: b.motivo });
