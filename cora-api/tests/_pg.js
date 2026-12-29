@@ -35,11 +35,8 @@ async function prepararBanco() {
     for (const f of ['schema-postgres.sql', 'schema-postgres-missing-tables.sql']) {
         await c.query(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
     }
-    // Colunas que o banco de produção tem em usuarios e os arquivos de schema não trazem.
-    await c.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS name TEXT;
-                   ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ativo INTEGER DEFAULT 1;
-                   ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
-                   ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`);
+    // Colunas que o banco de produção tem e os arquivos de schema não trazem: vêm das migrações versionadas (db/migracoes).
+    for (const m of require('../db/migrar').listar()) await c.query(m.sql);
     await c.end();
 
     process.env.DB_DRIVER = 'postgres';
