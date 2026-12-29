@@ -27,6 +27,8 @@
 
 const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../db/provedor');
+const db = require('../db/provedor');
+const Dados = require('./analytics/analyticsDados');
 const { ContratoManager } = require('./contratos/ContratoManager');
 const contratoManager = new ContratoManager();
 
@@ -139,6 +141,7 @@ async function getOverview(req, opts = {}) {
     // início do período anterior = hoje - 2× o período (date() com 3 argumentos não existe no Postgres)
     const prevExpr = corte(periodToExpr(period).replace(/^\d+/, (n) => 2 * n));
     const tt = (allTenants || !tenantId) ? '' : ` AND tenant_id = '${tenantId}'`;
+    const f = { sinceExpr, prevExpr, tt, tenantId, allTenants };
 
     const [
         cobrancasStats, cobrancasPrev,
@@ -149,106 +152,27 @@ async function getOverview(req, opts = {}) {
         leadsStats, leadsPrev,
         estoqueStats,
     ] = await Promise.all([
-        dbGet(`SELECT
-            COUNT(*) as total,
-            SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END) as total_recebido,
-            SUM(CASE WHEN status = 'OVERDUE' THEN valor ELSE 0 END) as total_vencido,
-            SUM(CASE WHEN status IN ('PENDING','OPEN') THEN valor ELSE 0 END) as total_pendente,
-            COUNT(CASE WHEN status = 'PAID' THEN 1 END) as qtd_pagas,
-            COUNT(CASE WHEN status = 'OVERDUE' THEN 1 END) as qtd_vencidas
-         FROM cobrancas WHERE created_at >= ${sinceExpr}${tt}`),
-        dbGet(`SELECT SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END) as total_recebido, COUNT(*) as total
-         FROM cobrancas WHERE created_at >= ${prevExpr} AND created_at < ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total,
-            COUNT(CASE WHEN status = 'Concluida' THEN 1 END) as concluidas,
-            COUNT(CASE WHEN status = 'Pendente' AND proxima_data < '${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())}' THEN 1 END) as vencidas,
-            COUNT(CASE WHEN status = 'Pendente' THEN 1 END) as pendentes
-         FROM manutencoes_preventivas WHERE 1=1${tt}`),
+        Dados.cobrancasDoPeriodo(db, f),
+        Dados.cobrancasPeriodoAnterior(db, f),
+        Dados.manutencoesPreventivas(db, f),
         contratoManager.getRMRMetrics(allTenants ? null : tenantId),
-        dbGet(`SELECT COUNT(*) as total,
-            COUNT(CASE WHEN status NOT IN ('Resolvido','Fechado','Cancelado') THEN 1 END) as em_aberto,
-            COUNT(CASE WHEN status IN ('Resolvido','Fechado') THEN 1 END) as fechados
-         FROM chamados WHERE data_abertura >= ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total FROM chamados WHERE data_abertura >= ${prevExpr} AND data_abertura < ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total, SUM(custo_total) as valor_total, AVG(custo_total) as ticket_medio,
-            COUNT(CASE WHEN status = 'aprovada' THEN 1 END) as aprovadas,
-            COUNT(CASE WHEN status = 'convertida' THEN 1 END) as convertidas,
-            COUNT(CASE WHEN status = 'enviada' THEN 1 END) as enviadas,
-            COUNT(CASE WHEN status = 'rascunho' THEN 1 END) as rascunhos,
-            COUNT(CASE WHEN status = 'rejeitada' THEN 1 END) as rejeitadas
-         FROM cotacoes WHERE created_at >= ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total, SUM(custo_total) as valor_total
-         FROM cotacoes WHERE created_at >= ${prevExpr} AND created_at < ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total, AVG(pontuacao) as score_medio,
-            COUNT(CASE WHEN status = 'novo' THEN 1 END) as novos,
-            COUNT(CASE WHEN status = 'qualificado' THEN 1 END) as qualificados,
-            COUNT(CASE WHEN status = 'proposta' THEN 1 END) as em_proposta,
-            COUNT(CASE WHEN status = 'negociacao' THEN 1 END) as em_negociacao,
-            COUNT(CASE WHEN status = 'ganho' THEN 1 END) as ganhos,
-            COUNT(CASE WHEN status = 'perdido' THEN 1 END) as perdidos,
-            COUNT(CASE WHEN converted_to_cliente_id IS NOT NULL THEN 1 END) as convertidos_cliente
-         FROM leads WHERE created_at >= ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total FROM leads WHERE created_at >= ${prevExpr} AND created_at < ${sinceExpr}${tt}`),
-        dbGet(`SELECT COUNT(*) as total_itens,
-            SUM(estoque_atual * preco_custo) as valor_estoque_custo,
-            SUM(estoque_atual * preco_venda) as valor_estoque_venda,
-            COUNT(CASE WHEN estoque_atual <= 5 THEN 1 END) as baixo_estoque,
-            COUNT(CASE WHEN categoria = 'equipamento' THEN 1 END) as total_equipamentos,
-            SUM(CASE WHEN categoria = 'equipamento' THEN estoque_atual * preco_venda ELSE 0 END) as valor_equipamentos
-         FROM inventory WHERE ativo = 1${tt}`),
+        Dados.chamadosDoPeriodo(db, f),
+        Dados.chamadosPeriodoAnterior(db, f),
+        Dados.cotacoesDoPeriodo(db, f),
+        Dados.cotacoesPeriodoAnterior(db, f),
+        Dados.leadsDoPeriodo(db, f),
+        Dados.leadsPeriodoAnterior(db, f),
+        Dados.estoqueResumo(db, f),
     ]);
 
     const [monthlyRevenue, ticketsTrend, cotacoesTrend, mixEquipamentos, leadsPorOrigem, topClientes, tecnicoPerformance] = await Promise.all([
-        dbAll(`SELECT strftime('%Y-%m', created_at) as mes,
-                SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END) as receita,
-                SUM(CASE WHEN status = 'OVERDUE' THEN valor ELSE 0 END) as vencido,
-                COUNT(*) as qtd
-         FROM cobrancas WHERE created_at >= ${sinceExpr}${tt}
-         GROUP BY mes ORDER BY mes ASC`),
-        dbAll(`SELECT strftime('%Y-%m', data_abertura) as mes, COUNT(*) as criados,
-                COUNT(CASE WHEN status IN ('Resolvido','Fechado') THEN 1 END) as resolvidos
-         FROM chamados WHERE data_abertura >= ${sinceExpr}${tt}
-         GROUP BY mes ORDER BY mes ASC`),
-        dbAll(`SELECT strftime('%Y-%m', created_at) as mes, COUNT(*) as criadas,
-                SUM(custo_total) as valor,
-                COUNT(CASE WHEN status IN ('aprovada','convertida') THEN 1 END) as convertidas
-         FROM cotacoes WHERE created_at >= ${sinceExpr}${tt}
-         GROUP BY mes ORDER BY mes ASC`),
-        dbAll(`SELECT ci.sku, ci.descricao, ci.categoria,
-                COUNT(*) as vezes_cotado,
-                SUM(ci.quantidade) as qtd_total,
-                SUM(ci.preco_total) as valor_total
-         FROM cotacao_itens ci
-         JOIN cotacoes c ON c.id = ci.cotacao_id
-         WHERE ci.tipo = 'equipamento' AND c.created_at >= ${sinceExpr}${tt.replace("tenant_id", "c.tenant_id")}
-         GROUP BY ci.sku, ci.descricao, ci.categoria ORDER BY vezes_cotado DESC LIMIT 10`),
-        dbAll(`SELECT origem, COUNT(*) as total,
-                COUNT(CASE WHEN status IN ('ganho','convertido') THEN 1 END) as convertidos
-         FROM leads WHERE created_at >= ${sinceExpr}${tt}
-         GROUP BY origem ORDER BY total DESC`),
-        dbAll(`SELECT c.id, c.nome,
-                COUNT(DISTINCT co.id) as qtd_cobrancas,
-                SUM(CASE WHEN co.status = 'PAID' THEN co.valor ELSE 0 END) as receita_paga,
-                SUM(CASE WHEN co.status = 'OVERDUE' THEN co.valor ELSE 0 END) as valor_vencido,
-                COUNT(DISTINCT ch.id) as qtd_chamados
-         FROM clientes c
-         LEFT JOIN cobrancas co ON co.client_id = c.id AND co.created_at >= ${sinceExpr}
-         LEFT JOIN chamados ch ON ch.cliente_id = c.id AND ch.data_abertura >= ${sinceExpr}
-         ${allTenants || !tenantId ? '' : `WHERE c.tenant_id = '${tenantId}'`}
-         GROUP BY c.id
-         HAVING SUM(CASE WHEN co.status = 'PAID' THEN co.valor ELSE 0 END) > 0 OR COUNT(DISTINCT ch.id) > 0
-         ORDER BY receita_paga DESC, qtd_chamados DESC
-         LIMIT 10`),
-        dbAll(`SELECT u.id, u.nome,
-                COUNT(ch.id) as total_chamados,
-                COUNT(CASE WHEN ch.status IN ('Resolvido','Fechado') THEN 1 END) as resolvidos,
-                COUNT(CASE WHEN ch.status NOT IN ('Resolvido','Fechado','Cancelado') THEN 1 END) as em_aberto
-         FROM usuarios u
-         LEFT JOIN chamados ch ON ch.tecnico_id = u.id AND ch.data_abertura >= ${sinceExpr}${tt.replace("tenant_id", "ch.tenant_id")}
-         WHERE u.role IN ('tecnico', 'tech') AND u.ativo = 1
-         GROUP BY u.id
-         ORDER BY total_chamados DESC
-         LIMIT 10`),
+        Dados.receitaPorMes(db, f),
+        Dados.chamadosPorMes(db, f),
+        Dados.cotacoesPorMes(db, f),
+        Dados.equipamentosMaisCotados(db, f),
+        Dados.leadsPorOrigem(db, f),
+        Dados.melhoresClientes(db, f),
+        Dados.desempenhoDosTecnicos(db, f),
     ]);
 
     const calcDelta = (curr, prev) => {
