@@ -23,13 +23,33 @@ function paginas() {
     return out;
 }
 
-test('http telas: as telas piloto da 5.3 usam Http e nao chamam fetch direto', () => {
-    for (const f of ['rotinas-painel.js', 'clientes-whatsapp.js']) {
+// Telas ja migradas (5.3 piloto + 5.4 lote 1) e a forma esperada de cada chamada. A lista so cresce.
+const MIGRADAS = {
+    'rotinas-painel.js': [/Http\.post\(API \+ '\/rotinas\/'/, /Http\.get\(API \+ '\/rotinas'\)/],
+    'clientes-whatsapp.js': [/Http\.get\('\/api\/mensagens\/clientes\/'/, /Http\.patch\('\/api\/mensagens\/clientes\/'/],
+    'usuarios-2fa.js': [/Http\.get\('\/api\/auth\/2fa\/equipe'\)/, /Http\.post\('\/api\/auth\/2fa\/redefinir\/'/],
+    'nps-painel.js': [/Http\.get\('\/api\/nps\/resumo\?dias=90'\)/],
+    'sla-chamados.js': [/Http\.get\('\/api\/sla\/resumo\?dias=30'\)/],
+    'executivo.js': [/Http\.get\(url\)/],
+    'executivo-comercial.js': [/Http\.get\('\/api\/executivo\/comercial'/],
+    'sistema.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo\)/],
+};
+
+test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {
+    for (const [f, formas] of Object.entries(MIGRADAS)) {
         const src = ler('js/pages/' + f);
         assert.ok(USA_HTTP.test(src), f + ' deveria usar Http');
         assert.ok(!/\bfetch\(/.test(src), f + ' ainda chama fetch direto');
+        for (const re of formas) assert.match(src, re, f + ' perdeu a chamada ' + re);
+        assert.ok(usam.includes(f), f + ' nao aparece entre as telas que usam Http');
     }
-    assert.ok(usam.includes('rotinas-painel.js') && usam.includes('clientes-whatsapp.js'));
+});
+
+test('http telas: nenhuma tela migrada le a resposta na mao (o Http ja faz)', () => {
+    for (const f of Object.keys(MIGRADAS)) {
+        const src = ler('js/pages/' + f);
+        assert.ok(!/return r\.json\(\)/.test(src), f + ' ainda le a resposta na mao');
+    }
 });
 
 test('http telas: todo HTML que carrega uma tela com Http carrega js/http.js antes dela', () => {
@@ -44,7 +64,8 @@ test('http telas: todo HTML que carrega uma tela com Http carrega js/http.js ant
             assert.ok(iHttp >= 0 && iHttp < iTela, `${pg} carrega ${tela} sem carregar js/http.js antes`);
         }
     }
-    assert.ok(achou >= 2, 'esperava achar as paginas das telas piloto (auditoria e clients)');
+    // cada tela migrada e carregada por pelo menos uma pagina (tickets.html carrega duas)
+    assert.ok(achou >= Object.keys(MIGRADAS).length, `esperava achar a pagina de cada tela migrada (achei ${achou})`);
 });
 
 test('http telas: http.js vem depois de auth.js (usa auth.authHeader) e e carregado uma vez por pagina', () => {

@@ -38,7 +38,7 @@
   }
 
   function carregar() {
-    fetch('/api/nps/resumo?dias=90').then(function (r) { return r.json(); }).then(function (j) {
+    Http.get('/api/nps/resumo?dias=90').then(function (j) {
       if (!j || !j.success) return;
       dados = j.data;
       if (!caixa) {

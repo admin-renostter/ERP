@@ -6,8 +6,7 @@
   var itens = [];
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function api(url, metodo, corpo) {
-    return fetch(url, { method: metodo || 'GET', headers: corpo ? { 'Content-Type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().then(function (j) { if (!j.success) throw new Error(j.error || 'Falhou (HTTP ' + r.status + ')'); return j.data; }); });
+    return Http.requisitar(metodo || 'GET', url, corpo).then(function (j) { return j.data; });
   }
   function quando(d) { if (!d) return ''; var x = new Date(String(d).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(d) ? '' : 'Z')); return isNaN(x) ? '' : x.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
   var ORIGEM = { tela: 'salvo aqui', env: 'do .env', padrao: 'padrão' };

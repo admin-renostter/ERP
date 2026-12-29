@@ -55,7 +55,7 @@
   }
 
   function carregar() {
-    fetch('/api/sla/resumo?dias=30').then(function (r) { return r.json(); }).then(function (j) {
+    Http.get('/api/sla/resumo?dias=30').then(function (j) {
       if (!j || !j.success) return;
       dados = j.data;
       if (!caixa) {

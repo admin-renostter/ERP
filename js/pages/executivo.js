@@ -9,7 +9,7 @@
   function pct(v) { return v == null ? '—' : String(v).replace('.', ',') + '%'; }
   function dataBR(d) { return d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—'; }
   function mesBR(m) { var n = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']; return n[Number(m.slice(5, 7)) - 1] + '/' + m.slice(2, 4); }
-  function api(url) { return fetch(url).then(function (r) { return r.json(); }).then(function (j) { if (!j.success) throw new Error(j.error || 'Falhou'); return j.data; }); }
+  function api(url) { return Http.get(url).then(function (j) { return j.data; }); }
 
   function kpi(r, v, s, cls) { return '<div class="ex-kpi"><div class="r">' + esc(r) + '</div><div class="v ' + (cls || '') + '">' + esc(v) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>'; }
 
