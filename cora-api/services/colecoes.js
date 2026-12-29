@@ -195,4 +195,9 @@ async function contratosResumo(db, tenant, usuario) {
     });
 }
 
-module.exports = { COLECOES, ID_DEMO, carregar, gravarLote, importar, contagem, pode, contratosResumo };
+/** Registros do estoque (colecao inventory) do tenant que nao foram excluidos, ate 5000, com o JSON de cada produto. */
+function inventarioDoTenant(db, tenant) {
+    return db.dbAll(`SELECT dados FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'inventory' AND excluido_em IS NULL LIMIT 5000`, [tenant]);
+}
+
+module.exports = { COLECOES, ID_DEMO, carregar, gravarLote, importar, contagem, pode, contratosResumo, inventarioDoTenant };

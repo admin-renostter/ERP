@@ -13,6 +13,7 @@
  */
 const crypto = require('crypto');
 const Config = require('../config');
+const { like, SEM_ACENTO_SQL } = require('./sqlBusca');
 
 const TIPOS = ['atendimento', 'visita', 'bloqueio'];
 const ABERTOS = ['agendado', 'em_andamento'];
@@ -255,4 +256,26 @@ async function horasPorChamado(db, tenant, { de, ate } = {}) {
         GROUP BY chamado_id, tecnico_id`, [tenant, de, ate]);
 }
 
-module.exports = { TIPOS, criar, atualizar, checkin, checkout, semana, aAgendar, sugerir, lembretes, horasPorChamado, horasDoDia, conflitos };
+/* ---------- leituras que o "Pergunte ao ERP" faz na agenda (Fase 4.31, fatia 3b) ---------- */
+
+/**
+ * Blocos de agenda de atendimento, visita e bloqueio no periodo (ate 2000), por inicio. `tecnicoId` (mesmo nulo) limita a um
+ * tecnico; sem ele, `nome` filtra pelo nome do tecnico (sem acento).
+ */
+function blocosParaPergunta(db, tenant, { de, ate, tecnicoId, nome } = {}) {
+    const params = [tenant, `${de}T00:00:00-03:00`, `${ate}T23:59:59-03:00`];
+    let extra = '';
+    if (tecnicoId !== undefined) { extra = ' AND a.tecnico_id = ?'; params.push(tecnicoId); } else if (nome) { extra = ` AND ${SEM_ACENTO_SQL('COALESCE(u.name, u.nome)')} LIKE ?`; params.push(like(nome)); }
+    return db.dbAll(`SELECT a.tecnico_id, COALESCE(u.name, u.nome) AS tecnico, a.inicio, a.fim, a.status FROM agenda_tecnico a LEFT JOIN usuarios u ON u.id = a.tecnico_id
+        WHERE COALESCE(a.tenant_id, 'tnt_default') = ? AND a.status IN ('agendado', 'em_andamento', 'concluido') AND a.inicio BETWEEN ? AND ?${extra} ORDER BY a.inicio LIMIT 2000`, params);
+}
+
+/** Compromissos do tecnico num dia (ate 100), com o chamado e o cliente de cada um. */
+function doDiaDoTecnico(db, tenant, tecnicoId, dia) {
+    return db.dbAll(`SELECT a.id, a.tipo, a.titulo, a.inicio, a.fim, a.status, a.chamado_id, COALESCE(ch.numero, ch.id) AS chamado, ch.prioridade, c.nome AS cliente
+        FROM agenda_tecnico a LEFT JOIN chamados ch ON ch.id = a.chamado_id LEFT JOIN clientes c ON c.id = ch.cliente_id
+        WHERE COALESCE(a.tenant_id, 'tnt_default') = ? AND a.tecnico_id = ? AND a.status <> 'cancelado' AND a.inicio BETWEEN ? AND ?
+        ORDER BY a.inicio LIMIT 100`, [tenant, tecnicoId, `${dia}T00:00:00-03:00`, `${dia}T23:59:59-03:00`]);
+}
+
+module.exports = { TIPOS, criar, atualizar, checkin, checkout, semana, aAgendar, sugerir, lembretes, horasPorChamado, horasDoDia, conflitos, blocosParaPergunta, doDiaDoTecnico };

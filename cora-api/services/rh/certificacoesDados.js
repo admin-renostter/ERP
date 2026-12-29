@@ -70,7 +70,22 @@ function minhasCertificacoes(db, { usuarioId, tenantId }) {
         WHERE co.usuario_id = ? AND co.tenant_id = ? AND co.situacao <> 'desligado' ORDER BY ce.valida_ate NULLS LAST`, [usuarioId, tenantId]);
 }
 
+/* ---------- leituras que o "Pergunte ao ERP" faz nas certificacoes (Fase 4.31, fatia 3b) ---------- */
+
+/** Certificacoes com validade ate `ate` (vencidas ou a vencer) de colaboradores que nao foram desligados (ate 300), por validade. */
+function vencendoParaPergunta(db, tenant, ate) {
+    return db.dbAll(`SELECT r.nome, k.tipo, k.nome_outro, k.valida_ate FROM rh_certificacoes k JOIN rh_colaboradores r ON r.id = k.colaborador_id
+        WHERE COALESCE(k.tenant_id, ?) = ? AND r.situacao <> 'desligado' AND k.valida_ate IS NOT NULL AND k.valida_ate <= ? ORDER BY k.valida_ate LIMIT 300`, [tenant, tenant, ate]);
+}
+
+/** Certificacoes do proprio usuario (ate 50), as sem validade por ultimo. */
+function doUsuarioParaPergunta(db, tenant, usuarioId) {
+    return db.dbAll(`SELECT k.tipo, k.nome_outro, k.numero, k.valida_ate FROM rh_certificacoes k JOIN rh_colaboradores r ON r.id = k.colaborador_id
+        WHERE COALESCE(k.tenant_id, ?) = ? AND r.usuario_id = ? AND r.situacao <> 'desligado' ORDER BY k.valida_ate NULLS LAST LIMIT 50`, [tenant, tenant, usuarioId]);
+}
+
 module.exports = {
+    vencendoParaPergunta, doUsuarioParaPergunta,
     SQL_CERT, ZERAR_ALERTAS,
     buscarCertificacao, buscarPorId, listarDoColaborador, arquivoDoColaborador, inserirCertificacao, atualizarCertificacao,
     removerCertificacao, nrDoTecnico, minhasCertificacoes,

@@ -85,13 +85,24 @@ function contatoParaIA(db, id) {
 
 const { like, SEM_ACENTO_SQL } = require('../sqlBusca');
 
-/** Ate 5 clientes do tenant cujo nome ou fantasia contem o texto (sem acento, sem diferenciar maiusculas). */
-function porNomeParaPergunta(db, tenant, termo) {
+/**
+ * Ate 5 clientes do tenant cujo nome ou fantasia contem o texto (sem acento, sem diferenciar maiusculas).
+ * Com `tecnicoId` (mesmo nulo), so os clientes em que aquele tecnico tem ou teve chamado atribuido.
+ */
+function porNomeParaPergunta(db, tenant, termo, { tecnicoId } = {}) {
+    const params = [tenant, tenant, like(termo), like(termo)];
+    let meu = '';
+    if (tecnicoId !== undefined) { meu = ' AND EXISTS (SELECT 1 FROM chamados x WHERE x.cliente_id = clientes.id AND x.tecnico_id = ?)'; params.push(tecnicoId); }
     return db.dbAll(
         `SELECT id, nome FROM clientes WHERE COALESCE(tenant_id, ?) = ?
-         AND (${SEM_ACENTO_SQL('nome')} LIKE ? OR ${SEM_ACENTO_SQL('fantasia')} LIKE ?) ORDER BY nome LIMIT 5`,
-        [tenant, tenant, like(termo), like(termo)],
+         AND (${SEM_ACENTO_SQL('nome')} LIKE ? OR ${SEM_ACENTO_SQL('fantasia')} LIKE ?)${meu} ORDER BY nome LIMIT 5`,
+        params,
     );
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, contatoParaIA, porNomeParaPergunta };
+/** Nome e fantasia dos clientes do tenant (ate 5000), para achar nomes citados num texto livre. */
+function nomesParaBusca(db, tenant) {
+    return db.dbAll(`SELECT nome, fantasia FROM clientes WHERE COALESCE(tenant_id, ?) = ? LIMIT 5000`, [tenant, tenant]);
+}
+
+module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, contatoParaIA, porNomeParaPergunta, nomesParaBusca };
