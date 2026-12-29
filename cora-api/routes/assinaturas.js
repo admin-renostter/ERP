@@ -4,7 +4,7 @@
  * Administração: criar, editar, enviar, cancelar, listar todos e baixar qualquer PDF.
  */
 const express = require('express');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const A = require('../services/assinaturas');
 const Modelos = require('../services/assinaturasModelos');
@@ -25,9 +25,7 @@ const rota = (fn) => async (req, res) => {
 };
 
 router.get('/pendentes', rota((req) => A.pendentesDoUsuario(db, tenantDe(req), usuarioId(req))));
-router.get('/usuarios', admin, rota(async (req) => db.dbAll(
-    `SELECT id, COALESCE(nome, name, username) AS nome, email, role FROM usuarios
-     WHERE COALESCE(ativo, 1) = 1 AND role <> 'cliente' AND client_id IS NULL ORDER BY 2`)));
+router.get('/usuarios', admin, rota(() => A.usuariosAssinantes(db)));
 router.get('/modelos', admin, rota(() => Modelos.listar()));
 router.get('/', admin, rota((req) => A.listar(db, tenantDe(req), { status: req.query.status || undefined })));
 router.post('/', admin, rota((req) => A.criar(db, { ...req.body, tenant: tenantDe(req), criadoPor: usuarioId(req) })));
@@ -37,9 +35,7 @@ router.get('/:id', rota((req) => A.abrir(db, req.params.id, tenantDe(req), usuar
 router.get('/:id/trilha', admin, rota(async (req) => {
     const tenant = tenantDe(req);
     await A.carregar(db, req.params.id, tenant); // 404 se o documento não for deste tenant
-    const eventos = await db.dbAll(
-        `SELECT seq, quando, usuario_id, evento, detalhe, hash_evento FROM documento_eventos WHERE documento_id = ? ORDER BY seq ASC, quando ASC`, [req.params.id],
-    );
+    const eventos = await A.eventosDaTrilha(db, req.params.id);
     return { verificacao: await A.verificarTrilha(db, req.params.id, tenant), eventos };
 }));
 router.put('/:id', admin, rota((req) => A.editar(db, req.params.id, tenantDe(req), req.body || {})));

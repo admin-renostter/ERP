@@ -15,7 +15,8 @@
 
 const express = require('express');
 const router = express.Router();
-const { dbRun, dbGet } = require('../database');
+const db = require('../db/provedor');
+const ContratosGerados = require('../services/contratosGeradosDados');
 const Auditoria = require('../services/auditoria');
 const Config = require('../config');
 
@@ -68,20 +69,13 @@ router.post('/', express.json({ limit: '1mb' }), async (req, res) => {
         }
 
         // 4. Atualizar contrato_gerado
-        const result = await dbRun(
-            `UPDATE contratos_gerados
-                SET status = ?,
-                    data_assinatura = CASE WHEN ? = 'assinado' THEN datetime('now') ELSE data_assinatura END,
-                    updated_at = datetime('now')
-              WHERE autentique_document_id = ?`,
-            [newStatus, newStatus, String(documentId)]
-        );
+        const result = await ContratosGerados.atualizarStatusPeloDocumentoAutentique(db, { documentoId: documentId, status: newStatus });
 
         if (result.changes > 0) {
             console.log(`[Autentique:Webhook] ${event} → ${newStatus} (doc ${documentId})`);
 
             // Audit log
-            await Auditoria.registrar({ dbRun }, {
+            await Auditoria.registrar(db, {
                 usuarioId: 'system',
                 acao: newStatus,
                 entidade: 'autentique_webhook',

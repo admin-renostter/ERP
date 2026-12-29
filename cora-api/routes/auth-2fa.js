@@ -4,7 +4,7 @@
  */
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const db = require('../database');
+const db = require('../db/provedor');
 const { requireRole } = require('../middleware/authJWT');
 const DoisFatores = require('../services/DoisFatores');
 const Auditoria = require('../services/auditoria');
@@ -50,15 +50,12 @@ router.post('/desativar', limite.middleware(), rota(async (req, uid) => {
 router.post('/codigos', limite.middleware(), rota((req, uid) => DoisFatores.novosCodigos(db, uid, req.body && req.body.codigo)));
 
 // Situação da equipe (tela de Usuários): quem tem 2FA ativo e quem é obrigado a ter.
-router.get('/equipe', requireRole('admin', 'superadmin'), rota(async () => {
-    const rows = await db.dbAll(`SELECT id, LOWER(TRIM(email)) AS email, role, twofa_secret IS NOT NULL AS ativo FROM usuarios`);
-    return rows.map(r => ({ id: r.id, email: r.email, ativo: r.ativo === true || r.ativo === 1 || r.ativo === 't', obrigatorio: DoisFatores.obrigatorio(r.role) }));
-}));
+router.get('/equipe', requireRole('admin', 'superadmin'), rota(() => DoisFatores.situacaoDaEquipe(db)));
 
 // Celular perdido: o superadmin remove o 2FA; a pessoa ativa de novo depois de entrar.
 router.post('/redefinir/:userId', requireRole('superadmin'), rota(async (req) => {
     const alvo = req.params.userId;
-    const u = await db.dbGet(`SELECT id FROM usuarios WHERE id = ?`, [alvo]);
+    const u = await DoisFatores.usuarioExiste(db, alvo);
     if (!u) throw Object.assign(new Error('Usuário não encontrado.'), { status: 404 });
     await DoisFatores.limpar(db, alvo);
     await auditar(req, '2fa_redefinido', alvo);

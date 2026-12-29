@@ -110,7 +110,20 @@ async function atualizarStatus(db, { id, status }) {
     );
 }
 
+/** Atualiza o status pelo id do documento no Autentique (webhook); ao assinar, grava a data da assinatura. Devolve { changes }. */
+async function atualizarStatusPeloDocumentoAutentique(db, { documentoId, status }) {
+    return db.dbRun(
+        `UPDATE contratos_gerados
+                SET status = ?,
+                    data_assinatura = CASE WHEN ? = 'assinado' THEN datetime('now') ELSE data_assinatura END,
+                    updated_at = datetime('now')
+              WHERE autentique_document_id = ?`,
+        [status, status, String(documentoId)]
+    );
+}
+
 module.exports = {
     clienteDaEmpresa, contratoDaEmpresa, inserirGerado, marcarEnviadoNaGeracao, marcarErroNaGeracao,
     geradoPorId, listarGerados, detalheDoGerado, contatoDoCliente, marcarEnviado, marcarErro, atualizarStatus,
+    atualizarStatusPeloDocumentoAutentique,
 };

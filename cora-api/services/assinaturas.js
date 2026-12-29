@@ -567,8 +567,22 @@ async function baixarPdf(db, id, tenant) {
     return { buffer: Buffer.from(doc.pdf_base64, 'base64'), nome: `${limpar(doc.titulo).replace(/[^A-Za-z0-9 ._-]/g, '').trim().replace(/\s+/g, '-') || 'documento'}-assinado.pdf` };
 }
 
+/** Usuários que podem ser signatários de um documento interno (ativos, sem clientes). */
+async function usuariosAssinantes(db) {
+    return db.dbAll(
+        `SELECT id, COALESCE(nome, name, username) AS nome, email, role FROM usuarios
+     WHERE COALESCE(ativo, 1) = 1 AND role <> 'cliente' AND client_id IS NULL ORDER BY 2`);
+}
+
+/** Eventos da trilha de auditoria do documento, na ordem em que aconteceram. */
+async function eventosDaTrilha(db, documentoId) {
+    return db.dbAll(
+        `SELECT seq, quando, usuario_id, evento, detalhe, hash_evento FROM documento_eventos WHERE documento_id = ? ORDER BY seq ASC, quando ASC`, [documentoId],
+    );
+}
+
 module.exports = {
-    ehPortal, carregar,
+    ehPortal, carregar, usuariosAssinantes, eventosDaTrilha,
     ErroAssinatura, CODIGO_VALIDADE_MIN, CODIGO_MAX_TENTATIVAS, CODIGO_ESPERA_SEG,
     hashConteudo, registrarEvento, verificarTrilha, criar, editar, trocarSignatario, enviar, cancelar, listar, pendentesDoUsuario, abrir,
     registrarLeitura, pedirCodigo, assinar, recusar, lembrarPendentes, DIAS_LEMBRETE, verificarPublico, urlDeVerificacao, baixarPdf, pdfDoContrato, gerarPdf,
