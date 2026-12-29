@@ -124,6 +124,20 @@ test('http: cabecalhos da tela vencem os padroes', () => com({}, async (amb) => 
     assert.equal(amb.chamadas[0].init.headers['X-Teste'], '1');
 }));
 
+test('http: pagina sem auth.js usa o token da sessao guardada e tambem trata o 401', () => com({ responder: () => resposta(401, { success: false, error: 'Token vencido' }) }, async (amb) => {
+    delete globalThis.auth; // paginas que so carregam api-auth.js (Cotacoes, Despacho...) nao tem o objeto auth
+    await assert.rejects(Http.get('/api/cotacoes'), (e) => e.status === 401 && e.code === 'SESSAO');
+    assert.equal(amb.chamadas[0].init.headers.Authorization, 'Bearer tok123');
+    assert.equal(amb.expirou(), 1);
+}));
+
+test('http: sem auth.js e sem sessao nao manda token e o 401 nao expira nada', () => com({ sessao: false, responder: () => resposta(401, { success: false, error: 'Nao autorizado' }) }, async (amb) => {
+    delete globalThis.auth;
+    await assert.rejects(Http.get('/api/x'), (e) => e.status === 401);
+    assert.equal(amb.chamadas[0].init.headers.Authorization, undefined);
+    assert.equal(amb.expirou(), 0);
+}));
+
 test('http: saida padrao por sessao vencida apaga a sessao e volta ao login (uma pasta acima)', () => com({}, async (amb) => {
     const padrao = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'js', 'http.js'), 'utf8');
     assert.match(padrao, /aoExpirar: sairPorSessaoVencida/);

@@ -27,15 +27,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 async function garantiaApi(method, path, body) {
-    const opts = {
-        method,
-        headers: { 'Content-Type': 'application/json', 'x-user-id': 'admin', 'x-user-name': 'Administrador' }
-    };
-    if (body) opts.body = JSON.stringify(body);
-    const r = await fetch(API + path, opts);
-    const j = await r.json();
-    if (!j.success) throw new Error(j.error);
-    return j;
+    return Http.requisitar(method, API + path, body, {
+        cabecalhos: { 'x-user-id': 'admin', 'x-user-name': 'Administrador' }
+    });
 }
 
 async function loadKPIs() {

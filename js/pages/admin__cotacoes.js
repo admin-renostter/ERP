@@ -38,8 +38,7 @@ function initSidebar() {
 
 async function loadClientes() {
   try {
-    const r = await fetch(BASE + '/clientes');
-    const j = await r.json();
+    const j = await Http.get(BASE + '/clientes');
     if (j.success) {
       allClientes = j.data || [];
       const sel = document.getElementById('w_cliente');
@@ -50,8 +49,7 @@ async function loadClientes() {
 
 async function loadLeads() {
   try {
-    const r = await fetch(BASE + '/leads?limit=200');
-    const j = await r.json();
+    const j = await Http.get(BASE + '/leads?limit=200');
     if (j.success) {
       allLeads = (j.data || []).filter(l => l.status === 'qualificado' || l.status === 'proposta' || l.status === 'negociacao');
       const sel = document.getElementById('w_lead');
@@ -177,12 +175,7 @@ async function executarCalculo() {
   if (payload.area_m2 <= 0) return;
 
   try {
-    const r = await fetch(BASE + '/cotacoes/calcular', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const j = await r.json();
+    const j = await Http.post(BASE + '/cotacoes/calcular', payload);
     if (j.success) {
       calcResult = j.data;
       renderCalcResult(calcResult);
@@ -266,21 +259,12 @@ async function salvarCotacao() {
   };
 
   try {
-    const r = await fetch(BASE + '/cotacoes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const j = await r.json();
-    if (j.success) {
-      alert('✓ Cotação criada com sucesso!');
-      cancelarWizard();
-      loadCotacoes();
-      loadStats();
-    } else {
-      alert('Erro: ' + j.error);
-    }
-  } catch (e) { alert('Erro de rede: ' + e.message); }
+    await Http.post(BASE + '/cotacoes', payload);
+    alert('✓ Cotação criada com sucesso!');
+    cancelarWizard();
+    loadCotacoes();
+    loadStats();
+  } catch (e) { alert('Erro: ' + e.message); }
 }
 
 async function loadCotacoes() {
@@ -292,8 +276,7 @@ async function loadCotacoes() {
   params.set('limite', '100');
 
   try {
-    const r = await fetch(BASE + '/cotacoes?' + params);
-    const j = await r.json();
+    const j = await Http.get(BASE + '/cotacoes?' + params);
     if (j.success) renderCotacoes(j.data || []);
   } catch (e) { console.error('loadCotacoes:', e); }
 }
@@ -330,16 +313,16 @@ function renderCotacoes(rows) {
 
 async function aprovarCotacao(id) {
   if (!confirm('Aprovar esta cotação?')) return;
-  const r = await fetch(`${BASE}/cotacoes/${id}/aprovar`, { method: 'POST' });
-  const j = await r.json();
-  if (j.success) { alert('✓ Aprovada'); loadCotacoes(); loadStats(); }
-  else alert('Erro: ' + j.error);
+  try {
+    await Http.post(`${BASE}/cotacoes/${id}/aprovar`);
+    alert('✓ Aprovada'); loadCotacoes(); loadStats();
+  } catch (e) { alert('Erro: ' + e.message); }
 }
 
 async function verCotacao(id) {
-  const r = await fetch(`${BASE}/cotacoes/${id}`);
-  const j = await r.json();
-  if (!j.success) { alert('Erro: ' + (j.error || 'desconhecido')); return; }
+  let j;
+  try { j = await Http.get(`${BASE}/cotacoes/${id}`); }
+  catch (e) { alert('Erro: ' + (e.message || 'desconhecido')); return; }
   const c = j.data;
   const itens = c.itens || [];
   const itensHtml = itens.length
@@ -385,8 +368,7 @@ function imprimirCotacao(id) {
 
 async function loadStats() {
   try {
-    const r = await fetch(BASE + '/cotacoes/stats?since=30');
-    const j = await r.json();
+    const j = await Http.get(BASE + '/cotacoes/stats?since=30');
     if (j.success) {
       const s = j.data;
       document.getElementById('kpiTotal').textContent = s.total;

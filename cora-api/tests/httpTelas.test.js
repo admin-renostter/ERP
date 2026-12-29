@@ -33,6 +33,16 @@ const MIGRADAS = {
     'executivo.js': [/Http\.get\(url\)/],
     'executivo-comercial.js': [/Http\.get\('\/api\/executivo\/comercial'/],
     'sistema.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo\)/],
+    // 5.5 (lote 2)
+    'admin__cotacoes.js': [/Http\.get\(BASE \+ '\/cotacoes\?' \+ params\)/, /Http\.post\(BASE \+ '\/cotacoes', payload\)/, /Http\.post\(`\$\{BASE\}\/cotacoes\/\$\{id\}\/aprovar`\)/],
+    'admin__dispatch.js': [/Http\.get\(BASE \+ '\/tecnico\/localizacao\?since=120'\)/],
+    'admin__equipamento-historico.js': [/Http\.get\(`\$\{BASE\}\/equipamentos\/\$\{equipId\}\/historico`\)/],
+};
+
+// Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
+const PARCIAIS = {
+    'admin__bi.js': { http: /Http\.get\(BASE \+ path\)/, fetchRestante: 1 },
+    'admin__garantia.js': { http: /Http\.requisitar\(method, API \+ path, body/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {
@@ -41,6 +51,17 @@ test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => 
         assert.ok(USA_HTTP.test(src), f + ' deveria usar Http');
         assert.ok(!/\bfetch\(/.test(src), f + ' ainda chama fetch direto');
         for (const re of formas) assert.match(src, re, f + ' perdeu a chamada ' + re);
+        assert.ok(usam.includes(f), f + ' nao aparece entre as telas que usam Http');
+    }
+});
+
+test('http telas: telas parciais usam Http no helper de JSON e so mantem o fetch que nao e JSON', () => {
+    for (const [f, esp] of Object.entries(PARCIAIS)) {
+        const src = ler('js/pages/' + f);
+        assert.match(src, esp.http, f + ' perdeu a chamada ao Http');
+        const n = (src.match(/\bfetch\(/g) || []).length;
+        assert.equal(n, esp.fetchRestante, f + ' tem ' + n + ' fetch direto (esperado ' + esp.fetchRestante + ')');
+        assert.ok(!/return r\.json\(\)/.test(src), f + ' ainda le a resposta na mao');
         assert.ok(usam.includes(f), f + ' nao aparece entre as telas que usam Http');
     }
 });
@@ -68,13 +89,17 @@ test('http telas: todo HTML que carrega uma tela com Http carrega js/http.js ant
     assert.ok(achou >= Object.keys(MIGRADAS).length, `esperava achar a pagina de cada tela migrada (achei ${achou})`);
 });
 
-test('http telas: http.js vem depois de auth.js (usa auth.authHeader) e e carregado uma vez por pagina', () => {
+test('http telas: http.js e carregado uma vez por pagina, depois de auth.js e de api-auth.js quando a pagina os tem', () => {
     for (const pg of paginas()) {
         const html = ler(pg);
         const n = html.split('js/http.js').length - 1;
         if (n === 0) continue;
         assert.equal(n, 1, pg + ' carrega js/http.js mais de uma vez');
-        assert.ok(html.indexOf('js/auth.js') >= 0 && html.indexOf('js/auth.js') < html.indexOf('js/http.js'), pg + ': http.js deve vir depois de auth.js');
+        const iHttp = html.indexOf('js/http.js');
+        for (const antes of ['js/auth.js', 'js/api-auth.js']) {
+            const i = html.indexOf(antes);
+            if (i >= 0) assert.ok(i < iHttp, `${pg}: http.js deve vir depois de ${antes}`);
+        }
     }
 });
 
