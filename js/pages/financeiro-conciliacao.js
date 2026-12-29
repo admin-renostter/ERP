@@ -32,9 +32,9 @@
       if (b.getAttribute('data-conc') === 'ver') return carregar();
       if (b.getAttribute('data-conc') === 'corrigir') {
         b.disabled = true; b.textContent = 'Corrigindo…';
-        fetch('/api/financeiro/lancamentos/conciliacao/corrigir', { method: 'POST' }).then(function (r) { return r.json(); })
-          .then(function (j) { b.textContent = j.success ? 'Corrigido' : (j.error || 'Falhou'); setTimeout(carregar, 600); })
-          .catch(function () { b.textContent = 'Falhou'; });
+        Http.post('/api/financeiro/lancamentos/conciliacao/corrigir')
+          .then(function () { b.textContent = 'Corrigido'; setTimeout(carregar, 600); })
+          .catch(function (e) { b.textContent = (e && e.status && e.message) || 'Falhou'; if (e && e.status) setTimeout(carregar, 600); });
       }
     });
     carregar();
@@ -50,10 +50,8 @@
     var corpo = document.getElementById('concCorpo');
     var ini = document.getElementById('concIni').value, fim = document.getElementById('concFim').value;
     corpo.textContent = 'Conferindo…';
-    fetch('/api/financeiro/lancamentos/conciliacao?inicio=' + encodeURIComponent(ini) + '&fim=' + encodeURIComponent(fim))
-      .then(function (r) { return r.json(); })
+    Http.get('/api/financeiro/lancamentos/conciliacao', { consulta: { inicio: ini, fim: fim } })
       .then(function (j) {
-        if (!j.success) { corpo.textContent = j.error || 'Não foi possível conferir.'; return; }
         var d = j.data, dv = d.divergencias;
         var html = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;font-variant-numeric:tabular-nums">'
           + '<div><div class="td-muted" style="font-size:.75rem">Pago no banco (bruto)</div><strong>' + brl(d.banco.valor_bruto) + '</strong><div class="td-muted" style="font-size:.75rem">' + d.banco.cobrancas_pagas + ' cobrança(s)</div></div>'
@@ -70,7 +68,7 @@
         }
         corpo.innerHTML = html;
       })
-      .catch(function () { corpo.textContent = 'Não foi possível conferir agora.'; });
+      .catch(function (e) { corpo.textContent = (e && e.status && e.message) || 'Não foi possível conferir agora.'; });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
@@ -87,26 +85,26 @@
     var b = ev.target.closest('[data-nfse]');
     if (!b) return;
     b.disabled = true; b.textContent = 'Emitindo…';
-    fetch('/api/financeiro/nfse/cobranca/' + encodeURIComponent(b.getAttribute('data-nfse')) + '/emitir', { method: 'POST' })
-      .then(function (r) { return r.json(); })
+    Http.post('/api/financeiro/nfse/cobranca/' + encodeURIComponent(b.getAttribute('data-nfse')) + '/emitir')
       .then(function (j) {
-        if (j.success) {
+        { // o Http so entrega aqui respostas de sucesso
           if (typeof toast === 'function') toast('NFS-e', j.data.numero ? 'Nota nº ' + j.data.numero + ' emitida.' : 'Nota enviada à prefeitura (' + j.data.rotulo + ').', 'success');
           if (window.dbColecoes) { try { window.dbColecoes.estado.colecoes.financial_transactions = null; } catch (e) { /* */ } }
           setTimeout(function () { location.reload(); }, 900);
-        } else {
-          if (typeof toast === 'function') toast('NFS-e não emitida', j.error || 'Tente de novo.', 'error');
-          b.disabled = false; b.textContent = 'Tentar NFS-e de novo';
         }
       })
-      .catch(function () { b.disabled = false; b.textContent = 'Emitir NFS-e'; });
+      .catch(function (e) {
+        if (e && e.status) { // o servidor respondeu e recusou
+          if (typeof toast === 'function') toast('NFS-e não emitida', e.message || 'Tente de novo.', 'error');
+          b.disabled = false; b.textContent = 'Tentar NFS-e de novo';
+        } else { b.disabled = false; b.textContent = 'Emitir NFS-e'; }
+      });
   });
 
   function aviso() {
     var card = document.getElementById('concCard');
     if (!card) return setTimeout(aviso, 400);
-    fetch('/api/financeiro/nfse/situacao').then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.success) return;
+    Http.get('/api/financeiro/nfse/situacao').then(function (j) {
       var d = j.data, p = document.createElement('p');
       p.style.cssText = 'margin:10px 0 0;font-size:.82rem;color:var(--text-secondary)';
       p.textContent = !d.configurada
