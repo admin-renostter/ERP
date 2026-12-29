@@ -7,15 +7,6 @@
     "cora-api/routes/approvals.js": [
       "importa-database"
     ],
-    "cora-api/routes/assinaturas.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/autentique-webhook.js": [
-      "importa-database"
-    ],
-    "cora-api/routes/auth-2fa.js": [
-      "importa-database"
-    ],
     "cora-api/routes/legado/cobrancas.js": [
       "importa-database"
     ],

@@ -139,4 +139,15 @@ async function limpar(db, userId) {
     await db.dbRun(`UPDATE usuarios SET twofa_secret = NULL, twofa_pendente = NULL, twofa_recuperacao = NULL, twofa_ativado_em = NULL WHERE id = ?`, [userId]);
 }
 
-module.exports = { situacao, iniciar, ativar, conferirLogin, desativar, novosCodigos, limpar, obrigatorio, ativo, abrir, codigoConfere };
+/** Situação do 2FA de todos os usuários (tela de Usuários): quem tem 2FA ativo e quem é obrigado a ter. */
+async function situacaoDaEquipe(db) {
+    const rows = await db.dbAll(`SELECT id, LOWER(TRIM(email)) AS email, role, twofa_secret IS NOT NULL AS ativo FROM usuarios`);
+    return rows.map(r => ({ id: r.id, email: r.email, ativo: r.ativo === true || r.ativo === 1 || r.ativo === 't', obrigatorio: obrigatorio(r.role) }));
+}
+
+/** Só o id do usuário, para saber se ele existe (a redefinição do 2FA responde 404 se não existir). */
+async function usuarioExiste(db, userId) {
+    return db.dbGet(`SELECT id FROM usuarios WHERE id = ?`, [userId]);
+}
+
+module.exports = { situacao, iniciar, ativar, conferirLogin, desativar, novosCodigos, limpar, situacaoDaEquipe, usuarioExiste, obrigatorio, ativo, abrir, codigoConfere };
