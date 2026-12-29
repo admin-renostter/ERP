@@ -20,7 +20,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { dbGet, dbAll } = require('../database');
+const { dbGet } = require('../db/provedor');
 const { getRedis, isRedisAvailable } = require('../infra/redis');
 const Config = require('../config');
 

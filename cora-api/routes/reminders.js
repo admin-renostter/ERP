@@ -14,6 +14,8 @@ const express = require('express');
 const router = express.Router();
 const { requireRole } = require('../middleware/authJWT');
 const ReminderService = require('../services/ReminderService');
+const Lembretes = require('../services/lembretes');
+const db = require('../db/provedor');
 const dailyRemindersCron = require('../jobs/dailyReminders');
 const Config = require('../config');
 
@@ -80,44 +82,14 @@ router.post('/boletos', requireRole('superadmin'), async (req, res) => {
  * Informa se o cron está ativo e estatísticas rápidas.
  */
 router.get('/status', requireRole('admin', 'superadmin', 'financeiro'), async (req, res) => {
-    const { dbGet } = require('../database');
-    let lastRun = null;
-    try {
-        const r = await dbGet(
-            `SELECT created_at, detalhes_json FROM logs_auditoria
-             WHERE entidade = 'reminder' AND acao = 'DAILY_RUN'
-             ORDER BY created_at DESC LIMIT 1`
-        );
-        if (r) lastRun = { at: r.created_at };
-    } catch (_) {}
+    const lastRun = await Lembretes.ultimaExecucao(db);
 
     // Conta pendentes (escopado ao tenant de quem consulta — sem isso, um
     // admin de qualquer empresa via a contagem agregada de TODAS as empresas)
     let pending = {};
     try {
         const { dbAllTenant } = require('../infra/tenantAwareDb');
-        const sigPending = await dbAllTenant(
-            `SELECT COUNT(*) as n FROM contratos
-             WHERE observacoes LIKE '%envelope_id=%'
-             AND status != 'Ativo'
-             AND created_at < datetime('now', '-1 day')`
-        );
-        const renewPending = await dbAllTenant(
-            `SELECT COUNT(*) as n FROM contratos
-             WHERE data_fim IS NOT NULL
-             AND status = 'Ativo'
-             AND date(data_fim) IN (date('now', '+30 days'), date('now', '+60 days'))`
-        );
-        const overdue = await dbAllTenant(
-            `SELECT COUNT(*) as n FROM cobrancas
-             WHERE data_vencimento < date('now')
-             AND status IN ('PENDING', 'OPEN')`
-        );
-        pending = {
-            signature: sigPending[0]?.n || 0,
-            renewal: renewPending[0]?.n || 0,
-            overdue: overdue[0]?.n || 0,
-        };
+        pending = await Lembretes.pendentes(dbAllTenant);
     } catch (_) {}
 
     res.json({
