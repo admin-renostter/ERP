@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { stub } = require('./_stubs');
 
-delete process.env.AUTENTIQUE_WEBHOOK_SECRET; // o webhook le o segredo ao carregar
+delete process.env.AUTENTIQUE_WEBHOOK_SECRET; // sem segredo por padrao; os testes "com segredo" o ligam so durante a chamada
 
 const trancado = () => { throw new Error('database.js nao deveria ser usado pelas rotas'); };
 stub('database', { dbGet: trancado, dbAll: trancado, dbRun: trancado });
@@ -120,15 +120,17 @@ test('assinaturas.eventosDaTrilha: os eventos do documento na ordem da cadeia', 
 
 // ---------------------------------------------------------------- webhook da Autentique (rota antiga)
 let semSegredo, comSegredo;
+// O segredo e lido a cada chamada (services/autentiqueAssinatura.js): os dois servidores usam a mesma rota e
+// "com segredo" quer dizer que a variavel esta ligada enquanto a chamada acontece.
+const SEGREDO_TESTE = 'segredo-de-teste';
+async function comSegredoLigado(fn) {
+    process.env.AUTENTIQUE_WEBHOOK_SECRET = SEGREDO_TESTE;
+    try { return await fn(); } finally { delete process.env.AUTENTIQUE_WEBHOOK_SECRET; }
+}
 before(async () => {
-    const caminho = require.resolve('../routes/autentique-webhook');
-    const rotaSem = require('../routes/autentique-webhook');
-    semSegredo = await subir((app) => app.use('/wh', rotaSem));
-    delete require.cache[caminho];
-    process.env.AUTENTIQUE_WEBHOOK_SECRET = 'segredo-de-teste';
-    const rotaCom = require('../routes/autentique-webhook');
-    comSegredo = await subir((app) => app.use('/wh', rotaCom));
-    delete process.env.AUTENTIQUE_WEBHOOK_SECRET;
+    const rota = require('../routes/autentique-webhook');
+    semSegredo = await subir((app) => app.use('/wh', rota));
+    comSegredo = await subir((app) => app.use('/wh', rota));
 });
 after(async () => { await semSegredo.fechar(); await comSegredo.fechar(); });
 
@@ -196,8 +198,8 @@ test('webhook com segredo: assinatura errada ou ausente da 401 e nada e gravado'
     const banco = bancoFalso({ run: { changes: 1 } });
     Provedor.definirBanco(banco);
     const corpo = { event: 'document_signed', document: { id: 'doc-9' } };
-    const a = await calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo, { 'x-autentique-signature': 'errada' }));
-    const b = await calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo));
+    const a = await comSegredoLigado(() => calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo, { 'x-autentique-signature': 'errada' })));
+    const b = await comSegredoLigado(() => calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo)));
     assert.equal(a.status, 401);
     assert.equal(b.status, 401);
     assert.equal(banco.chamadas.length, 0);
@@ -207,9 +209,9 @@ test('webhook com segredo: assinatura valida (com ou sem o prefixo sha256=) e pr
     const banco = bancoFalso({ run: (sql) => (ehUpdate(sql) ? { changes: 1 } : {}) });
     Provedor.definirBanco(banco);
     const corpo = { event: 'document_signed', document: { id: 'doc-9' } };
-    const hex = crypto.createHmac('sha256', 'segredo-de-teste').update(JSON.stringify(corpo)).digest('hex');
-    const a = await calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo, { 'x-autentique-signature': hex }));
-    const b = await calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo, { 'x-signature': 'sha256=' + hex }));
+    const hex = crypto.createHmac('sha256', SEGREDO_TESTE).update(JSON.stringify(corpo)).digest('hex'); // o cliente envia JSON compacto: o corpo bruto e este mesmo
+    const a = await comSegredoLigado(() => calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo, { 'x-autentique-signature': hex })));
+    const b = await comSegredoLigado(() => calar(() => chamar(comSegredo.base, 'POST', '/wh', corpo, { 'x-signature': 'sha256=' + hex })));
     assert.equal(a.status, 200);
     assert.equal(b.status, 200);
     assert.equal(consultas(banco).length, 2);
@@ -217,7 +219,7 @@ test('webhook com segredo: assinatura valida (com ou sem o prefixo sha256=) e pr
 
 test('webhook: o health mostra o modo conforme o segredo', async () => {
     const a = await chamar(semSegredo.base, 'GET', '/wh/health');
-    const b = await chamar(comSegredo.base, 'GET', '/wh/health');
+    const b = await comSegredoLigado(() => chamar(comSegredo.base, 'GET', '/wh/health'));
     assert.match(a.body.mode, /^dev/);
     assert.equal(b.body.mode, 'live');
 });

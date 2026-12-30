@@ -241,7 +241,7 @@ test('webhook Autentique: sem segredo vale so fora de producao; com segredo exig
 
 test('a area do RH nao le process.env: tudo passa pelo modulo de configuracao', () => {
     const arquivos = ['services/rh/alertasCertificacoes.js', 'services/rh/avisosContrato.js', 'services/rh/contratos.js', 'services/rh/eventos.js',
-        'services/rh/integracao.js', 'services/rh/notificarSite.js', 'services/rh/storage.js', 'routes/rh-autentique-webhook.js', 'routes/rh-integracao.js'];
+        'services/rh/integracao.js', 'services/rh/notificarSite.js', 'services/rh/storage.js', 'services/autentiqueAssinatura.js', 'routes/rh-integracao.js'];
     for (const rel of arquivos) {
         const src = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
         assert.ok(!/process\.env/.test(src), `${rel} ainda le process.env`);
