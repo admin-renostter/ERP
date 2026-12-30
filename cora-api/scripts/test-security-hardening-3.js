@@ -482,39 +482,8 @@ function assertEq(a, b, msg) {
         assert(BruteForce._ipAttempts.size >= 0);
     });
 
-    // ═══════════════════════════════════════════════════════════
-    // 10. V26: Backup cifrado
-    // ═══════════════════════════════════════════════════════════
-    console.log('\n10. V26: Backup DB cifrado');
-
-    const Backup = require('../scripts/backup-db');
-
-    await test('encryptFile/decryptFile round-trip funciona', () => {
-        const tmpInput = path.join(require('os').tmpdir(), 'test-backup-in.bin');
-        const tmpEnc = path.join(require('os').tmpdir(), 'test-backup-in.enc');
-        const tmpDec = path.join(require('os').tmpdir(), 'test-backup-out.bin');
-        const original = Buffer.from('dados confidenciais do cliente: João Silva, CPF 123.456.789-00');
-        fs.writeFileSync(tmpInput, original);
-        const key = require('crypto').randomBytes(32);
-        const enc = Backup.encryptFile(tmpInput, tmpEnc, key);
-        assert(enc.size > 0);
-        // Arquivo cifrado NÃO deve conter "João Silva" em plain text
-        const encContent = fs.readFileSync(tmpEnc);
-        assert(!encContent.includes(Buffer.from('João Silva')), 'plain text vazou!');
-        // Decifra
-        Backup.decryptFile(tmpEnc, tmpDec, key);
-        const dec = fs.readFileSync(tmpDec);
-        assert(dec.equals(original), 'decifragem falhou');
-        // Cleanup
-        fs.unlinkSync(tmpInput);
-        fs.unlinkSync(tmpEnc);
-        fs.unlinkSync(tmpDec);
-    });
-
-    await test('listBackups retorna lista', () => {
-        const list = Backup.listBackups();
-        assert(Array.isArray(list));
-    });
+    // 10. V26 (backup cifrado do SQLite): removido. O ERP roda so em Postgres e o backup de producao
+    //     e do container erp-backup (pg_dump agendado), com o sinal lido por infra/servidor/erp-sinais.sh.
 
     // ═══════════════════════════════════════════════════════════
     // 11. V27: npm audit
