@@ -139,9 +139,10 @@
                     } : {})
                 } 
             };
-            if (body) opts.body = JSON.stringify(body);
-            const r = await fetch(`${CORA_API}${path}`, opts);
-            return r.json();
+            // o Http manda o token, trata sessao vencida e tempo limite; o corpo de erro do servidor volta como antes (quem chama olha .success)
+            try {
+                return await Http.requisitar(method, `${CORA_API}${path}`, body, { cabecalhos: opts.headers });
+            } catch (e) { if (e.corpo) return e.corpo; throw e; }
         }
 
         // ── KPIs ──

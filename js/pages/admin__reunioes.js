@@ -21,8 +21,8 @@
   function dataBr(iso) { return iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : ''; }
   function mmss(s) { s = Math.max(0, Math.floor(s)); var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); }
   function api(url, metodo, corpo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; throw e; } return j.data; }); });
+    // o Http trata sessao vencida e erro do servidor (message = j.error, code = j.code); acoes de IA e e-mail podem levar mais de 20 s
+    return Http.requisitar(metodo || 'GET', url, corpo || null, { tempoMs: 60000 }).then(function (j) { return (j || {}).data; });
   }
   function msg(texto, tipo) { var m = el('rnMsg'); m.textContent = texto || ''; m.className = 'rn-msg' + (tipo ? ' ' + tipo : ''); }
 

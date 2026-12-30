@@ -93,6 +93,10 @@ const MIGRADAS = {
     'portal__index.js': [/Authorization: `Bearer \$\{authToken\}` \} : \{\}, opts\.headers \|\| \{\}\);[\s\S]*?Http\.requisitar\(opts\.method \|\| 'GET', `\$\{API\}\$\{path\}`, opts\.body, \{ semSessao: true, cabecalhos \}\)[\s\S]*?e\.status === 401 && authToken && !path\.startsWith\('\/auth\/'\)[\s\S]*?throw new Error\('Sessão expirada'\);\s+\}\s+throw e;/, /Http\.baixar\(`\$\{API\}\/contracts\/\$\{encodeURIComponent\(id\)\}\/pdf\$\{baixar \? '\?baixar=1' : ''\}`, \{ semSessao: true, cabecalhos: \{ Authorization: `Bearer \$\{authToken\}` \} \}\)/, /if \(e\.status === 401\) \{ if \(aba\) aba\.close\(\); sairSemAviso\(\); showNotification\('Sua sessão expirou\. Entre de novo\.', 'info'\); return; \}/],
     'portal-pmoc.js': [/Http\.baixar\('\/api\/portal\/contracts\/pmoc-documentos\/' \+ encodeURIComponent\(id\) \+ '\/pdf', \{ semSessao: true, cabecalhos: \{ Authorization: 'Bearer ' \+ authToken \} \}\)/],
     'portal-alteracoes.js': [/Http\.baixar\('\/api\/portal\/contracts\/alteracoes\/' \+ encodeURIComponent\(id\) \+ '\/pdf', \{ semSessao: true, cabecalhos: \{ Authorization: 'Bearer ' \+ authToken \} \}\)/],
+    // 5.23 (lote 15): cobrancas (corpo de erro volta ao chamador), reunioes (limite de 60 s) e a consulta de NR vencida nos chamados
+    'admin__cobrancas.js': [/return await Http\.requisitar\(method, `\$\{CORA_API\}\$\{path\}`, body, \{ cabecalhos: opts\.headers \}\);\s+\} catch \(e\) \{ if \(e\.corpo\) return e\.corpo; throw e; \}/],
+    'admin__reunioes.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo \|\| null, \{ tempoMs: 60000 \}\)\.then\(function \(j\) \{ return \(j \|\| \{\}\)\.data; \}\)/],
+    'admin__tickets.js': [/const j = await Http\.get\('\/api\/rh\/tecnicos\/' \+ encodeURIComponent\(uid\) \+ '\/nr-vencidas'\);/, /Http\.post\('\/api\/rh\/atribuicoes-nr-vencida', \{ chamado_id: chamadoId, tecnico_id: uid, justificativa \}\)\.catch\(\(\) => \{\}\);/, /const vencidas = \(\(j \|\| \{\}\)\.data \|\| \{\}\)\.vencidas \|\| \[\];/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).

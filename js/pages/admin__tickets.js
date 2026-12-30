@@ -633,9 +633,8 @@
         async function confirmarNrAntesDeAtribuir(uid) {
             if (!uid) return { ok: true, justificativa: null };
             try {
-                const res = await fetch('/api/rh/tecnicos/' + encodeURIComponent(uid) + '/nr-vencidas', { headers: auth.authHeader() });
-                if (!res.ok) return { ok: true, justificativa: null };
-                const vencidas = ((await res.json()).data || {}).vencidas || [];
+                const j = await Http.get('/api/rh/tecnicos/' + encodeURIComponent(uid) + '/nr-vencidas'); // erro cai no catch: nao trava a atribuicao
+                const vencidas = ((j || {}).data || {}).vencidas || [];
                 if (!vencidas.length) return { ok: true, justificativa: null };
                 const lista = vencidas.map((v) => `${v.tipo === 'NR10' ? 'NR-10' : 'NR-35'} (venceu em ${String(v.valida_ate).split('-').reverse().join('/')})`).join(', ');
                 const just = window.prompt(`⚠ Este técnico está com ${lista}.\n\nPara atribuir mesmo assim, explique o motivo (fica registrado):`);
@@ -646,8 +645,7 @@
         }
         function registrarAtribuicaoNr(chamadoId, uid, justificativa) {
             if (!justificativa) return;
-            fetch('/api/rh/atribuicoes-nr-vencida', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
-                body: JSON.stringify({ chamado_id: chamadoId, tecnico_id: uid, justificativa }) }).catch(() => {});
+            Http.post('/api/rh/atribuicoes-nr-vencida', { chamado_id: chamadoId, tecnico_id: uid, justificativa }).catch(() => {});
         }
 
         async function reassign() {
