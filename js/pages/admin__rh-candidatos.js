@@ -105,9 +105,8 @@ async function carregarTitulares() {
 
 async function exportar(id) {
     try {
-        const res = await fetch('/api/rh/candidatos/' + encodeURIComponent(id) + '/exportar', { headers: auth.authHeader() });
-        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || ('Erro ' + res.status)); }
-        const url = URL.createObjectURL(await res.blob());
+        const res = await Http.baixar('/api/rh/candidatos/' + encodeURIComponent(id) + '/exportar');
+        const url = URL.createObjectURL(res.blob);
         const a = document.createElement('a'); a.href = url; a.download = `dados-candidato-${id}.json`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);

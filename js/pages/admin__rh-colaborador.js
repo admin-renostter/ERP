@@ -308,10 +308,9 @@ async function enviarDocumento() {
 
 async function baixarDocumento(id) {
     try {
-        const res = await fetch('/api/rh/arquivos/' + encodeURIComponent(id), { headers: auth.authHeader() });
-        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || ('Erro ' + res.status)); }
-        const m = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') || '');
-        const url = URL.createObjectURL(await res.blob());
+        const res = await Http.baixar('/api/rh/arquivos/' + encodeURIComponent(id));
+        const m = /filename\*=UTF-8''([^;]+)/.exec(res.cabecalho('content-disposition') || '');
+        const url = URL.createObjectURL(res.blob);
         const a = document.createElement('a');
         a.href = url; a.download = m ? decodeURIComponent(m[1]) : 'documento';
         document.body.appendChild(a); a.click(); a.remove();

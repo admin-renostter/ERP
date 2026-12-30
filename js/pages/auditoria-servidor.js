@@ -76,10 +76,8 @@
 
   function exportar() {
     var q = filtros();
-    fetch(API + '/exportar.csv?' + q.toString()).then(function (r) {
-      if (!r.ok) throw new Error('falha');
-      var cortada = r.headers.get('X-Auditoria-Cortada');
-      return r.blob().then(function (b) { return { blob: b, cortada: cortada }; });
+    Http.baixar(API + '/exportar.csv?' + q.toString()).then(function (r) {
+      return { blob: r.blob, cortada: r.cabecalho('X-Auditoria-Cortada') };
     }).then(function (x) {
       var url = URL.createObjectURL(x.blob);
       var a = document.createElement('a');

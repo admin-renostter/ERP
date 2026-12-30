@@ -6,8 +6,9 @@
 
   function abrir(id) {
     var aba = window.open('', '_blank');
-    fetch('/api/portal/contracts/pmoc-documentos/' + encodeURIComponent(id) + '/pdf', { headers: { Authorization: 'Bearer ' + authToken } })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+    // o portal tem token proprio: nao usa a sessao do escritorio
+    Http.baixar('/api/portal/contracts/pmoc-documentos/' + encodeURIComponent(id) + '/pdf', { semSessao: true, cabecalhos: { Authorization: 'Bearer ' + authToken } })
+      .then(function (r) { return r.blob; })
       .then(function (b) { var u = URL.createObjectURL(b); if (aba) aba.location.href = u; else window.open(u, '_blank'); })
       .catch(function (e) { if (aba) aba.close(); showNotification('Não foi possível abrir o documento: ' + e.message, 'error'); });
   }

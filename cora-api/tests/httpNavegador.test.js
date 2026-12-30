@@ -151,3 +151,54 @@ test('http: saida padrao por sessao vencida apaga a sessao e volta ao login (uma
     novo.aoExpirar();
     assert.equal(globalThis.location.href, '', 'ja no login: nao redireciona de novo');
 }));
+
+// Http.baixar: arquivos (PDF, CSV). Resposta falsa com blob() e headers.get().
+function arquivo(status, { corpo = 'PDF', cabecalhos = {}, json } = {}) {
+    const blob = { corpo };
+    return {
+        ok: status >= 200 && status < 300, status,
+        blob: async () => blob,
+        text: async () => (json === undefined ? '' : JSON.stringify(json)),
+        headers: { get: (nome) => (String(nome).toLowerCase() in cabecalhos ? cabecalhos[String(nome).toLowerCase()] : null) },
+    };
+}
+
+test('http: baixar devolve o arquivo (blob) e o cabecalho pedido, com token da sessao e sem pedir JSON', () => com({ responder: () => arquivo(200, { cabecalhos: { 'x-auditoria-cortada': '500' } }) }, async (amb) => {
+    const r = await Http.baixar('/api/contratos/alteracoes/9/pdf');
+    assert.equal(r.blob.corpo, 'PDF');
+    assert.equal(r.cabecalho('X-Auditoria-Cortada'), '500');
+    assert.equal(r.cabecalho('x-nao-existe'), null);
+    const c = amb.chamadas[0];
+    assert.equal(c.url, '/api/contratos/alteracoes/9/pdf');
+    assert.equal(c.init.method, 'GET');
+    assert.equal(c.init.body, undefined);
+    assert.equal(c.init.headers.Accept, '*/*');
+    assert.equal(c.init.headers.Authorization, 'Bearer tok123');
+}));
+
+test('http: baixar com erro do servidor vira ErroHttp com a mensagem do JSON e nao tenta ler como arquivo', () => com({ responder: () => {
+    const r = arquivo(404, { json: { success: false, error: 'Documento nao encontrado.', code: 'NAO_ACHADO' } });
+    r.blob = async () => { throw new Error('nao devia ler como blob'); };
+    return r;
+} }, async () => {
+    await assert.rejects(Http.baixar('/api/doc/1/pdf'), (e) => e.name === 'ErroHttp' && e.status === 404 && e.code === 'NAO_ACHADO' && e.message === 'Documento nao encontrado.');
+}));
+
+test('http: baixar com erro sem corpo usa a mensagem padrao do status', () => com({ responder: () => arquivo(500) }, async () => {
+    await assert.rejects(Http.baixar('/api/doc/1/pdf'), (e) => e.status === 500 && /servidor teve um problema/.test(e.message));
+}));
+
+test('http: baixar com 401 e token expira a sessao uma vez; com semSessao usa o token do portal e nao expira nada', () => com({ responder: () => arquivo(401, { json: { success: false, error: 'Token vencido' } }) }, async (amb) => {
+    await assert.rejects(Http.baixar('/api/contratos/1/pdf'), (e) => e.status === 401 && e.code === 'SESSAO');
+    assert.equal(amb.expirou(), 1);
+    await assert.rejects(Http.baixar('/api/portal/contracts/1/pdf', { semSessao: true, cabecalhos: { Authorization: 'Bearer portal123' } }), (e) => e.status === 401);
+    assert.equal(amb.expirou(), 1);
+    assert.equal(amb.chamadas[1].init.headers.Authorization, 'Bearer portal123');
+}));
+
+test('http: baixar sem conexao vira FALHA_REDE e resposta sem headers nao quebra o cabecalho', () => com({ responder: () => Promise.reject(new TypeError('fetch failed')) }, async (amb) => {
+    await assert.rejects(Http.baixar('/api/doc/1/pdf'), (e) => e.status === 0 && e.code === 'FALHA_REDE');
+    globalThis.fetch = () => Promise.resolve({ ok: true, status: 200, blob: async () => ({ corpo: 'x' }), text: async () => '' });
+    const r = await Http.baixar('/api/doc/2/pdf');
+    assert.equal(r.cabecalho('qualquer'), null);
+}));

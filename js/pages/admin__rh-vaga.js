@@ -255,12 +255,11 @@ function avaliar() {
 
 async function baixarCurriculo(arquivoId) {
     try {
-        const res = await fetch('/api/rh/arquivos/' + encodeURIComponent(arquivoId), { headers: auth.authHeader() });
-        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || ('Erro ' + res.status)); }
-        const cd = res.headers.get('content-disposition') || '';
+        const res = await Http.baixar('/api/rh/arquivos/' + encodeURIComponent(arquivoId));
+        const cd = res.cabecalho('content-disposition') || '';
         const m = /filename\*=UTF-8''([^;]+)/.exec(cd);
         const nome = m ? decodeURIComponent(m[1]) : 'curriculo';
-        const url = URL.createObjectURL(await res.blob());
+        const url = URL.createObjectURL(res.blob);
         const a = document.createElement('a');
         a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);

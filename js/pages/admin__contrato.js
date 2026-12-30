@@ -262,10 +262,10 @@
     const aba = window.open('', '_blank');
     try {
       if (!url && sujo && podeEditar()) await salvar();
-      const r = await fetch(url || `/api/contratos/${encodeURIComponent(id)}/pdf`);
-      if (!r.ok) { let m = 'Erro ' + r.status; try { m = (await r.json()).error || m; } catch (_) {} throw new Error(m); }
-      const url = URL.createObjectURL(await r.blob());
-      if (aba) aba.location.href = url; else window.open(url, '_blank');
+      const r = await Http.baixar(url || `/api/contratos/${encodeURIComponent(id)}/pdf`, { tempoMs: LIMITE_MS });
+      // o objeto do arquivo nao pode se chamar "url": o parametro da funcao seria lido antes de existir (erro de escopo)
+      const arquivo = URL.createObjectURL(r.blob);
+      if (aba) aba.location.href = arquivo; else window.open(arquivo, '_blank');
     } catch (e) { if (aba) aba.close(); toast('Não foi possível gerar o PDF: ' + e.message, true); }
   }
 

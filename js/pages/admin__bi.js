@@ -98,10 +98,9 @@ function renderDrillTable(data) {
 
 function exportDrillCSV() {
   if (!currentDrillMetric) return;
-  const token = localStorage.getItem('jwt') || '';
   const qs = `?period=${currentPeriod}&limit=10000`;
-  fetch(`${BASE}/bi/export/${currentDrillMetric}${qs}`, { headers: { 'Authorization': `Bearer ${token}` } })
-    .then(r => r.blob())
+  Http.baixar(`${BASE}/bi/export/${currentDrillMetric}${qs}`)
+    .then(r => r.blob)
     .then(blob => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -109,7 +108,7 @@ function exportDrillCSV() {
       a.download = `renostter_${currentDrillMetric}_${new Date().toISOString().substring(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-    });
+    }).catch(e => console.error('Exportar CSV do BI:', e.message));
 }
 
 async function loadAnomalies() {

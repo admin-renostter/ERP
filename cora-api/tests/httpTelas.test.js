@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
-const USA_HTTP = /\bHttp\.(get|post|put|patch|del|requisitar)\(/;
+const USA_HTTP = /\bHttp\.(get|post|put|patch|del|requisitar|baixar)\(/;
 
 const telas = fs.readdirSync(path.join(RAIZ, 'js', 'pages')).filter((f) => f.endsWith('.js'));
 const usam = telas.filter((f) => USA_HTTP.test(ler('js/pages/' + f)));
@@ -79,26 +79,24 @@ const MIGRADAS = {
     // 5.21 (lote 13): tenants (token legado do localStorage) e configuracao de contratos (limite proprio, 401 com aviso na tela)
     'admin__tenants.js': [/return await Http\.requisitar\(opts\.method \|\| 'GET', `\$\{API_BASE\}\$\{path\}`, opts\.body, \{ cabecalhos \}\);/, /Object\.assign\(\{\}, opts\.headers \|\| \{\}, authToken \? \{ Authorization: `Bearer \$\{authToken\}` \} : \{\}\)/, /e\.data = e\.corpo \|\| \{\};\s+throw e;/],
     'admin__contratos-config.js': [/const j = await Http\.requisitar\(opts\.method \|\| 'GET', API \+ caminho, opts\.body, \{ tempoMs: LIMITE_MS \}\);\s+return j\.data;/, /if \(e\.status === 401\) \{\s+mostrarErroGeral\('Sua sessão expirou\. <a href="\/crm\/" style="color:inherit;font-weight:700">Entrar de novo<\/a>'\);\s+throw new Error\('Sessão expirada\.'\);\s+\}/, /if \(e\.status === 403 && !\(e\.corpo && e\.corpo\.code\)\) throw new Error\('Seu acesso não permite esta ação\.'\);\s+throw e;/],
+    // 5.22 (lote 14): Http.baixar para os arquivos (PDF, CSV, JSON de LGPD, documentos do RH): sessao, tempo e erro tratados no Http
+    'admin__garantia.js': [/Http\.requisitar\(method, API \+ path, body/, /if \(typeof renderSidebar === 'function'\) renderSidebar\('admin\/garantia\.html'\);/],
+    'auditoria-servidor.js': [/Http\.get\(API \+ '\?' \+ q\.toString\(\)\)/, /Http\.baixar\(API \+ '\/exportar\.csv\?' \+ q\.toString\(\)\)/, /r\.cabecalho\('X-Auditoria-Cortada'\)/],
+    'contrato-pmoc.js': [/var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, /Http\.baixar\('\/api\/pmoc-visitas\/documento\/' \+ encodeURIComponent\(docId\) \+ '\/pdf'\)/],
+    'pmoc-visita.js': [/var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, /Http\.baixar\('\/api\/pmoc-visitas\/documento\/' \+ encodeURIComponent\(b\.dataset\.doc\) \+ '\/pdf'\)\.then\(function \(r\) \{ return r\.blob; \}, function \(\) \{ throw new Error\('Não foi possível abrir o relatório\.'\); \}\)/],
+    'contrato-alteracoes.js': [/return Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\);/, /Http\.baixar\('\/api\/contratos\/alteracoes\/' \+ encodeURIComponent\(altId\) \+ '\/pdf'\)/],
+    'admin__bi.js': [/Http\.get\(BASE \+ path\)/, /Http\.baixar\(`\$\{BASE\}\/bi\/export\/\$\{currentDrillMetric\}\$\{qs\}`\)/, /\.catch\(e => console\.error\('Exportar CSV do BI:', e\.message\)\)/],
+    'admin__rh-candidatos.js': [/return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, /Http\.baixar\('\/api\/rh\/candidatos\/' \+ encodeURIComponent\(id\) \+ '\/exportar'\)/],
+    'admin__rh-colaborador.js': [/return await Http\.requisitar\(method, '\/api\/rh' \+ url, body\);\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, /Http\.baixar\('\/api\/rh\/arquivos\/' \+ encodeURIComponent\(id\)\)/, /res\.cabecalho\('content-disposition'\)/],
+    'admin__rh-vaga.js': [/return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;[\s\S]*?const d = await Http\.get\('\/api\/rh\/equipe'\);/, /Http\.baixar\('\/api\/rh\/arquivos\/' \+ encodeURIComponent\(arquivoId\)\)/, /res\.cabecalho\('content-disposition'\)/],
+    'admin__contrato.js': [/Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body, \{ tempoMs: LIMITE_MS \}\);\s+return j\.data;\s+\} catch \(e\) \{\s+if \(e\.corpo && e\.corpo\.validacao\) e\.validacao = e\.corpo\.validacao;[^\n]*\s+throw e;[\s\S]*?Http\.get\('\/api\/clientes'\)\.then\(\(j\) => j\.data \|\| \[\]\)/, /Http\.baixar\(url \|\| `\/api\/contratos\/\$\{encodeURIComponent\(id\)\}\/pdf`, \{ tempoMs: LIMITE_MS \}\)/, /const arquivo = URL\.createObjectURL\(r\.blob\);/],
+    'portal__index.js': [/Authorization: `Bearer \$\{authToken\}` \} : \{\}, opts\.headers \|\| \{\}\);[\s\S]*?Http\.requisitar\(opts\.method \|\| 'GET', `\$\{API\}\$\{path\}`, opts\.body, \{ semSessao: true, cabecalhos \}\)[\s\S]*?e\.status === 401 && authToken && !path\.startsWith\('\/auth\/'\)[\s\S]*?throw new Error\('Sessão expirada'\);\s+\}\s+throw e;/, /Http\.baixar\(`\$\{API\}\/contracts\/\$\{encodeURIComponent\(id\)\}\/pdf\$\{baixar \? '\?baixar=1' : ''\}`, \{ semSessao: true, cabecalhos: \{ Authorization: `Bearer \$\{authToken\}` \} \}\)/, /if \(e\.status === 401\) \{ if \(aba\) aba\.close\(\); sairSemAviso\(\); showNotification\('Sua sessão expirou\. Entre de novo\.', 'info'\); return; \}/],
+    'portal-pmoc.js': [/Http\.baixar\('\/api\/portal\/contracts\/pmoc-documentos\/' \+ encodeURIComponent\(id\) \+ '\/pdf', \{ semSessao: true, cabecalhos: \{ Authorization: 'Bearer ' \+ authToken \} \}\)/],
+    'portal-alteracoes.js': [/Http\.baixar\('\/api\/portal\/contracts\/alteracoes\/' \+ encodeURIComponent\(id\) \+ '\/pdf', \{ semSessao: true, cabecalhos: \{ Authorization: 'Bearer ' \+ authToken \} \}\)/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
 const PARCIAIS = {
-    'admin__bi.js': { http: /Http\.get\(BASE \+ path\)/, fetchRestante: 1 },
-    'admin__garantia.js': { http: /Http\.requisitar\(method, API \+ path, body/, fetchRestante: 1 },
-    'auditoria-servidor.js': { http: /Http\.get\(API \+ '\?' \+ q\.toString\(\)\)/, fetchRestante: 1 },
-    // 5.12 (lote 5): o PDF do relatorio PMOC e blob, entao esse fetch fica
-    'contrato-pmoc.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
-    'pmoc-visita.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
-    // 5.15 (lote 8): o export dos dados do candidato (LGPD) e um blob, entao esse fetch fica
-    'admin__rh-candidatos.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, fetchRestante: 1 },
-    // 5.16 (lote 9): ficha do colaborador e da vaga; o download do documento e um blob, entao esse fetch fica
-    'admin__rh-colaborador.js': { http: /return await Http\.requisitar\(method, '\/api\/rh' \+ url, body\);\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, fetchRestante: 1 },
-    'admin__rh-vaga.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;[\s\S]*?const d = await Http\.get\('\/api\/rh\/equipe'\);/, fetchRestante: 1 },
-    // 5.17 (lote 10): o PDF da alteracao e um arquivo, entao esse fetch fica
-    'contrato-alteracoes.js': { http: /return Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\);/, fetchRestante: 1 },
-    // 5.18 (lote 11): contrato (limite de 20 s e PDF em arquivo) e portal do cliente (token proprio e PDF em arquivo)
-    'admin__contrato.js': { http: /Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body, \{ tempoMs: LIMITE_MS \}\);\s+return j\.data;\s+\} catch \(e\) \{\s+if \(e\.corpo && e\.corpo\.validacao\) e\.validacao = e\.corpo\.validacao;[^\n]*\s+throw e;[\s\S]*?Http\.get\('\/api\/clientes'\)\.then\(\(j\) => j\.data \|\| \[\]\)/, fetchRestante: 1 },
-    'portal__index.js': { http: /Authorization: `Bearer \$\{authToken\}` \} : \{\}, opts\.headers \|\| \{\}\);[\s\S]*?Http\.requisitar\(opts\.method \|\| 'GET', `\$\{API\}\$\{path\}`, opts\.body, \{ semSessao: true, cabecalhos \}\)[\s\S]*?e\.status === 401 && authToken && !path\.startsWith\('\/auth\/'\)[\s\S]*?throw new Error\('Sessão expirada'\);\s+\}\s+throw e;/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {
@@ -162,4 +160,17 @@ test('http telas: http.js e carregado uma vez por pagina, depois de auth.js e de
 test('http telas: o medidor de arquitetura conta as telas que usam Http', () => {
     const medir = ler('cora-api/scripts/arquitetura-medir.js');
     assert.match(medir, /telasQueUsamHttp:\s*telas\.filter/);
+});
+
+test('http telas: pagina que usa Http.baixar carrega http.js com versao (o http.js antigo em cache nao tem baixar)', () => {
+    let achou = 0;
+    for (const pg of paginas()) {
+        const html = ler(pg);
+        const telas = [...html.matchAll(/pages\/([\w.-]+\.js)/g)].map((m) => m[1]);
+        const usaBaixar = telas.some((f) => fs.existsSync(path.join(RAIZ, 'js', 'pages', f)) && /Http\.baixar\(/.test(ler('js/pages/' + f)));
+        if (!usaBaixar) continue;
+        achou++;
+        assert.match(html, /js\/http\.js\?v=\d+/, pg + ' usa Http.baixar e precisa carregar js/http.js?v=...');
+    }
+    assert.ok(achou >= 8, 'esperava ao menos 8 paginas com Http.baixar, achei ' + achou);
 });

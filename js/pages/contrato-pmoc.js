@@ -15,7 +15,7 @@
   }
   function abrirPdf(docId) {
     var aba = window.open('', '_blank');
-    fetch('/api/pmoc-visitas/documento/' + encodeURIComponent(docId) + '/pdf').then(function (r) { if (!r.ok) throw new Error(); return r.blob(); })
+    Http.baixar('/api/pmoc-visitas/documento/' + encodeURIComponent(docId) + '/pdf').then(function (r) { return r.blob; })
       .then(function (b) { var u = URL.createObjectURL(b); if (aba) aba.location = u; else location.href = u; })
       .catch(function () { if (aba) aba.close(); msg = { texto: 'Não foi possível abrir o documento.', erro: true }; render(); });
   }
