@@ -48,9 +48,9 @@ async function createLead(data) {
     const id = data.id || crypto.randomUUID();
     const score = calculateScore(data);
     const status = data.status || deriveStatus(score, 'novo');
-    const sql = `INSERT OR IGNORE INTO leads
+    const sql = `INSERT INTO leads
         (id, nome, email, telefone, empresa, origem, pontuacao, status, observacoes, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`;
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW()) ON CONFLICT DO NOTHING`;
     await dbRunTenant(sql, [
         id,
         data.nome.trim(),
@@ -115,7 +115,7 @@ async function updateLead(id, data) {
     const newScore = calculateScore(updated);
     updated.status = data.status || deriveStatus(newScore, lead.status);
     updated.pontuacao = newScore;
-    updated.updated_at = "datetime('now')";
+    updated.updated_at = "NOW()";
 
     const sql = `UPDATE leads SET
         nome=?, email=?, telefone=?, empresa=?, origem=?, status=?,
@@ -185,7 +185,7 @@ async function getLeadStats() {
     const perdido = (await dbGetTenant("SELECT COUNT(*) as n FROM leads WHERE status='perdido'")).n || 0;
     const avgScore = (await dbGetTenant('SELECT AVG(pontuacao) as avg FROM leads')).avg || 0;
     const thisMonth = (await dbGetTenant(
-        "SELECT COUNT(*) as n FROM leads WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')"
+        "SELECT COUNT(*) as n FROM leads WHERE TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') = TO_CHAR(LOCALTIMESTAMP, 'YYYY-MM')"
     )).n || 0;
 
     // Por origem
@@ -211,9 +211,9 @@ async function convertLead(id, clienteId) {
     await dbRunTenant(`UPDATE leads SET
         status='convertido',
         converted_to_cliente_id=?,
-        conversion_date=strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+        conversion_date=NOW(),
         pontuacao=100,
-        updated_at=datetime('now')
+        updated_at=NOW()
         WHERE id=?`, [clienteId, id]);
 
     return getLeadById(id);

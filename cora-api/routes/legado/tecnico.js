@@ -25,7 +25,7 @@ app.post('/api/tecnico/localizacao', requireRole('admin', 'superadmin', 'tech'),
 
         await dbRun(`INSERT INTO tecnico_localizacao
             (tecnico_id, latitude, longitude, precisao, endereco, speed, heading, battery_level, app_version, recorded_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [tecnicoId, latitude, longitude, precisao || null, endereco || null,
              speed || null, heading || null, batteryLevel || null, appVersion || null]);
 

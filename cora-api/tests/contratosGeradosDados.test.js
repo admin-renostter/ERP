@@ -48,7 +48,7 @@ test('marcarEnviadoNaGeracao e marcarErroNaGeracao: dbRun puro, pela chave do do
     await Dados.marcarErroNaGeracao(db, { id: 'cgen-1', erro: 'falhou' });
     assert.deepEqual(db.chamadas.map((c) => c.via), ['dbRun', 'dbRun']);
     assert.equal(db.chamadas[0].sql,
-        "UPDATE contratos_gerados SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado', data_envio = datetime('now') WHERE id = ?");
+        "UPDATE contratos_gerados SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado', data_envio = NOW() WHERE id = ?");
     assert.deepEqual(db.chamadas[0].params, ['a1', 'http://s/1', 'cgen-1']);
     assert.equal(db.chamadas[1].sql, "UPDATE contratos_gerados SET status = 'erro', erro = ? WHERE id = ?");
     assert.deepEqual(db.chamadas[1].params, ['falhou', 'cgen-1']);
@@ -111,14 +111,14 @@ test('marcarEnviado, marcarErro e atualizarStatus: dbRun puro, com updated_at e 
     assert.deepEqual(db.chamadas.map((c) => c.via), ['dbRun', 'dbRun', 'dbRun']);
     assert.equal(db.chamadas[0].sql,
         "UPDATE contratos_gerados SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado', "
-        + "data_envio = datetime('now'), signers_json = ?, updated_at = datetime('now') WHERE id = ?");
+        + "data_envio = NOW(), signers_json = ?, updated_at = NOW() WHERE id = ?");
     assert.deepEqual(db.chamadas[0].params, ['a1', 'http://s/1', '[{"email":"a@b.c"}]', 'cgen-1']);
     assert.equal(db.chamadas[1].sql,
-        "UPDATE contratos_gerados SET status = 'erro', erro = ?, updated_at = datetime('now') WHERE id = ?");
+        "UPDATE contratos_gerados SET status = 'erro', erro = ?, updated_at = NOW() WHERE id = ?");
     assert.deepEqual(db.chamadas[1].params, ['falhou', 'cgen-1']);
     assert.equal(db.chamadas[2].sql,
-        "UPDATE contratos_gerados SET status = ?, data_assinatura = CASE WHEN ? = 'assinado' THEN datetime('now') ELSE data_assinatura END, "
-        + "updated_at = datetime('now') WHERE id = ?");
+        "UPDATE contratos_gerados SET status = ?, data_assinatura = CASE WHEN ? = 'assinado' THEN NOW() ELSE data_assinatura END, "
+        + "updated_at = NOW() WHERE id = ?");
     assert.deepEqual(db.chamadas[2].params, ['assinado', 'assinado', 'cgen-1']);
 });
 

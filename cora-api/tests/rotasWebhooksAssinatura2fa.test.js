@@ -75,7 +75,7 @@ test('contratosGeradosDados.atualizarStatusPeloDocumentoAutentique: atualiza pel
     assert.deepEqual(r, { changes: 1 });
     const [c] = banco.chamadas;
     assert.equal(c.tipo, 'run');
-    assert.match(c.sql, /^UPDATE contratos_gerados SET status = \?, data_assinatura = CASE WHEN \? = 'assinado' THEN datetime\('now'\) ELSE data_assinatura END, updated_at = datetime\('now'\) WHERE autentique_document_id = \?$/);
+    assert.match(c.sql, /^UPDATE contratos_gerados SET status = \?, data_assinatura = CASE WHEN \? = 'assinado' THEN NOW\(\) ELSE data_assinatura END, updated_at = NOW\(\) WHERE autentique_document_id = \?$/);
     assert.deepEqual(c.params, ['assinado', 'assinado', '123'], 'o id numerico vira texto, como na coluna');
 });
 

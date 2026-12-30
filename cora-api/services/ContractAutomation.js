@@ -41,7 +41,7 @@ async function audit(contractId, action, details = {}) {
 async function setContractStatus(contractId, status, extra = {}) {
     try {
         await dbRun(
-            `UPDATE contratos SET status = ?, updated_at = datetime('now') WHERE id = ?`,
+            `UPDATE contratos SET status = ?, updated_at = NOW() WHERE id = ?`,
             [status, contractId]
         );
     } catch (e) {
@@ -138,7 +138,7 @@ async function sendForSignature(contractId, opts = {}) {
     // 4. Salva referência do envelope no contrato (se coluna existir)
     try {
         await dbRun(
-            `UPDATE contratos SET observacoes = COALESCE(observacoes, '') || ? || ?, updated_at = datetime('now') WHERE id = ?`,
+            `UPDATE contratos SET observacoes = COALESCE(observacoes, '') || ? || ?, updated_at = NOW() WHERE id = ?`,
             [
                 envelope.id ? `\n[Autentique] envelope_id=${envelope.id}` : '',
                 '',

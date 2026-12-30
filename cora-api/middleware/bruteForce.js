@@ -154,7 +154,7 @@ class BruteForceProtection {
             `UPDATE usuarios
              SET failed_login_count = 0,
                  locked_until = NULL,
-                 last_login_at = datetime('now'),
+                 last_login_at = NOW(),
                  last_login_ip = COALESCE(?, last_login_ip)
              WHERE id = ?`,
             [ip || null, userId]

@@ -10,13 +10,13 @@
   },
   "informativos": {
     "arquivosQueUsamEventos": 7,
-    "sqlNosServicos": 1450,
+    "sqlNosServicos": 1452,
     "linhasDoDatabaseJs": 42,
     "migracoesVersionadas": 4,
-    "arquivosDeTeste": 229,
+    "arquivosDeTeste": 230,
     "telasTotal": 118,
     "telasQueUsamHttp": 66
   },
   "medidoEm": "2026-12-30",
-  "commit": "23f9c59"
+  "commit": "440b62f"
 }

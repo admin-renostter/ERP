@@ -343,7 +343,7 @@ class Inadimplencia {
         const r = await dbRun(
             `UPDATE fin_inadimplencia
              SET tentativas_cobranca = tentativas_cobranca + 1,
-                 ultima_cobranca = datetime('now')
+                 ultima_cobranca = NOW()
              WHERE id = ?`,
             [id]
         );

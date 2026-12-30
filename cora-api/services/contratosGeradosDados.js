@@ -33,7 +33,7 @@ async function inserirGerado(db, { id, templateId, contratoId, clienteId, nomeDo
 async function marcarEnviadoNaGeracao(db, { id, autentiqueId, shortUrl }) {
     return db.dbRun(
         `UPDATE contratos_gerados
-                            SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado', data_envio = datetime('now')
+                            SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado', data_envio = NOW()
                           WHERE id = ?`,
         [autentiqueId, shortUrl, id]
     );
@@ -88,7 +88,7 @@ async function marcarEnviado(db, { id, autentiqueId, shortUrl, signersJson }) {
     return db.dbRun(
         `UPDATE contratos_gerados
                 SET autentique_document_id = ?, autentique_short_url = ?, status = 'enviado',
-                    data_envio = datetime('now'), signers_json = ?, updated_at = datetime('now')
+                    data_envio = NOW(), signers_json = ?, updated_at = NOW()
               WHERE id = ?`,
         [autentiqueId, shortUrl, signersJson, id]
     );
@@ -97,7 +97,7 @@ async function marcarEnviado(db, { id, autentiqueId, shortUrl, signersJson }) {
 /** Marca erro quando o envio manual falha. */
 async function marcarErro(db, { id, erro }) {
     return db.dbRun(
-        `UPDATE contratos_gerados SET status = 'erro', erro = ?, updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE contratos_gerados SET status = 'erro', erro = ?, updated_at = NOW() WHERE id = ?`,
         [erro, id]
     );
 }
@@ -105,7 +105,7 @@ async function marcarErro(db, { id, erro }) {
 /** Atualiza o status vindo do Autentique; ao assinar, grava a data da assinatura. */
 async function atualizarStatus(db, { id, status }) {
     return db.dbRun(
-        `UPDATE contratos_gerados SET status = ?, data_assinatura = CASE WHEN ? = 'assinado' THEN datetime('now') ELSE data_assinatura END, updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE contratos_gerados SET status = ?, data_assinatura = CASE WHEN ? = 'assinado' THEN NOW() ELSE data_assinatura END, updated_at = NOW() WHERE id = ?`,
         [status, status, id]
     );
 }
@@ -115,8 +115,8 @@ async function atualizarStatusPeloDocumentoAutentique(db, { documentoId, status 
     return db.dbRun(
         `UPDATE contratos_gerados
                 SET status = ?,
-                    data_assinatura = CASE WHEN ? = 'assinado' THEN datetime('now') ELSE data_assinatura END,
-                    updated_at = datetime('now')
+                    data_assinatura = CASE WHEN ? = 'assinado' THEN NOW() ELSE data_assinatura END,
+                    updated_at = NOW()
               WHERE autentique_document_id = ?`,
         [status, status, String(documentoId)]
     );

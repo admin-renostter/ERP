@@ -41,7 +41,7 @@ app.get('/api/avaliacoes/stats', requireRole('admin', 'superadmin', 'tech', 'fin
         const total   = (await dbGet('SELECT COUNT(*) as n FROM avaliacoes')).n || 0;
         const avgNota = (await dbGet('SELECT AVG(nota) as avg FROM avaliacoes')).avg || 0;
         const thisMonth = (await dbGet(
-            "SELECT COUNT(*) as n FROM avaliacoes WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')"
+            "SELECT COUNT(*) as n FROM avaliacoes WHERE TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') = TO_CHAR(LOCALTIMESTAMP, 'YYYY-MM')"
         )).n || 0;
         const promoters = (await dbGet('SELECT COUNT(*) as n FROM avaliacoes WHERE nota >= 4')).n || 0;
         const promotersRate = total > 0 ? Math.round((promoters / total) * 100) : 0;
@@ -62,7 +62,7 @@ app.post('/api/avaliacoes', async (req, res) => {
         const id = crypto2.randomUUID();
         await dbRun(`INSERT INTO avaliacoes
             (id, chamado_id, cliente_id, tecnico_id, nota, comentario, tempo_resposta, qualidade_equipamento, recomendaria, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [id, chamadoId, clienteId || null, tecnicoId || null, nota,
              comentario || null, tempoResposta || null, qualidadeEquipamento || null, recomendaria || null]);
 

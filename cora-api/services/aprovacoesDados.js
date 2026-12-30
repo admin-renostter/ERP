@@ -157,7 +157,7 @@ async function escalarVencidas(db) {
                  tier = 'superadmin'
              WHERE status = 'PENDING'
                AND tier = 'admin'
-               AND created_at < datetime('now', '-24 hours')`
+               AND created_at < NOW() - INTERVAL '24 hours'`
     );
 }
 
@@ -167,7 +167,7 @@ async function expirarVencidas(db) {
         `UPDATE pending_approvals
              SET status = 'EXPIRED'
              WHERE status IN ('PENDING', 'ESCALATED')
-               AND created_at < datetime('now', '-7 days')`
+               AND created_at < NOW() - INTERVAL '7 days'`
     );
 }
 

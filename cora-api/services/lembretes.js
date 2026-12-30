@@ -30,17 +30,17 @@ async function pendentes(dbAllTenant) {
             `SELECT COUNT(*) as n FROM contratos
              WHERE observacoes LIKE '%envelope_id=%'
              AND status != 'Ativo'
-             AND created_at < datetime('now', '-1 day')`
+             AND created_at < NOW() - INTERVAL '1 day'`
         );
         const renewPending = await dbAllTenant(
             `SELECT COUNT(*) as n FROM contratos
              WHERE data_fim IS NOT NULL
              AND status = 'Ativo'
-             AND date(data_fim) IN (date('now', '+30 days'), date('now', '+60 days'))`
+             AND CAST(NULLIF(CAST(data_fim AS TEXT), '') AS DATE) IN (CAST(CURRENT_DATE + INTERVAL '30 days' AS DATE), CAST(CURRENT_DATE + INTERVAL '60 days' AS DATE))`
         );
         const overdue = await dbAllTenant(
             `SELECT COUNT(*) as n FROM cobrancas
-             WHERE data_vencimento < date('now')
+             WHERE data_vencimento < CURRENT_DATE
              AND status IN ('PENDING', 'OPEN')`
         );
         return {

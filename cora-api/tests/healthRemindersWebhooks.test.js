@@ -96,9 +96,9 @@ test('lembretes.pendentes: tres consultas na ordem (assinatura, renovacao, atras
     const r = await Lembretes.pendentes(async (sql, params) => { vistas.push({ sql: limpa(sql), params }); return respostas[vistas.length - 1]; });
     assert.deepEqual(r, { signature: 4, renewal: 5, overdue: 6 });
     assert.equal(vistas.length, 3);
-    assert.equal(vistas[0].sql, "SELECT COUNT(*) as n FROM contratos WHERE observacoes LIKE '%envelope_id=%' AND status != 'Ativo' AND created_at < datetime('now', '-1 day')");
-    assert.equal(vistas[1].sql, "SELECT COUNT(*) as n FROM contratos WHERE data_fim IS NOT NULL AND status = 'Ativo' AND date(data_fim) IN (date('now', '+30 days'), date('now', '+60 days'))");
-    assert.equal(vistas[2].sql, "SELECT COUNT(*) as n FROM cobrancas WHERE data_vencimento < date('now') AND status IN ('PENDING', 'OPEN')");
+    assert.equal(vistas[0].sql, "SELECT COUNT(*) as n FROM contratos WHERE observacoes LIKE '%envelope_id=%' AND status != 'Ativo' AND created_at < NOW() - INTERVAL '1 day'");
+    assert.equal(vistas[1].sql, "SELECT COUNT(*) as n FROM contratos WHERE data_fim IS NOT NULL AND status = 'Ativo' AND CAST(NULLIF(CAST(data_fim AS TEXT), '') AS DATE) IN (CAST(CURRENT_DATE + INTERVAL '30 days' AS DATE), CAST(CURRENT_DATE + INTERVAL '60 days' AS DATE))");
+    assert.equal(vistas[2].sql, "SELECT COUNT(*) as n FROM cobrancas WHERE data_vencimento < CURRENT_DATE AND status IN ('PENDING', 'OPEN')");
     for (const v of vistas) assert.equal(v.params, undefined);
 });
 test('lembretes.pendentes: resposta vazia vira 0; qualquer consulta que falhe zera tudo ({})', async () => {
@@ -114,7 +114,7 @@ test('webhooksRecebidos.registrarAutentique: INSERT fixo da Autentique, corpo co
     await Webhooks.registrarAutentique(db, 'document.signed', 'x'.repeat(6000));
     assert.equal(db.chamadas.length, 1);
     assert.equal(db.chamadas[0].via, 'dbRun');
-    assert.equal(db.chamadas[0].sql, "INSERT INTO webhooks_recebidos (provider, event_type, raw_payload, http_status, received_at) VALUES ('autentique', ?, ?, 200, datetime('now'))");
+    assert.equal(db.chamadas[0].sql, "INSERT INTO webhooks_recebidos (provider, event_type, raw_payload, http_status, received_at) VALUES ('autentique', ?, ?, 200, NOW())");
     assert.deepEqual(db.chamadas[0].params, ['document.signed', 'x'.repeat(5000)]);
     await Webhooks.registrarAutentique(db, 'signed', '{"a":1}');
     assert.deepEqual(db.chamadas[1].params, ['signed', '{"a":1}']);
@@ -228,7 +228,7 @@ test('HTTP webhook Autentique: assinatura valida, evento recusado -> audita, res
     assert.deepEqual(r.body, { success: true, status: 'REFUSED' });
     assert.deepEqual(contrato.chamadas, [['audit', 'env_1', 'CONTRACT_REFUSED', { payload: body }]]);
     assert.equal(db.chamadas.length, 1);
-    assert.match(db.chamadas[0].sql, /^INSERT INTO webhooks_recebidos .* VALUES \('autentique', \?, \?, 200, datetime\('now'\)\)$/);
+    assert.match(db.chamadas[0].sql, /^INSERT INTO webhooks_recebidos .* VALUES \('autentique', \?, \?, 200, NOW\(\)\)$/);
     assert.deepEqual(db.chamadas[0].params, ['document.refused', r.corpo]);
     assert.deepEqual(acessosDiretos, []);
 });

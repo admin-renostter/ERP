@@ -85,7 +85,7 @@ function estoqueResumo(db, { tt } = {}) {
 }
 
 function receitaPorMes(db, { sinceExpr, tt } = {}) {
-    return db.dbAll(`SELECT strftime('%Y-%m', created_at) as mes,
+    return db.dbAll(`SELECT TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes,
                 SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END) as receita,
                 SUM(CASE WHEN status = 'OVERDUE' THEN valor ELSE 0 END) as vencido,
                 COUNT(*) as qtd
@@ -94,14 +94,14 @@ function receitaPorMes(db, { sinceExpr, tt } = {}) {
 }
 
 function chamadosPorMes(db, { sinceExpr, tt } = {}) {
-    return db.dbAll(`SELECT strftime('%Y-%m', data_abertura) as mes, COUNT(*) as criados,
+    return db.dbAll(`SELECT TO_CHAR(CAST(NULLIF(CAST(data_abertura AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes, COUNT(*) as criados,
                 COUNT(CASE WHEN status IN ('Resolvido','Fechado') THEN 1 END) as resolvidos
          FROM chamados WHERE data_abertura >= ${sinceExpr}${tt}
          GROUP BY mes ORDER BY mes ASC`);
 }
 
 function cotacoesPorMes(db, { sinceExpr, tt } = {}) {
-    return db.dbAll(`SELECT strftime('%Y-%m', created_at) as mes, COUNT(*) as criadas,
+    return db.dbAll(`SELECT TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes, COUNT(*) as criadas,
                 SUM(custo_total) as valor,
                 COUNT(CASE WHEN status IN ('aprovada','convertida') THEN 1 END) as convertidas
          FROM cotacoes WHERE created_at >= ${sinceExpr}${tt}
@@ -206,22 +206,22 @@ function cohortNovosClientes(db, { tenantId, inicioMes, fimMes } = {}) {
              AND client_id NOT IN (
                 SELECT DISTINCT client_id FROM cobrancas
                 WHERE status = 'PAID' AND client_id IS NOT NULL
-                AND date(data_pagamento) < date('${inicioMes}')
+                AND CAST(NULLIF(CAST(data_pagamento AS TEXT), '') AS DATE) < CAST('${inicioMes}' AS DATE)
              )
-             AND date(data_pagamento) >= date('${inicioMes}')
-             AND date(data_pagamento) <= date('${fimMes}')`, []);
+             AND CAST(NULLIF(CAST(data_pagamento AS TEXT), '') AS DATE) >= CAST('${inicioMes}' AS DATE)
+             AND CAST(NULLIF(CAST(data_pagamento AS TEXT), '') AS DATE) <= CAST('${fimMes}' AS DATE)`, []);
 }
 
 function cohortRetidos(db, { ids, targetStart, targetEnd } = {}) {
     const placeholders = ids.map(() => '?').join(',');
     return db.dbGet(`SELECT COUNT(DISTINCT client_id) as n FROM cobrancas
                  WHERE status = 'PAID' AND client_id IN (${placeholders})
-                 AND date(data_pagamento) >= date(?)
-                 AND date(data_pagamento) <= date(?)`, [...ids, targetStart, targetEnd]);
+                 AND CAST(NULLIF(CAST(data_pagamento AS TEXT), '') AS DATE) >= CAST(NULLIF(CAST(? AS TEXT), '') AS DATE)
+                 AND CAST(NULLIF(CAST(data_pagamento AS TEXT), '') AS DATE) <= CAST(NULLIF(CAST(? AS TEXT), '') AS DATE)`, [...ids, targetStart, targetEnd]);
 }
 
 function receitaMensalParaAnomalias(db, { tt, desde } = {}) {
-    return db.dbAll(`SELECT strftime('%Y-%m', created_at) as mes,
+    return db.dbAll(`SELECT TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes,
                     COALESCE(SUM(CASE WHEN status = 'PAID' THEN valor ELSE 0 END), 0) as valor
              FROM cobrancas
              WHERE created_at >= ${desde}${tt}
@@ -229,14 +229,14 @@ function receitaMensalParaAnomalias(db, { tt, desde } = {}) {
 }
 
 function chamadosMensaisParaAnomalias(db, { tt, desde } = {}) {
-    return db.dbAll(`SELECT strftime('%Y-%m', data_abertura) as mes, COUNT(*) as valor
+    return db.dbAll(`SELECT TO_CHAR(CAST(NULLIF(CAST(data_abertura AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes, COUNT(*) as valor
              FROM chamados
              WHERE data_abertura >= ${desde}${tt}
              GROUP BY mes ORDER BY mes ASC`);
 }
 
 function leadsMensaisParaAnomalias(db, { tt, desde } = {}) {
-    return db.dbAll(`SELECT strftime('%Y-%m', created_at) as mes, COUNT(*) as valor
+    return db.dbAll(`SELECT TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes, COUNT(*) as valor
              FROM leads
              WHERE created_at >= ${desde}${tt}
              GROUP BY mes ORDER BY mes ASC`);
