@@ -46,7 +46,7 @@ const MIGRADAS = {
     // 5.8 (lote 4)
     'admin__gateway-config.js': [/Http\.get\('\/api\/bancos\/cadastrados'\)/, /Http\.post\('\/api\/bancos\/testar'/, /Http\.get\('\/api\/cora\/logs'/, /Http\.post\('\/api\/bancos\/cadastrados'/, /Http\.post\('\/api\/cobrancas\/emitir'/],
     'admin__users.js': [/Http\.post\('\/api\/crm\/equipe\/' \+ encodeURIComponent\(id\) \+ '\/reset-senha'\)/, /Http\.requisitar\(method, '\/api\/crm\/equipe' \+ path\)/],
-    'admin__clients.js': [/Http\.get\('\/api\/portal\/admin\/users'\)/, /Http\.post\('\/api\/portal\/admin\/users', \{ clienteId: id, email \}\)/],
+    'admin__clients-acoes.js': [/Http\.get\('\/api\/portal\/admin\/users'\)/, /Http\.post\('\/api\/portal\/admin\/users', \{ clienteId: id, email \}\)/],
     // 5.12 (lote 5): contratos, IA financeira (o PMOC vai em PARCIAIS por causa do PDF)
     'contrato-visitas.js': [/\(metodo === 'POST' \? Http\.post\(url, corpo\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
     'contrato-cobranca.js': [/\(metodo === 'POST' \? Http\.post\(url, corpo\) : Http\.get\(url\)\)\.then\(function \(j\) \{ return j\.data; \}\)/],
