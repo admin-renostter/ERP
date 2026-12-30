@@ -92,7 +92,7 @@ T('entrega assinada; falha reagenda 1 min, depois 5; 24 h sem sucesso → erro d
 async function n8n(method, caminho, { segredo = SEG, body } = {}) {
     const I = require('../services/rh/integracao');
     const raw = body === undefined ? '' : JSON.stringify(body);
-    const ts = Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 100);
+    const ts = require('./_rhApp').tsUnico();
     const sig = I.assinar({ segredo, ts, metodo: method, caminho, hashCorpo: I.sha256hex(raw) });
     const headers = { 'X-RH-Timestamp': String(ts), 'X-RH-Signature': sig };
     if (raw) headers['Content-Type'] = 'application/json';

@@ -8,6 +8,7 @@ const { disponivel, prepararBanco } = require('./_pg');
 const SEGREDO = 'b'.repeat(64);
 process.env.RH_INTEGRATION_SECRET = SEGREDO;
 const T = disponivel ? test : test.skip;
+const tsUnico = () => require('./_rhApp').tsUnico();
 let banco, app, db, I;
 const VAGA = { titulo: 'Auxiliar técnico', descricao: 'Apoio em instalações', tipo_contrato: 'CLT', area: 'Operação', salario_tipo: 'pretensao' };
 
@@ -31,7 +32,7 @@ async function site(method, url, { body, ator, assinatura = true, ts } = {}) {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (ator) headers['X-RH-Ator'] = ator;
     if (assinatura) {
-        const t = ts || Math.floor(Date.now() / 1000);
+        const t = ts || tsUnico();
         headers['X-RH-Timestamp'] = String(t);
         headers['X-RH-Signature'] = I.assinar({ segredo: SEGREDO, ts: t, metodo: method, caminho: url, hashCorpo: I.sha256hex(raw), ator });
     }
