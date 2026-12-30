@@ -8,7 +8,8 @@ const path = require('path');
 const vm = require('node:vm');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const FONTE = fs.readFileSync(path.join(RAIZ, 'js', 'pages', 'admin__contracts.js'), 'utf8').replace(/\r\n/g, '\n');
+const { lerTelaContratos } = require('./_telaContratos');
+const FONTE = lerTelaContratos().replace(/\r\n/g, '\n');
 const ini = FONTE.indexOf('Http.aoExpirar = function () {};');
 const fimDoRefresh = FONTE.indexOf('\nasync function ', FONTE.indexOf('async function refreshAccessToken'));
 assert.ok(ini > 0 && fimDoRefresh > ini, 'trecho de api() nao encontrado em admin__contracts.js');
