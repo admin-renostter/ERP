@@ -31,7 +31,7 @@ function bancoDaTela({ status = 'Em Andamento', conclusao = null, tecnico = 'u_t
     est.dbRun = async (sql, p = []) => {
         const s = sql.replace(/\s+/g, ' ');
         if (/^UPDATE chamados SET/.test(s)) {
-            const m = s.match(/^UPDATE chamados SET (.*) WHERE id = \?$/);
+            const m = s.match(/^UPDATE chamados SET (.*) WHERE id = \?(?: AND .*)?$/);
             let i = 0; const campos = {};
             for (const parte of m[1].split(', ')) { const [col, val] = parte.split(' = '); if (val === '?') campos[col] = p[i++]; }
             Object.assign(est.ch, campos); est.updates.push(campos); est.ordem.push('update');
@@ -42,10 +42,10 @@ function bancoDaTela({ status = 'Em Andamento', conclusao = null, tecnico = 'u_t
     return est;
 }
 
-async function patch(corpo) {
+async function patch(corpo, papel = 'admin') {
     const app = express();
     app.use(express.json());
-    app.use((req, res, next) => { req.auditInfo = { userId: 'u_adm', userName: 'Ana', role: 'admin', tenantId: 't1' }; req.tenantId = 't1'; next(); });
+    app.use((req, res, next) => { req.auditInfo = { userId: papel === 'tech' ? 'u_tec' : 'u_adm', userName: 'Ana', role: papel, tenantId: 't1' }; req.tenantId = 't1'; next(); });
     app.use('/api/crm', load('routes/crm'));
     const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
     try {
@@ -132,4 +132,70 @@ test('legado: ChamadoManager.resolverChamado entrega ao ouvinte um banco com dbR
     await new ChamadoManager().resolverChamado('ch_1', 'u_adm', 'ok');
     assert.equal(est.updates, 1);
     for (const m of ['dbRun', 'dbGet', 'dbAll']) assert.equal(typeof recebido[m], 'function', `o banco do ouvinte precisa de ${m}`);
+});
+
+// ---- o status do PATCH legado passa pela tabela de transicoes do ciclo ----
+test('tela: Em Andamento direto para Fechado e recusado (409) e nada e gravado', async () => {
+    banco = bancoDaTela({ status: 'Em Andamento' });
+    const r = await patch({ status: 'Fechado', titulo: 'Outro titulo' });
+    assert.equal(r.status, 409);
+    assert.equal(r.corpo.code, 'TRANSICAO_INVALIDA');
+    assert.equal(r.corpo.statusAtual, 'Em Andamento');
+    assert.equal(banco.updates.length, 0, 'nem o status nem o titulo podem ser salvos');
+    assert.equal(banco.ch.status, 'Em Andamento');
+});
+
+test('tela: Fechado so volta por Reaberto; Fechado para Em Andamento e recusado', async () => {
+    banco = bancoDaTela({ status: 'Fechado', conclusao: '2026-11-01T10:00:00.000Z' });
+    const r = await patch({ status: 'Em Andamento' });
+    assert.equal(r.status, 409);
+    assert.equal(banco.updates.length, 0);
+    const ok = await patch({ status: 'Reaberto' });
+    assert.equal(ok.status, 200);
+    assert.equal(banco.ch.status, 'Reaberto');
+});
+
+test('tela: Aguardando Peça sem data prevista de retorno e recusado (400) e o status nao muda', async () => {
+    banco = bancoDaTela({ status: 'Em Andamento' });
+    const r = await patch({ status: 'Aguardando Peça' });
+    assert.equal(r.status, 400);
+    assert.equal(banco.updates.length, 0);
+    assert.equal(banco.ch.status, 'Em Andamento');
+});
+
+test('tela: tecnico nao reabre chamado resolvido (so o escritorio) nem mexe em chamado de outro tecnico', async () => {
+    banco = bancoDaTela({ status: 'Resolvido', conclusao: '2026-11-01T10:00:00.000Z' });
+    const r = await patch({ status: 'Reaberto' }, 'tech');
+    assert.equal(r.status, 403);
+    assert.equal(banco.updates.length, 0);
+    banco = bancoDaTela({ status: 'Em Andamento', tecnico: 'u_outro' });
+    const r2 = await patch({ status: 'Resolvido' }, 'tech');
+    assert.equal(r2.status, 403);
+    assert.equal(banco.updates.length, 0);
+});
+
+test('tela: trocar so o status (sem outros campos) funciona e a resposta traz o chamado', async () => {
+    banco = bancoDaTela({ status: 'Aberto' });
+    const r = await patch({ status: 'Em Andamento' });
+    assert.equal(r.status, 200);
+    assert.equal(r.corpo.success, true);
+    assert.equal(banco.ch.status, 'Em Andamento');
+    assert.ok(banco.auditoria.some((a) => a.acao === 'status_chamado'));
+});
+
+test('tela: corpo sem nenhum campo a mudar continua respondendo 400 "Nada para atualizar"', async () => {
+    banco = bancoDaTela({ status: 'Em Andamento' });
+    const r = await patch({});
+    assert.equal(r.status, 400);
+    assert.match(r.corpo.error, /Nada para atualizar/);
+    const igual = await patch({ status: 'Em Andamento' });
+    assert.equal(igual.status, 400);
+});
+
+test('tela: a rota nao grava status direto: o UPDATE de status so existe em services/chamados/ciclo.js', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes/crm.js'), 'utf8');
+    const trecho = src.slice(src.indexOf("router.patch('/chamados/:id'"), src.indexOf("router.delete('/chamados/:id'"));
+    assert.ok(/Ciclo\.mudarStatus\(/.test(trecho), 'o PATCH precisa chamar Ciclo.mudarStatus');
+    assert.ok(/delete alteracoes\.status/.test(trecho), 'o status nao pode seguir para o UPDATE generico');
+    assert.ok(!/publicarResolvido|garantiaDaResolucao|EsperaPeca/.test(trecho), 'garantia, fato e espera sao do ciclo, nao da rota');
 });

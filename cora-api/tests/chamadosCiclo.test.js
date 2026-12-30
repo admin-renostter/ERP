@@ -291,11 +291,14 @@ test('ciclo: as rotas estao ligadas no server.js, sem importar database.js, e a 
     const rota = ler('routes/chamadosCiclo.js');
     assert.doesNotMatch(rota, /require\(['"]\.\.\/database['"]\)/);
     for (const f of ['mudarStatus', 'transferir', 'historico']) assert.match(rota, new RegExp(`Ciclo\\.${f}\\(`));
-    for (const rel of ['routes/crm.js', 'services/campo/CampoService.js']) {
-        const src = ler(rel);
-        assert.match(src, /Ciclo\.garantiaDaResolucao\(/, `${rel} deve usar a regra unica da garantia`);
-        assert.match(src, /Ciclo\.publicarResolvido\(/, `${rel} deve publicar pelo ponto unico`);
-        assert.doesNotMatch(src, /configuracoes_garantia/, `${rel} nao pode ter copia da regra da garantia`);
+    // a tela (PATCH legado) entrega o status ao ciclo; o app do tecnico usa as funcoes do ciclo direto
+    assert.match(ler('routes/crm.js'), /Ciclo\.mudarStatus\(/, 'routes/crm.js deve mudar o status pelo ciclo');
+    assert.doesNotMatch(ler('routes/crm.js'), /configuracoes_garantia/, 'routes/crm.js nao pode ter copia da regra da garantia');
+    {
+        const src = ler('services/campo/CampoService.js');
+        assert.match(src, /Ciclo\.garantiaDaResolucao\(/, 'CampoService deve usar a regra unica da garantia');
+        assert.match(src, /Ciclo\.publicarResolvido\(/, 'CampoService deve publicar pelo ponto unico');
+        assert.doesNotMatch(src, /configuracoes_garantia/, 'CampoService nao pode ter copia da regra da garantia');
     }
     assert.doesNotMatch(ler('services/campo/CampoService.js'), /Eventos\.publicar/);
     assert.match(ler('services/chamados/ChamadoManager.js'), /Eventos\.publicar\(\{ dbRun, dbGet, dbAll \}, 'chamado\.resolvido'/);

@@ -21,7 +21,6 @@ const { dbRun } = db;
 const { requireRole } = require('../middleware/authJWT');
 const Auditoria = require('../services/auditoria');
 const Ciclo = require('../services/chamados/ciclo');
-const EsperaPeca = require('../services/chamados/esperaPeca');
 const ClientesDados = require('../services/clientes/clientesDados');
 const ComentariosDados = require('../services/chamados/comentariosDados');
 const ChamadosDados = require('../services/chamados/chamadosDados');
@@ -39,6 +38,11 @@ const ESCREVER = requireRole('admin', 'superadmin', 'tech');
 const ADMIN = requireRole('admin', 'superadmin');
 
 function tenantOf(req) { return req.tenantId || (req.auditInfo && req.auditInfo.tenantId) || 'tnt_default'; }
+/** Quem esta agindo, no formato que os servicos de chamado esperam. */
+function ctxDe(req) {
+    const u = req.auditInfo || {};
+    return { tenantId: tenantOf(req), usuarioId: u.userId, nome: u.userName, papel: u.role };
+}
 function newId(prefix) { return prefix + '_' + crypto.randomBytes(6).toString('hex'); }
 function str(v, max = 2000) {
     if (v === undefined || v === null) return null;
@@ -54,7 +58,12 @@ function dadosJson(v) {
 }
 function fail(res, e) {
     const msg = String(e && e.message || e);
-    if (e && e.status) return res.status(e.status).json({ success: false, error: msg });
+    if (e && e.status) {
+        const corpo = { success: false, error: msg };
+        if (e.code && typeof e.code === 'string') corpo.code = e.code;
+        if (e.statusAtual) corpo.statusAtual = e.statusAtual;
+        return res.status(e.status).json(corpo);
+    }
     // Duplicidade primeiro: a mensagem do Postgres ("duplicate key value violates unique constraint")
     // tambem contem "violates" e antes caia no ramo da chave estrangeira. O codigo SQLSTATE
     // (23505 = unique_violation, 23503 = foreign_key_violation) e a fonte mais confiavel.
@@ -398,25 +407,21 @@ router.patch('/chamados/:id', ESCREVER, async (req, res) => {
             if ((k === 'titulo' || k === 'cliente_id') && !v) continue;
             alteracoes[k] = v;
         }
-        // Resolvido pela primeira vez: comeca a garantia (regra unica em services/chamados/ciclo.js)
-        const resolvendo = c.status === 'Resolvido' && atual.status !== 'Resolvido';
-        const agora = new Date();
-        if (resolvendo && !atual.data_conclusao) {
-            const g = await Ciclo.garantiaDaResolucao(db, agora);
-            alteracoes.data_conclusao = g.data_conclusao;
-            alteracoes.data_garantia_fim = g.data_garantia_fim;
-            alteracoes.dias_garantia = g.dias_garantia;
+        // O status nunca e gravado direto por aqui: passa pela regra unica do ciclo (services/chamados/ciclo.js), a mesma
+        // da API nova e do app: tabela de transicoes, data prevista da peca, garantia na primeira resolucao, espera por
+        // peca, auditoria e o fato chamado.resolvido. Vem ANTES dos outros campos: se a troca for recusada, nada e salvo.
+        delete alteracoes.status;
+        const mudouStatus = !!c.status && c.status !== atual.status;
+        if (mudouStatus) {
+            await Ciclo.mudarStatus(db, ctxDe(req), {
+                id, para: c.status, statusVisto: b.statusVisto, retornoPrevisto: b.retornoPrevisto, peca: b.peca,
+                motivoEspera: b.motivoEspera, origem: 'tela',
+            });
         }
-        if (!(await ChamadosDados.atualizar(db, id, alteracoes))) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
-        if (c.status && c.status !== atual.status) await audit(req, 'status_chamado', 'chamado', id, { de: atual.status, para: c.status });
-        // Saiu de "Aguardando Peça" por esta rota (telas antigas): a espera por peça aberta acaba junto
-        if (c.status && c.status !== atual.status && atual.status === 'Aguardando Peça') await EsperaPeca.encerrar(db, tenantOf(req), id);
-        // Fase 3.2: resolver pela tela tambem publica o fato (antes so o legado e o app do tecnico publicavam),
-        // entao a visita do contrato fecha e o relatorio PMOC sai. publicar() nunca lanca.
-        if (resolvendo) {
-            await Ciclo.publicarResolvido(db, { tenantId: tenantOf(req), usuarioId: req.auditInfo.userId },
-                { id, tenant_id: atual.tenant_id, tecnico_id: c.tecnico_id !== undefined ? c.tecnico_id : atual.tecnico_id },
-                { origem: 'tela', em: agora.toISOString() });
+        if (Object.keys(alteracoes).length) {
+            if (!(await ChamadosDados.atualizar(db, id, alteracoes)) && !mudouStatus) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
+        } else if (!mudouStatus) {
+            return res.status(400).json({ success: false, error: 'Nada para atualizar' });
         }
         if (c.tecnico_id && c.tecnico_id !== atual.tecnico_id) avisarTecnico(c.tecnico_id, { id, numero: atual.numero, titulo: atual.titulo }, 'Chamado atribuído a você');
         res.json({ success: true, data: await ChamadosDados.buscar(db, id) });
