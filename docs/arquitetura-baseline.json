@@ -15,8 +15,8 @@
     "migracoesVersionadas": 4,
     "arquivosDeTeste": 209,
     "telasTotal": 84,
-    "telasQueUsamHttp": 38
+    "telasQueUsamHttp": 40
   },
   "medidoEm": "2026-12-30",
-  "commit": "75bd03e"
+  "commit": "47e3ed5"
 }

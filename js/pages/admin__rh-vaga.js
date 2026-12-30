@@ -40,14 +40,13 @@ let candidaturas = [];
 let atual = null; // candidatura aberta no painel
 let equipe = [];
 
-async function api(method, url, body, isForm) {
-    const headers = Object.assign({}, auth.authHeader());
-    if (!isForm && body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch('/api/rh' + url, { method, headers, body: body === undefined ? undefined : (isForm ? body : JSON.stringify(body)) });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) { toast('Sessão expirada', 'Entre de novo.', 'error'); throw new Error('401'); }
-    if (!res.ok || data.success === false) throw new Error(data.error || ('Erro ' + res.status));
-    return data.data;
+async function api(method, url, body) {
+    try {
+        return (await Http.requisitar(method, '/api/rh' + url, body)).data;
+    } catch (e) {
+        if (e.status === 401) throw new Error('401'); // o Http ja mandou para o login; as telas ignoram este erro
+        throw e;
+    }
 }
 const avisarErro = (titulo) => (e) => { if (e.message !== '401') toast(titulo, e.message, 'error'); };
 
@@ -300,8 +299,7 @@ async function salvarCandidato() {
 
 async function carregarEquipe() {
     try {
-        const res = await fetch('/api/rh/equipe', { headers: auth.authHeader() });
-        const d = await res.json();
+        const d = await Http.get('/api/rh/equipe');
         equipe = (d.data || []).filter((u) => u.role !== 'cliente');
     } catch (e) { equipe = []; }
 }

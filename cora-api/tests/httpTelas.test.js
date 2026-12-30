@@ -77,6 +77,9 @@ const PARCIAIS = {
     'pmoc-visita.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
     // 5.15 (lote 8): o export dos dados do candidato (LGPD) e um blob, entao esse fetch fica
     'admin__rh-candidatos.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, fetchRestante: 1 },
+    // 5.16 (lote 9): ficha do colaborador e da vaga; o download do documento e um blob, entao esse fetch fica
+    'admin__rh-colaborador.js': { http: /return await Http\.requisitar\(method, '\/api\/rh' \+ url, body\);\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, fetchRestante: 1 },
+    'admin__rh-vaga.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;[\s\S]*?const d = await Http\.get\('\/api\/rh\/equipe'\);/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {
