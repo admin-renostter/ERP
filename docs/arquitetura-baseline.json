@@ -6,17 +6,17 @@
     "servicosQueLeemProcessEnv": 0,
     "arquivosQueLeemProcessEnv": 0,
     "rotasAcima300Linhas": 10,
-    "telasComFetchDireto": 3
+    "telasComFetchDireto": 2
   },
   "informativos": {
     "arquivosQueUsamEventos": 7,
     "sqlNosServicos": 1450,
     "linhasDoDatabaseJs": 43,
     "migracoesVersionadas": 4,
-    "arquivosDeTeste": 209,
+    "arquivosDeTeste": 210,
     "telasTotal": 84,
-    "telasQueUsamHttp": 57
+    "telasQueUsamHttp": 58
   },
   "medidoEm": "2026-12-30",
-  "commit": "4e8ed6d"
+  "commit": "3ada6ef"
 }
