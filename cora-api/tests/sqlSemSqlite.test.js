@@ -23,6 +23,8 @@ const PADROES = [
     { nome: 'AUTOINCREMENT', re: /\bAUTOINCREMENT\b/i },
     { nome: 'sqlite_master/sqlite_sequence', re: /\bsqlite_(master|sequence)\b/i },
     { nome: 'PRAGMA', re: /\bPRAGMA\b/ },
+    // O SQLite aceita apelido do SELECT no HAVING; o Postgres nao ("column ... does not exist").
+    { nome: 'HAVING com apelido do SELECT', re: /\bHAVING\s+[a-z_]\w*\s*(>=|<=|<>|!=|>|<|=)/i },
     { nome: 'código de erro SQLITE_*', re: /\bSQLITE_[A-Z]+\b/ },
 ];
 
@@ -70,6 +72,7 @@ test('sql: o detector reconhece cada construção do SQLite', () => {
         'id INTEGER PRIMARY KEY AUTOINCREMENT',
         "SELECT name FROM sqlite_master WHERE type='table'",
         'PRAGMA table_info(t)',
+        'GROUP BY c.id HAVING receita_paga > 0',
         "if (err.code === 'SQLITE_CONSTRAINT') return 409;",
     ];
     for (const s of amostras) {
@@ -83,6 +86,8 @@ test('sql: o detector reconhece cada construção do SQLite', () => {
         'update(1)',
         'validate(?)',
         'id BIGSERIAL PRIMARY KEY',
+        'HAVING COUNT(*) > 1',
+        "HAVING COALESCE(SUM(x), 0) > 0",
         "SELECT table_name FROM information_schema.tables",
     ];
     for (const s of limpas) {
