@@ -118,3 +118,45 @@ T('recebimento: peça que não está no pedido é recusada e o estoque não muda
     await assert.rejects(() => App.registrarEntrada(db, adm, { uid: uid(), codigo: 'CAP-35', quantidade: 1, pedidoId: 'po_es2' }), (e) => e.status === 409 && /não faz parte/.test(e.message));
     assert.equal((await inv('inv_es1')).currentStock, antes);
 });
+
+// ---- o app passa pelo servico de estoque (services/estoque.js) ----
+const fs = require('fs');
+const path = require('path');
+
+test('AppTecnicoService nao mexe mais no saldo nem no historico por conta propria: tudo passa por services/estoque', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services/campo/AppTecnicoService.js'), 'utf8');
+    assert.ok(/require\('\.\.\/estoque'\)/.test(src), 'nao importa o servico de estoque');
+    assert.ok(!/stock_movements/.test(src), 'ainda grava o historico direto');
+    assert.ok(!/jsonb_set\(/.test(src), 'ainda altera o saldo direto');
+    assert.equal((src.match(/Estoque\.movimentar\(/g) || []).length, 2, 'baixa e entrada usam o servico');
+});
+
+T('baixa: o mesmo lancamento chegando de novo ao servico (queda depois de gravar) nao baixa duas vezes', async () => {
+    const antes = (await inv('inv_es1')).currentStock;
+    const ch = { id: 'ch_es1', numero: 9201 };
+    const a = { uid: uid(), produtoId: 'inv_es1', quantidade: 2 };
+    const r1 = await App.baixarPeca(db, tec, ch, a, new Date().toISOString());
+    const r2 = await App.baixarPeca(db, tec, ch, a, new Date().toISOString());
+    assert.equal(r2.movimentoId, r1.movimentoId); assert.equal(r2.saldoApos, r1.saldoApos);
+    assert.equal((await inv('inv_es1')).currentStock, antes - 2);
+    assert.equal((await movs('id', r1.movimentoId)).length, 1);
+});
+
+T('entrada: se o pedido de compra mudar durante a leitura, o saldo e o movimento nao entram (mesma transacao)', async () => {
+    await db.dbRun(`INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por) VALUES ('tnt_default', 'purchase_orders', 'po_es3', ?::jsonb, 't', 't')`,
+        [JSON.stringify({ id: 'po_es3', number: 'PC-2026-0903', status: 'aberto', items: [{ productId: 'inv_es2', name: 'Gás', qty: 4, recebido: 0 }] })]);
+    const antes = (await inv('inv_es2')).currentStock;
+    // outra pessoa mexe no pedido logo depois de o app le-lo
+    const mexe = Object.assign({}, db, {
+        dbGet: async (sql, p) => {
+            const r = await db.dbGet(sql, p);
+            if (/purchase_orders/.test(sql)) await db.dbRun(`UPDATE erp_colecoes SET dados = jsonb_set(dados, '{obs}', '"mudou"') WHERE tenant_id = 'tnt_default' AND colecao = 'purchase_orders' AND id = 'po_es3'`);
+            return r;
+        },
+    });
+    const u = uid();
+    await assert.rejects(() => App.registrarEntrada(mexe, adm, { uid: u, codigo: 'GAS-R410', quantidade: 1, pedidoId: 'po_es3' }), (e) => e.status === 409 && /mudou/.test(e.message));
+    assert.equal((await inv('inv_es2')).currentStock, antes);
+    assert.equal((await pedido('po_es3')).items[0].recebido, 0);
+    assert.equal((await movs('purchaseOrderId', 'po_es3')).length, 0);
+});
