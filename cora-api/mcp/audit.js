@@ -23,14 +23,14 @@ async function ensureTable() {
     try {
         await dbRun(`
             CREATE TABLE IF NOT EXISTS mcp_invocations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 tool TEXT NOT NULL,
                 args_json TEXT,
                 result TEXT NOT NULL,
                 error TEXT,
                 duration_ms INTEGER,
                 source TEXT DEFAULT 'mcp',
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         `);
         // Criar índice simples

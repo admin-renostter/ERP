@@ -53,7 +53,7 @@ function assertEq(a, b, msg) {
     await new Promise((resolve) => {
         const check = async () => {
             try {
-                const r = await dbGet(`SELECT name FROM sqlite_master WHERE type='table' AND name='usuarios'`);
+                const r = await dbGet(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'usuarios'`);
                 if (r) return resolve();
             } catch (_) {}
             setTimeout(check, 100);

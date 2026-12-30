@@ -99,7 +99,7 @@ async function run() {
             await dbRun(
                 `INSERT INTO usuarios
                  (id, nome, username, email, password, role, client_id, ativo, password_changed_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'))
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW(), NOW())
                  ON CONFLICT(id) DO UPDATE SET
                     nome = excluded.nome,
                     username = excluded.username,

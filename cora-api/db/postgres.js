@@ -1,24 +1,11 @@
 /**
- * Driver Postgres — substituto do SQLite
+ * Driver Postgres do ERP.
  *
- * Mantém **a mesma API** do driver SQLite (`dbRun`, `dbGet`, `dbAll`) para
- * não exigir mudanças no código de aplicação. Usa `pg.Pool` para gerenciar
- * conexões.
- *
- * Traduções automáticas (pra deixar o código de aplicação o mais portável possível):
- *   `?` (placeholder posicional) → `$1, $2, ...` (numerado)
- *   `datetime('now', '-N units')` → `NOW() - INTERVAL 'N units'`  (não conseguimos 100% — ver nota)
- *   `last_insert_rowid()` → `LASTVAL()`
- *
- * Limitações conhecidas:
- *   - `RAISE(ABORT, 'msg')` em triggers precisa ser ajustado manualmente
- *   - `julianday` e `strftime` precisam ser trocados por `EXTRACT(EPOCH FROM ...)`
- *     e `TO_CHAR()` no código de aplicação (não dá pra fazer regex seguro).
- *   - `INSERT OR REPLACE` precisa virar `ON CONFLICT DO UPDATE` no código.
+ * Expoe `dbRun`, `dbGet` e `dbAll` sobre um `pg.Pool`. O SQL do codigo ja e Postgres puro; a unica
+ * adaptacao que o driver faz e trocar o placeholder `?` pelo numerado (`$1, $2, ...`).
  *
  * Uso:
  *   const { dbRun, dbGet, dbAll, pool, driver } = require('./db/postgres');
- *   // API idêntica ao SQLite
  */
 
 const pg = require('pg');
@@ -128,109 +115,13 @@ function convertPlaceholders(sql) {
 }
 
 /**
- * Adapta SQL escrito para SQLite para o dialeto Postgres.
- * Transformações automáticas (só aplica se DB_DRIVER for postgres — o driver
- * SQLite não chama este adapter).
- *
- *   INSERT OR REPLACE INTO T (...) VALUES (...)
- *     → INSERT INTO T (...) VALUES (...) ON CONFLICT (id) DO UPDATE SET <all cols>
- *
- *   julianday(x)  → EXTRACT(EPOCH FROM x)/86400.0  (dias; diferenças/comparações funcionam)
- *   date(x) / date('now', '+N days' | 'start of month') → CAST(... AS DATE)
- *
- *   strftime('%Y-%m', d)
- *     → TO_CHAR(d, 'YYYY-MM')
- *
- *   datetime('now', '-N units')
- *     → NOW() - INTERVAL 'N units'
- *
- *   RAISE(ABORT, 'msg')   (em triggers — DDL, não aqui)
- */
-function adaptSqliteToPostgres(sql) {
-    let out = sql;
-
-    // Converte um modificador SQLite ('+7 days', '-3 months') em "± INTERVAL 'N unit'"
-    const MOD = `'\\s*([+-])?\\s*(\\d+)\\s+(\\w+)\\s*'`;
-    const interval = (sign, num, unit) => `${sign === '-' ? '-' : '+'} INTERVAL '${num} ${unit}'`;
-    // Expressão de coluna/placeholder → cast seguro (string vazia vira NULL em vez de erro)
-    const asTs = (x) => `CAST(NULLIF(CAST(${x.trim()} AS TEXT), '') AS TIMESTAMP)`;
-    const asDate = (x) => `CAST(NULLIF(CAST(${x.trim()} AS TEXT), '') AS DATE)`;
-
-    // 1) INSERT OR REPLACE INTO tbl (cols) VALUES (...)
-    //    → INSERT INTO tbl (cols) VALUES (...) ON CONFLICT (id) DO UPDATE SET col=excluded.col, ...
-    out = out.replace(
-        /INSERT\s+OR\s+REPLACE\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)/gi,
-        (m, table, cols, vals) => {
-            const colList = cols.split(',').map(c => c.trim()).filter(Boolean);
-            const updateSets = colList
-                .filter(c => c.toLowerCase() !== 'id')
-                .map(c => `"${c}" = EXCLUDED."${c}"`)
-                .join(', ');
-            return `INSERT INTO ${table} (${colList.map(c => `"${c}"`).join(', ')}) VALUES (${vals.trim()})` +
-                   (updateSets ? ` ON CONFLICT (id) DO UPDATE SET ${updateSets}` : ' ON CONFLICT (id) DO NOTHING');
-        }
-    );
-
-    // 1b) INSERT OR IGNORE INTO ... → INSERT INTO ... ON CONFLICT DO NOTHING (qualquer restrição única)
-    if (/INSERT\s+OR\s+IGNORE\s+INTO/i.test(out)) {
-        out = out.replace(/INSERT\s+OR\s+IGNORE\s+INTO/i, 'INSERT INTO').replace(/\s*;?\s*$/, '') + ' ON CONFLICT DO NOTHING';
-    }
-
-    // 2) julianday(...) → número de dias (fracionário) desde a época Unix.
-    //    Diferenças e comparações entre dois julianday() continuam corretas.
-    //    LOCALTIMESTAMP (sem fuso) para ficar coerente com colunas TIMESTAMP.
-    out = out.replace(new RegExp(`julianday\\(\\s*'now'\\s*,\\s*${MOD}\\s*\\)`, 'gi'),
-        (m, sign, num, unit) => `(EXTRACT(EPOCH FROM (LOCALTIMESTAMP ${interval(sign, num, unit)}))/86400.0)`);
-    out = out.replace(/julianday\(\s*'now'\s*\)/gi, () => `(EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)`);
-    out = out.replace(/julianday\(\s*([^()']+?)\s*\)/gi, (m, x) => `(EXTRACT(EPOCH FROM ${asTs(x)})/86400.0)`);
-
-    // 3) strftime('%Y-%m', d)  →  TO_CHAR(d, 'YYYY-MM')
-    out = out.replace(/strftime\(\s*'([^']+)'\s*,\s*([^)]+)\s*\)/gi,
-        (m, fmt, expr) => {
-            const fmtMap = {
-                '%Y': "'YYYY'",
-                '%m': "'MM'",
-                '%Y-%m': "'YYYY-MM'",
-                '%Y-%m-%d': "'YYYY-MM-DD'",
-                '%H:%M:%S': "'HH24:MI:SS'",
-                '%Y-%m-%d %H:%M:%S': "'YYYY-MM-DD HH24:MI:SS'"
-            };
-            const pgFmt = fmtMap[fmt] || `'${fmt}'`;
-            const e = expr.trim();
-            const src = /^'now'$/i.test(e) ? 'LOCALTIMESTAMP' : asTs(e);
-            return `TO_CHAR(${src}, ${pgFmt})`;
-        });
-
-    // 4) datetime('now', '±N units') → NOW() ± INTERVAL 'N units' ; datetime('now') → NOW()
-    out = out.replace(new RegExp(`datetime\\(\\s*'now'\\s*,\\s*${MOD}\\s*\\)`, 'gi'),
-        (m, sign, num, unit) => `NOW() ${interval(sign, num, unit)}`);
-    out = out.replace(/datetime\(\s*'now'\s*\)/gi, () => 'NOW()');
-
-    // 5) date('now', 'start of month') → primeiro dia do mês
-    //    date('now', '±N units')       → CURRENT_DATE ± INTERVAL (como DATE)
-    //    date('now')                   → CURRENT_DATE
-    //    date(col)                     → col como DATE (string vazia → NULL)
-    out = out.replace(/\bdate\(\s*'now'\s*,\s*'start of month'\s*\)/gi,
-        () => `CAST(date_trunc('month', CURRENT_DATE) AS DATE)`);
-    out = out.replace(new RegExp(`\\bdate\\(\\s*'now'\\s*,\\s*${MOD}\\s*\\)`, 'gi'),
-        (m, sign, num, unit) => `CAST(CURRENT_DATE ${interval(sign, num, unit)} AS DATE)`);
-    out = out.replace(/\bdate\(\s*'now'\s*\)/gi, () => 'CURRENT_DATE');
-    out = out.replace(/\bdate\(\s*([^()']+?)\s*\)/gi, (m, x) => asDate(x));
-
-    return out;
-}
-
-/**
  * dbRun(sql, params) → Promise<{lastID, changes}>
- *   Compatível com a API do sqlite3.
+ *   Devolve { lastID, changes, rows }.
  */
 async function dbRun(sql, params = []) {
-    // ORDEM IMPORTA: primeiro converte `?` → `$1, $2` (placeholders), DEPOIS adapta
-    // sintaxe SQLite → Postgres. Se inverter, o adapter aplica `::date` em `?` que vira
-    // `$1::date` (inválido — cast não funciona em placeholder).
-    const text = adaptSqliteToPostgres(convertPlaceholders(sql));
+    const text = convertPlaceholders(sql);
     const upper = sql.trim().toUpperCase();
-    // SQLite usa RETURNING implícito em algumas queries; Postgres precisa de RETURNING id
+    // Postgres só devolve o id gerado se o INSERT pedir RETURNING id
     let textWithReturning = text;
     let wantsReturning = false;
     if (upper.startsWith('INSERT') && !upper.includes('RETURNING')) {
@@ -256,14 +147,13 @@ async function dbRun(sql, params = []) {
 }
 
 async function dbGet(sql, params = []) {
-    // Ver nota em dbRun sobre a ordem (convertPlaceholders ANTES de adaptSqliteToPostgres)
-    const text = adaptSqliteToPostgres(convertPlaceholders(sql));
+    const text = convertPlaceholders(sql);
     const res = await pool.query(text, params);
     return res.rows[0];
 }
 
 async function dbAll(sql, params = []) {
-    const text = adaptSqliteToPostgres(convertPlaceholders(sql));
+    const text = convertPlaceholders(sql);
     const res = await pool.query(text, params);
     return res.rows;
 }
@@ -277,7 +167,7 @@ async function dbAll(sql, params = []) {
  */
 async function transacao(fn) {
     const client = await pool.connect();
-    const pronto = (sql) => adaptSqliteToPostgres(convertPlaceholders(sql));
+    const pronto = convertPlaceholders;
     const tx = {
         dbGet: async (sql, params = []) => (await client.query(pronto(sql), params)).rows[0],
         dbAll: async (sql, params = []) => (await client.query(pronto(sql), params)).rows,
@@ -285,7 +175,7 @@ async function transacao(fn) {
             const res = await client.query(pronto(sql), params);
             return { lastID: null, changes: res.rowCount || 0, rows: res.rows };
         },
-        // SQL bruto, sem o adaptador SQLite -> Postgres e com varios comandos de uma vez (usado pelas migracoes, db/migrar.js).
+        // SQL bruto, sem trocar placeholders e com varios comandos de uma vez (usado pelas migracoes, db/migrar.js).
         dbExec: async (sql) => { await client.query(sql); },
     };
     try {
@@ -318,7 +208,6 @@ module.exports = {
     dbAll,
     transacao,
     close,
-    adaptSqliteToPostgres,
     convertPlaceholders,
     deveCarregarDotenv,
     driver: 'postgres'

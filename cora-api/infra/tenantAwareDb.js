@@ -54,7 +54,6 @@ const GLOBAL_TABLES = new Set([
     'bancos_referencia', 'bancos_cadastrados',
     'configuracoes_pmoc', 'checklist_pmoc', 'contract_templates',
     'configuracoes_integracao', 'tokens_integracao', 'cora_logs',
-    'sqlite_master', 'sqlite_sequence',
 ]);
 
 const tenantContext = new AsyncLocalStorage();

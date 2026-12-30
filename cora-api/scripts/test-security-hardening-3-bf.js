@@ -39,7 +39,7 @@ function assertEq(a, b, msg) {
     await new Promise((resolve) => {
         const check = async () => {
             try {
-                const r = await dbGet(`SELECT name FROM sqlite_master WHERE type='table' AND name='usuarios'`);
+                const r = await dbGet(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'usuarios'`);
                 if (r) return resolve();
             } catch (_) {}
             setTimeout(check, 100);
@@ -51,7 +51,7 @@ function assertEq(a, b, msg) {
     await test('BruteForce.recordSuccess reseta contador', async () => {
         const testUserId = 'usr-bruteforce-test-iso';
         await dbRun(
-            `INSERT OR REPLACE INTO usuarios (id, nome, role) VALUES (?, 'BF Test', 'admin')`,
+            `INSERT INTO usuarios (id, nome, role) VALUES (?, 'BF Test', 'admin') ON CONFLICT (id) DO UPDATE SET nome = EXCLUDED.nome, role = EXCLUDED.role`,
             [testUserId]
         );
         await dbRun(`UPDATE usuarios SET failed_login_count = 3 WHERE id = ?`, [testUserId]);
@@ -64,7 +64,7 @@ function assertEq(a, b, msg) {
     await test('BruteForce.recordFailure 5 vezes bloqueia conta', async () => {
         const testUserId = 'usr-bruteforce-block-iso';
         await dbRun(
-            `INSERT OR REPLACE INTO usuarios (id, nome, role) VALUES (?, 'BF Block', 'admin')`,
+            `INSERT INTO usuarios (id, nome, role) VALUES (?, 'BF Block', 'admin') ON CONFLICT (id) DO UPDATE SET nome = EXCLUDED.nome, role = EXCLUDED.role`,
             [testUserId]
         );
         await dbRun(`UPDATE usuarios SET failed_login_count = 0, locked_until = NULL WHERE id = ?`, [testUserId]);

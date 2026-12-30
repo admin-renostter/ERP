@@ -62,7 +62,7 @@ function assertEq(a, b, msg) {
     });
 
     await test('sanitizeMessage: remove SQL inline', () => {
-        const s = sanitizeMessage('SQLITE_ERROR: no such column: foo (SELECT * FROM leads WHERE id=1)');
+        const s = sanitizeMessage('error: column "foo" does not exist (SELECT * FROM leads WHERE id=1)');
         assert(s.includes('[REDACTED:sql]'), 'SQL não foi sanitizado');
         assert(!s.includes('SELECT * FROM leads'), 'SQL visível no output');
     });
@@ -84,12 +84,6 @@ function assertEq(a, b, msg) {
         const s = sanitizeMessage('Failed: client_secret=mySuperSecret123&other=ok');
         assert(s.includes('[REDACTED:credential]'), 'credential não foi removida');
         assert(!s.includes('mySuperSecret123'), 'secret visível');
-    });
-
-    await test('inferStatus: SQLITE_CONSTRAINT → 409', () => {
-        const e = new Error('UNIQUE constraint failed');
-        e.code = 'SQLITE_CONSTRAINT';
-        assertEq(inferStatus(e), 409);
     });
 
     await test('inferStatus: ECONNREFUSED → 502', () => {
@@ -164,7 +158,7 @@ function assertEq(a, b, msg) {
     await new Promise((resolve) => {
         const check = async () => {
             try {
-                const row = await dbGet(`SELECT name FROM sqlite_master WHERE type='table' AND name='jwt_revoked'`);
+                const row = await dbGet(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'jwt_revoked'`);
                 if (row) return resolve();
             } catch (_) { /* ainda não inicializou */ }
             setTimeout(check, 100);
@@ -176,7 +170,7 @@ function assertEq(a, b, msg) {
 
     await test('Tabela jwt_revoked existe', async () => {
         const row = await dbGet(
-            `SELECT name FROM sqlite_master WHERE type='table' AND name='jwt_revoked'`
+            `SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'jwt_revoked'`
         );
         assert(row, 'tabela jwt_revoked não existe');
     });
@@ -301,7 +295,7 @@ function assertEq(a, b, msg) {
     await test('cleanupExpired remove tokens já expirados', async () => {
         const expiredJti = 'ren-expired-test-12345';
         await dbRun(
-            `INSERT INTO jwt_revoked (jti, user_id, expires_at, reason) VALUES (?, ?, datetime('now', '-1 hour'), 'test')`,
+            `INSERT INTO jwt_revoked (jti, user_id, expires_at, reason) VALUES (?, ?, NOW() - INTERVAL '1 hour', 'test')`,
             [expiredJti, 'usr-cleanup-test']
         );
         const result = await JWTBlacklist.cleanupExpired();

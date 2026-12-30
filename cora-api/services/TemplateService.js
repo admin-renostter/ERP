@@ -127,7 +127,7 @@ async function atualizar(id, campos) {
     if (campos.html_content) {
         sets.push('versao = versao + 1');
     }
-    sets.push('updated_at = datetime(\'now\')');
+    sets.push('updated_at = NOW()');
 
     params.push(id);
     await dbRun(`UPDATE contract_templates SET ${sets.join(', ')} WHERE id = ?`, params);
@@ -161,7 +161,7 @@ async function duplicar(id, novoSlug) {
  * Soft delete (marca como inativo).
  */
 async function remover(id) {
-    await dbRun('UPDATE contract_templates SET ativo = 0, updated_at = datetime(\'now\') WHERE id = ?', [id]);
+    await dbRun('UPDATE contract_templates SET ativo = 0, updated_at = NOW() WHERE id = ?', [id]);
     return { success: true };
 }
 
