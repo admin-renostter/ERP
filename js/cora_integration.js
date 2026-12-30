@@ -20,45 +20,32 @@ const CoraIntegration = {
     // ── Helper: HTTP Request ──
     async _fetch(method, path, body = null) {
         const session = typeof auth !== 'undefined' ? auth.current() : null;
-        const options = {
-            method,
-            headers: { 
-                'Content-Type': 'application/json',
-                ...(session && {
-                    'x-user-id': session.userId,
-                    'x-user-name': session.name,
-                    'x-user-role': session.role
-                })
-            }
-        };
-        if (body) options.body = JSON.stringify(body);
+        const cabecalhos = session ? {
+            'x-user-id': session.userId,
+            'x-user-name': session.name,
+            'x-user-role': session.role
+        } : {};
 
         try {
-            const response = await fetch(`${CORA_API_URL}${path}`, options);
-            const data = await response.json().catch(() => null);
-
-            if (!response.ok) {
-                // Requisito 5: Capturar código e lista de erros detalhados
-                const errorMsg = data?.error || data?.message || `Erro HTTP ${response.status}`;
-                const err = new Error(errorMsg);
-                err.code = data?.code;
-                err.errors = data?.errors || [];
-                err.status = response.status;
-                throw err;
-            }
-            
-            return data;
+            if (typeof Http === 'undefined') throw new Error('Camada Http indisponível (js/http.js não carregado)');
+            return await Http.requisitar(method, `${CORA_API_URL}${path}`, body, { cabecalhos });
         } catch (error) {
-            // Traduz o erro feio nativo para algo legível
-            if (error.message.includes('Failed to fetch')) {
+            // Requisito 5: capturar código e lista de erros detalhados do corpo da resposta
+            const corpo = error && error.corpo;
+            if (corpo) {
+                error.code = corpo.code;
+                error.errors = corpo.errors || [];
+            }
+            // Sem resposta do servidor (offline, timeout): mensagem legível
+            if (error && error.status === 0) {
                 error.message = 'Servidor inacessível. O backend na porta 3000 está rodando?';
             }
-            
+
             // Log detalhado para auxílio no debug (Requisito 5)
             if (error.errors && error.errors.length > 0) {
                 console.error(`[CoraIntegration] Erros detalhados:`, error.errors);
             }
-            
+
             console.error(`[CoraIntegration] ${method} ${path} failed:`, error);
             throw error;
         }
