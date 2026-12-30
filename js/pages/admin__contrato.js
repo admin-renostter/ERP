@@ -25,15 +25,13 @@
   }
 
   async function api(url, opts = {}) {
-    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), LIMITE_MS);
-    let r;
-    try { r = await fetch(url, { ...opts, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } }); }
-    catch (e) { throw new Error(e.name === 'AbortError' ? 'O servidor demorou mais de 20 segundos. Tente de novo.' : 'Sem conexão com o servidor.'); }
-    finally { clearTimeout(tm); }
-    let j = {}; try { j = await r.json(); } catch { /* sem corpo */ }
-    if (r.status === 401) { erroGeral('Sua sessão expirou. <a href="/crm/" style="color:inherit;font-weight:700">Entrar de novo</a>'); throw new Error('Sessão expirada.'); }
-    if (!r.ok || j.success === false) { const e = new Error(j.error || 'Erro ' + r.status); e.validacao = j.validacao; e.code = j.code; throw e; }
-    return j.data;
+    try {
+      const j = await Http.requisitar(opts.method || 'GET', url, opts.body, { tempoMs: LIMITE_MS });
+      return j.data;
+    } catch (e) {
+      if (e.corpo && e.corpo.validacao) e.validacao = e.corpo.validacao; // a tela mostra as pendencias da conferencia
+      throw e;
+    }
   }
   function erroGeral(html) { const e = $('erroGeral'); e.innerHTML = html; e.hidden = false; }
 
@@ -306,7 +304,7 @@
       const [painel, ops, cli] = await Promise.all([
         api(`/api/contratos/${encodeURIComponent(id)}/esteira`),
         api('/api/contratos/options/tipos'),
-        fetch('/api/clientes').then((r) => r.json()).then((j) => j.data || []).catch(() => []),
+        Http.get('/api/clientes').then((j) => j.data || []).catch(() => []),
       ]);
       p = painel; opcoes = { tipos: ops.tipos || [], servicos: ops.servicos || [] };
       clientes = (Array.isArray(cli) ? cli : []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
