@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { lerTelaTickets } = require('./_telaTickets');
 const Ui = require('../../js/reagendamento-ui.js');
 require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
@@ -477,7 +478,7 @@ test('telas do escritorio e do tecnico: carregam o modulo, tem onde mostrar o ca
         const h = ler(html);
         assert.match(h, /<div id="detailPeca"><\/div>\s*<div id="detailReagendamento"><\/div>/, html);
         assert.match(h, /<script src="\.\.\/js\/espera-peca-ui\.js"><\/script>\s*<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>/, html);
-        const js = ler(pagina);
+        const js = pagina === 'js/pages/admin__tickets.js' ? lerTelaTickets() : ler(pagina);
         const usos = js.match(new RegExp("ReagendamentoUi\\.montarCartao\\(document\\.getElementById\\('detailReagendamento'\\), \\w+(\\.id)?, \\{ papel: '" + papel + "' \\}\\)", 'g')) || [];
         assert.equal(usos.length, 2, `${pagina}: ao abrir o chamado e depois de mudar o status`);
         assert.equal((js.match(/EsperaPecaUi\.montarCartao/g) || []).length, 2, `${pagina}: o cartao da peca continua nos mesmos lugares`);

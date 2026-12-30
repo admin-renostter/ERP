@@ -96,7 +96,7 @@ const MIGRADAS = {
     // 5.23 (lote 15): cobrancas (corpo de erro volta ao chamador), reunioes (limite de 60 s) e a consulta de NR vencida nos chamados
     'admin__cobrancas.js': [/return await Http\.requisitar\(method, `\$\{CORA_API\}\$\{path\}`, body, \{ cabecalhos: opts\.headers \}\);\s+\} catch \(e\) \{ if \(e\.corpo\) return e\.corpo; throw e; \}/],
     'admin__reunioes.js': [/Http\.requisitar\(metodo \|\| 'GET', url, corpo \|\| null, \{ tempoMs: 60000 \}\)\.then\(function \(j\) \{ return \(j \|\| \{\}\)\.data; \}\)/],
-    'admin__tickets.js': [/const j = await Http\.get\('\/api\/rh\/tecnicos\/' \+ encodeURIComponent\(uid\) \+ '\/nr-vencidas'\);/, /Http\.post\('\/api\/rh\/atribuicoes-nr-vencida', \{ chamado_id: chamadoId, tecnico_id: uid, justificativa \}\)\.catch\(\(\) => \{\}\);/, /const vencidas = \(\(j \|\| \{\}\)\.data \|\| \{\}\)\.vencidas \|\| \[\];/],
+    'admin__tickets-acoes.js': [/const j = await Http\.get\('\/api\/rh\/tecnicos\/' \+ encodeURIComponent\(uid\) \+ '\/nr-vencidas'\);/, /Http\.post\('\/api\/rh\/atribuicoes-nr-vencida', \{ chamado_id: chamadoId, tecnico_id: uid, justificativa \}\)\.catch\(\(\) => \{\}\);/, /const vencidas = \(\(j \|\| \{\}\)\.data \|\| \{\}\)\.vencidas \|\| \[\];/],
     // 5.24 (lote 16): fila offline do campo do tecnico (sem rede de verdade a fila fica; erro do servidor volta como { ok: false })
     'tech-campo.js': [/Http\.requisitar\(metodo, url, corpo \|\| null, \{ tempoMs: tempoMs \|\| 60000 \}\)/, /if \(!e \|\| !e\.status\) throw e;/, /fila = fila\.filter\(function \(a\) \{ return lote\.indexOf\(a\) < 0; \}\); gravar\(K_FILA, fila\);/],
     // 5.25 (lote 17): contratos mantem a renovacao silenciosa do token (refresh) e o aviso de sessao na propria tela
