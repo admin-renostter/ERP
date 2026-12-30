@@ -1,4 +1,4 @@
-/* Estoque: leitura dos arquivos da importacao (XML, CSV, XLSX, PDF, HTML) e mapeamento de colunas. Parte 4 de 5. */
+/* Estoque: leitura dos arquivos da importacao (XML, CSV, XLSX, PDF, HTML) e mapeamento de colunas. Parte 6 de 7; carregado depois da anterior, no mesmo escopo global. */
         function handleDrop(e) { e.preventDefault(); document.getElementById('importZone').classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) parseImportFile(f); }
         function handleFileSelect(inp) { if (inp.files[0]) parseImportFile(inp.files[0]); }
 

@@ -14,9 +14,9 @@
     "linhasDoDatabaseJs": 42,
     "migracoesVersionadas": 4,
     "arquivosDeTeste": 229,
-    "telasTotal": 116,
+    "telasTotal": 118,
     "telasQueUsamHttp": 66
   },
   "medidoEm": "2026-12-30",
-  "commit": "f5d4385"
+  "commit": "23f9c59"
 }
