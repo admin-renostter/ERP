@@ -55,11 +55,14 @@ function dadosJson(v) {
 function fail(res, e) {
     const msg = String(e && e.message || e);
     if (e && e.status) return res.status(e.status).json({ success: false, error: msg });
-    if (/foreign key|violates|FOREIGN KEY/i.test(msg)) {
-        return res.status(400).json({ success: false, error: 'Cliente ou técnico informado não existe no banco.' });
-    }
-    if (/duplicate key|UNIQUE constraint/i.test(msg)) {
+    // Duplicidade primeiro: a mensagem do Postgres ("duplicate key value violates unique constraint")
+    // tambem contem "violates" e antes caia no ramo da chave estrangeira. O codigo SQLSTATE
+    // (23505 = unique_violation, 23503 = foreign_key_violation) e a fonte mais confiavel.
+    if ((e && e.code === '23505') || /duplicate key|UNIQUE constraint/i.test(msg)) {
         return res.status(409).json({ success: false, error: 'Já existe um registro com este identificador.' });
+    }
+    if ((e && e.code === '23503') || /foreign key|violates|FOREIGN KEY/i.test(msg)) {
+        return res.status(400).json({ success: false, error: 'Cliente ou técnico informado não existe no banco.' });
     }
     console.error('[crm]', msg);
     return res.status(500).json({ success: false, error: 'Erro ao acessar o banco.' });
