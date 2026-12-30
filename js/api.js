@@ -28,27 +28,32 @@ const api = {
         }
         let url = '/api/consulta/' + tipo + '/' + encodeURIComponent(limpo);
         if (tipo === 'cpf') url += '?consentimento=' + (opts.consentimento ? '1' : '0');
-        let resp, corpo = null;
+        let corpo = null, status = 200;
         try {
-            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = ctrl ? setTimeout(() => ctrl.abort(), this.TIMEOUT_MS) : null;
-            resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined });
-            if (timer) clearTimeout(timer);
-            try { corpo = await resp.json(); } catch (e) { /* sem corpo JSON */ }
+            corpo = await Http.requisitar('GET', url, null, {
+                tempoMs: this.TIMEOUT_MS,
+                // sessao vencida volta como { code: 'SESSAO' } para a tela decidir; sem levar ao login (o formulario aberto nao se perde)
+                semSessao: true,
+                cabecalhos: this._cabecalhos(),
+            });
         } catch (err) {
-            const tempo = err && err.name === 'AbortError';
-            return { ok: false, status: 0, code: tempo ? 'TEMPO_ESGOTADO' : 'FALHA_REDE',
-                error: tempo ? 'A consulta demorou demais. Tente de novo.' : 'Sem conexão com o servidor.' };
+            status = err && err.status;
+            if (!status) {
+                const tempo = err && err.code === 'TEMPO_ESGOTADO';
+                return { ok: false, status: 0, code: tempo ? 'TEMPO_ESGOTADO' : 'FALHA_REDE',
+                    error: tempo ? 'A consulta demorou demais. Tente de novo.' : 'Sem conexão com o servidor.' };
+            }
+            corpo = err.corpo || null;
         }
-        if (resp.ok && corpo && corpo.success) {
+        if (status < 300 && corpo && corpo.success) {
             if (guardar) this._setCache('v2_' + tipo + '_' + limpo, corpo.data);
-            return { ok: true, data: corpo.data, cache: !!corpo.cache, status: resp.status };
+            return { ok: true, data: corpo.data, cache: !!corpo.cache, status };
         }
-        const code = (corpo && corpo.code) || (resp.status === 401 ? 'SESSAO' : resp.status === 403 ? 'SEM_PERMISSAO' : 'ERRO');
+        const code = (corpo && corpo.code) || (status === 401 ? 'SESSAO' : status === 403 ? 'SEM_PERMISSAO' : 'ERRO');
         const error = (corpo && corpo.error) ||
-            (resp.status === 401 ? 'Sua sessão expirou. Entre de novo.' :
-             resp.status === 403 ? 'Seu usuário não tem permissão para esta consulta.' : 'Erro ' + resp.status + ' na consulta.');
-        return { ok: false, status: resp.status, code, error };
+            (status === 401 ? 'Sua sessão expirou. Entre de novo.' :
+             status === 403 ? 'Seu usuário não tem permissão para esta consulta.' : 'Erro ' + status + ' na consulta.');
+        return { ok: false, status, code, error };
     },
 
     /** Formato antigo (BrasilAPI) — usado por fornecedores e estoque. null se falhar. */
@@ -105,6 +110,11 @@ const api = {
             return r < 2 ? 0 : 11 - r;
         };
         return dv(c.slice(0, 12)) === Number(c[12]) && dv(c.slice(0, 13)) === Number(c[13]);
+    },
+
+    /** Token da sessao para a chamada (o Http so o manda sozinho quando trata a sessao; aqui a tela trata). */
+    _cabecalhos() {
+        try { return (typeof auth !== 'undefined' && auth.authHeader) ? auth.authHeader() : {}; } catch (e) { return {}; }
     },
 
     _getCache(key) {

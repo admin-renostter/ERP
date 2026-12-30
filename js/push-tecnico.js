@@ -7,9 +7,10 @@
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
 
   function api(metodo, caminho, corpo) {
-    return fetch('/api/push' + caminho, {
-      method: metodo, headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined,
-    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || 'Falha ao falar com o servidor.'); return j.data; }); });
+    if (typeof Http === 'undefined') return Promise.reject(new Error('Falha ao falar com o servidor.'));
+    return Http.requisitar(metodo, '/api/push' + caminho, corpo || null)
+      .then(function (j) { return j ? j.data : undefined; })
+      .catch(function (e) { throw new Error((e && e.corpo && e.corpo.error) || 'Falha ao falar com o servidor.'); });
   }
   function chaveBinaria(b64) {
     var pad = '='.repeat((4 - b64.length % 4) % 4);
