@@ -1,7 +1,7 @@
 'use strict';
 // Fases 5.10 e 5.11: o padrao e postgres em todo lugar. O .env.example, o catalogo, o runbook de cutover e
-// agora o proprio codigo (database.js, envValidator.js e server.js) assumem postgres quando DB_DRIVER falta;
-// o SQLite so vale quando alguem pede de proposito (os testes do CI pedem no workflow).
+// agora o proprio codigo (database.js, envValidator.js e server.js) assumem postgres quando DB_DRIVER falta.
+// O driver SQLite foi removido na Fase 5: qualquer outro valor recusa o boot.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,19 +17,21 @@ test('.env.example: a linha DB_DRIVER ativa e postgres e nao ha nenhuma ativa co
     assert.match(ativas[0], /^DB_DRIVER\s*=\s*postgres\s*(#.*)?$/);
 });
 
-test('.env.example: DATABASE_URL de exemplo continua comentada (o dev precisa preencher) e sqlite fica como opcao comentada', () => {
+test('.env.example: DATABASE_URL de exemplo continua comentada (o dev precisa preencher) e nao sobrou rastro do SQLite como opcao', () => {
     const texto = ler('cora-api/.env.example');
     assert.match(texto, /^# DATABASE_URL=postgres(ql)?:\/\//m);
     assert.equal(linhasAtivas(texto).some((l) => /^DATABASE_URL\s*=/.test(l.trim())), false);
-    assert.match(texto, /^# DB_DRIVER=sqlite$/m);
-    assert.match(texto, /nunca em producao/);
+    assert.doesNotMatch(texto, /^#?\s*DB_DRIVER=sqlite/m);
+    assert.doesNotMatch(texto, /DB_PATH|cora\.sqlite/);
+    assert.match(texto, /driver SQLite foi removido/);
 });
 
-test('catalogo de configuracao: a descricao do DB_DRIVER diz que producao so aceita postgres', () => {
+test('catalogo de configuracao: a descricao do DB_DRIVER diz que so existe postgres e que o SQLite foi removido', () => {
     const texto = ler('cora-api/config/index.js');
     const linha = texto.split('\n').find((l) => l.includes('DB_DRIVER:') && l.includes('descricao'));
     assert.ok(linha, 'entrada DB_DRIVER do catalogo nao encontrada');
-    assert.match(linha, /Produção só aceita postgres/);
+    assert.match(linha, /só postgres/);
+    assert.match(linha, /SQLite foi removido/);
     assert.doesNotMatch(linha, /\(vazio usa sqlite\)/);
     assert.match(linha, /vazio usa postgres/);
 });
@@ -54,7 +56,8 @@ test('o codigo assume postgres quando DB_DRIVER falta, em database.js, no valida
     const validador = ler('cora-api/envValidator.js');
     assert.ok(validador.includes("(process.env.DB_DRIVER || 'postgres').toLowerCase()"));
     assert.ok(!validador.includes("|| 'sqlite'"), 'envValidator.js ainda tem padrao sqlite');
-    assert.ok(validador.includes("if (isProd && dbDriver === 'sqlite')"));
+    assert.ok(validador.includes("if (dbDriver === 'sqlite')"), 'o validador precisa recusar o SQLite em qualquer ambiente');
+    assert.ok(banco.includes("if (DB_DRIVER !== 'postgres')"), 'database.js precisa recusar qualquer driver que nao seja postgres');
     const servidor = ler('cora-api/server.js');
     assert.ok(servidor.includes("(Config.texto('DB_DRIVER') || 'postgres').toLowerCase() === 'postgres'"));
     assert.ok(!servidor.includes("DB_DRIVER') || 'sqlite'"), 'server.js ainda tem padrao sqlite');

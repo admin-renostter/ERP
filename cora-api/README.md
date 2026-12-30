@@ -6,7 +6,7 @@ A função deste middleware é realizar as requisições autenticadas usando mTL
 ## Pré-Requisitos
 
 - Node.js versão v18+
-- SQLite3 (Instalado via NPM automaticamente)
+- PostgreSQL 14+ (informe a `DATABASE_URL` no `.env`; o schema fica em `schema-postgres.sql`)
 - Certificados da Cora Pro (`certificate.pem` e `private-key.key`) baixados da plataforma Cora Web.
 
 ## Configuração
@@ -34,7 +34,7 @@ npm start
 # (Ou simplesmente: `node server.js`)
 ```
 
-Isso criará automaticamente o banco de dados `cora.sqlite` e subirá os endpoints na porta 3000.
+Isso aplica os ajustes de schema no Postgres informado na `DATABASE_URL` e sobe os endpoints na porta 3000.
 
 ## Comunicação com o Frontend CRM
 

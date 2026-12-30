@@ -16,7 +16,7 @@ const { stub, load } = require('./_stubs');
 
 const acessosDiretos = [];
 const trancado = (nome) => async () => { acessosDiretos.push(nome); throw new Error('database.js acessado direto: ' + nome); };
-stub('database', { dbGet: trancado('dbGet'), dbAll: trancado('dbAll'), dbRun: trancado('dbRun'), close: async () => {}, driver: 'sqlite' });
+stub('database', { dbGet: trancado('dbGet'), dbAll: trancado('dbAll'), dbRun: trancado('dbRun'), close: async () => {}, driver: 'postgres' });
 stub('middleware/authJWT', new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : () => (req, res, next) => next()) }));
 
 // redis, cron e integracoes: comandados pelo teste
@@ -51,7 +51,7 @@ const limpa = (s) => String(s).replace(/\s+/g, ' ').trim();
 function bancoFalso({ dbGet, dbRun } = {}) {
     const chamadas = [];
     return {
-        chamadas, close: async () => {}, driver: 'sqlite',
+        chamadas, close: async () => {}, driver: 'postgres',
         dbGet: async (sql, params) => { chamadas.push({ via: 'dbGet', sql: limpa(sql), params }); if (dbGet) return dbGet(limpa(sql)); return null; },
         dbAll: async (sql, params) => { chamadas.push({ via: 'dbAll', sql: limpa(sql), params }); return []; },
         dbRun: async (sql, params) => { chamadas.push({ via: 'dbRun', sql: limpa(sql), params }); if (dbRun) return dbRun(limpa(sql)); return { changes: 1 }; },

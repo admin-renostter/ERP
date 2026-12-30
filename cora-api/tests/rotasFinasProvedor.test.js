@@ -18,7 +18,7 @@ const ROTAS = ['saude', 'sla', 'executivo', 'verificar', 'whatsapp-webhook', 'as
 // database.js direto: trancado. Se alguma rota ainda o usar, a consulta falha e fica registrada aqui.
 const acessosDiretos = [];
 const trancado = (nome) => async () => { acessosDiretos.push(nome); throw new Error('database.js acessado direto: ' + nome); };
-stub('database', { dbGet: trancado('dbGet'), dbAll: trancado('dbAll'), dbRun: trancado('dbRun'), close: async () => {}, driver: 'sqlite' });
+stub('database', { dbGet: trancado('dbGet'), dbAll: trancado('dbAll'), dbRun: trancado('dbRun'), close: async () => {}, driver: 'postgres' });
 // autenticacao simulada: so o necessario para as rotas montarem (requireRole e qualquer outra funcao viram "deixa passar").
 stub('middleware/authJWT', new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : () => (req, res, next) => next()) }));
 
@@ -32,7 +32,7 @@ const Provedor = require('../db/provedor');
 function bancoFalso() {
     const chamadas = [];
     const anota = (via, vazio) => async (sql, params) => { chamadas.push({ via, sql: String(sql).replace(/\s+/g, ' ').trim(), params }); return vazio; };
-    return { chamadas, dbGet: anota('dbGet', null), dbAll: anota('dbAll', []), dbRun: anota('dbRun', { changes: 1 }), close: async () => {}, driver: 'sqlite' };
+    return { chamadas, dbGet: anota('dbGet', null), dbAll: anota('dbAll', []), dbRun: anota('dbRun', { changes: 1 }), close: async () => {}, driver: 'postgres' };
 }
 
 afterEach(() => { Provedor.restaurarBanco(); acessosDiretos.length = 0; });

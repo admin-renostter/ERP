@@ -1,16 +1,15 @@
 /**
  * Database Layer — Módulo de Cobrança
  *
- * Suporta DOIS drivers via feature flag `DB_DRIVER`:
- *   - `postgres` (padrão, o único aceito em produção): Supabase/RDS/Neon ou o container do compose
- *   - `sqlite`: arquivo local `cora.sqlite`, só quando escolhido de propósito (desenvolvimento e testes)
+ * O ERP roda só em Postgres (Supabase/RDS/Neon ou o container do compose). O driver SQLite foi
+ * removido na Fase 5 do plano de melhoria contínua: DB_DRIVER vazio ou "postgres" é o único valor válido.
  *
- * A API pública (`dbRun`, `dbGet`, `dbAll`) é **idêntica** nos dois drivers.
- * O código de aplicação não precisa saber qual está ativo.
+ * A API pública é `dbRun`, `dbGet` e `dbAll` (o SQL ainda é escrito no dialeto antigo e o adaptador de
+ * db/postgres.js traduz). Os serviços devem pedir o banco por db/provedor.js.
  *
  * Configuração via .env do cora-api:
- *   DB_DRIVER=postgres                     # padrão; 'sqlite' só em desenvolvimento e testes
- *   DATABASE_URL=postgres://user:pass@...  # obrigatório com o padrão (postgres)
+ *   DB_DRIVER=postgres                     # opcional: é o padrão
+ *   DATABASE_URL=postgres://user:pass@...  # obrigatório
  *
  * Tabelas (criadas pelo initDb):
  *   cobrancas           — Cobranças emitidas (migração de cora_boletos)
@@ -31,12 +30,12 @@ const Config = require('./config');
 
 const DB_DRIVER = (Config.texto('DB_DRIVER') || 'postgres').toLowerCase();
 
-if (DB_DRIVER === 'postgres') {
-    console.log('[DB] Driver: POSTGRES');
-    // Schema e criado/mantido fora (Supabase Dashboard ou script init)
-    module.exports = require('./db/postgres');
-    console.log('[DB] ✅ Pool Postgres inicializado. Schema deve existir no banco (rode schema-postgres.sql).');
-} else {
-    // Adaptador SQLite (db/sqlite.js) + esquema (db/sqliteSchema.js)
-    module.exports = require('./db/sqlite');
+if (DB_DRIVER !== 'postgres') {
+    // Recusa em vez de cair em outro banco em silencio: um driver errado abriria um banco vazio.
+    throw new Error(`DB_DRIVER="${DB_DRIVER}" não é suportado: o ERP roda só Postgres (o SQLite foi removido na Fase 5). Use DB_DRIVER=postgres e a DATABASE_URL.`);
 }
+
+console.log('[DB] Driver: POSTGRES');
+// Schema e criado/mantido fora (Supabase Dashboard ou script init)
+module.exports = require('./db/postgres');
+console.log('[DB] ✅ Pool Postgres inicializado. Schema deve existir no banco (rode schema-postgres.sql).');
