@@ -178,6 +178,17 @@ test('http telas: o medidor de arquitetura conta as telas que usam Http', () => 
     assert.match(medir, /telasQueUsamHttp:\s*telas\.filter/);
 });
 
+test('http telas: toda pagina que carrega js/http.js carrega com versao (o http.js antigo em cache nao tem os metodos novos)', () => {
+    let achou = 0;
+    for (const pg of paginas()) {
+        const html = ler(pg);
+        if (!html.includes('js/http.js')) continue;
+        achou++;
+        assert.match(html, /js\/http\.js\?v=\d+/, pg + ' carrega js/http.js sem ?v=...');
+    }
+    assert.ok(achou >= 50, 'esperava ao menos 50 paginas com http.js, achei ' + achou);
+});
+
 test('http telas: pagina que usa Http.baixar carrega http.js com versao (o http.js antigo em cache nao tem baixar)', () => {
     let achou = 0;
     for (const pg of paginas()) {

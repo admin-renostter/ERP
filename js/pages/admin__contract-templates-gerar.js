@@ -205,12 +205,12 @@ async function openPreview(id) {
     const w = window.open('', '_blank', 'width=900,height=800');
     w.document.write(`
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><title>Preview: ${tpl.nome}</title>
+<html><head><meta charset="UTF-8"><title>Preview: ${escapeHtml(tpl.nome)}</title>
 <style>body { font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; padding: 0; margin: 0; background: #f5f5f5; }
 .preview-header { background: #0a0e14; color: #fff; padding: 14px 24px; font-family: Atkinson Hyperlegible, Segoe UI, Roboto, system-ui, sans-serif; }
 .preview-content { background: #fff; max-width: 800px; margin: 24px auto; padding: 40px; box-shadow: 0 4px 24px rgba(0,0,0,.1); }
 </style></head><body>
-<div class="preview-header">📄 Preview: ${tpl.nome} <span style="color:#aaa;font-size:.85em">v${tpl.versao}</span></div>
+<div class="preview-header">📄 Preview: ${escapeHtml(tpl.nome)} <span style="color:#aaa;font-size:.85em">v${escapeHtml(String(tpl.versao))}</span></div>
 <div class="preview-content"><div id="content">Carregando...</div></div>
 </body></html>`);
     w.document.close();
@@ -219,7 +219,7 @@ async function openPreview(id) {
         const d = await Http.post(`${API}/${id}/render`, { data: sample });
         w.document.getElementById('content').innerHTML = d.html;
     } catch (e) {
-        w.document.getElementById('content').innerHTML = 'Erro: ' + e.message;
+        w.document.getElementById('content').textContent = 'Erro: ' + e.message;
     }
 }
 
