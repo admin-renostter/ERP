@@ -201,8 +201,8 @@ test('modelos: contratos gerados e sincronizar status usam GET e mostram o erro 
     assert.match(t.lerToast(), /Erro: Documento nao encontrado/);
 });
 
-test('modelos: pre-visualizar manda os dados de exemplo por POST e mostra o HTML; erro aparece na janela', async () => {
-    const janela = { document: { write() {}, close() {}, getElementById: () => janela.conteudo } , conteudo: { innerHTML: '' } };
+test('modelos: pre-visualizar manda os dados de exemplo por POST e mostra o HTML; erro aparece na janela como texto', async () => {
+    const janela = { document: { write() {}, close() {}, getElementById: () => janela.conteudo } , conteudo: { innerHTML: '', textContent: '' } };
     const t = await abrir((m, u) => (u.endsWith('/t1/render') ? { success: true, html: '<h1>Contrato</h1>' } : { success: true, data: MODELOS }));
     t.sandbox.window.open = () => janela;
     await t.rodar("openPreview('t1')");
@@ -213,7 +213,28 @@ test('modelos: pre-visualizar manda os dados de exemplo por POST e mostra o HTML
     const t2 = await abrir((m, u) => { if (u.endsWith('/t1/render')) throw erroHttp(400, { error: 'Variavel faltando' }); return { success: true, data: MODELOS }; });
     t2.sandbox.window.open = () => janela;
     await t2.rodar("openPreview('t1')");
-    assert.equal(janela.conteudo.innerHTML, 'Erro: Variavel faltando');
+    assert.equal(janela.conteudo.textContent, 'Erro: Variavel faltando');
+    assert.equal(janela.conteudo.innerHTML, '<h1>Contrato</h1>', 'o erro nao passa mais pelo innerHTML');
+    // a mensagem do servidor pode trazer HTML: vai como texto, nunca como marcacao
+    const t3 = await abrir((m, u) => { if (u.endsWith('/t1/render')) throw erroHttp(400, { error: '<img src=x onerror=alert(1)>' }); return { success: true, data: MODELOS }; });
+    t3.sandbox.window.open = () => janela;
+    janela.conteudo.innerHTML = '';
+    await t3.rodar("openPreview('t1')");
+    assert.equal(janela.conteudo.innerHTML, '');
+    assert.equal(janela.conteudo.textContent, 'Erro: <img src=x onerror=alert(1)>');
+});
+
+test('modelos: a janela de pre-visualizacao escapa o nome e a versao do modelo no titulo e no cabecalho', async () => {
+    const escritos = [];
+    const janela = { document: { write: (h) => escritos.push(h), close() {}, getElementById: () => ({ innerHTML: '', textContent: '' }) } };
+    const MAL = [{ id: 't9', nome: '<img src=x onerror=alert(1)>Modelo', slug: 'm', categoria: 'geral', versao: '2<script>x</script>' }];
+    const t = await abrir((m, u) => (u.endsWith('/t9/render') ? { success: true, html: '<p>ok</p>' } : { success: true, data: MAL }));
+    t.sandbox.window.open = () => janela;
+    await t.rodar("openPreview('t9')");
+    assert.equal(escritos.length, 1);
+    assert.ok(!/<img src=x/.test(escritos[0]), 'o nome do modelo foi escrito sem escapar');
+    assert.ok(!/<script>x<\/script>/.test(escritos[0]), 'a versao do modelo foi escrita sem escapar');
+    assert.match(escritos[0], /&lt;img src=x onerror=alert\(1\)&gt;Modelo/);
 });
 
 test('modelos: a tela nao chama fetch direto nem monta cabecalho de token, e a pagina carrega http.js antes dela', () => {
