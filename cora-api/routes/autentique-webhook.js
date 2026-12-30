@@ -6,11 +6,9 @@
  *
  * Endpoint: POST /api/webhooks/autentique
  *
- * Autenticação: configurada no painel Autentique (webhook secret).
- * Em modo dev (sem secret configurado), aceita sem auth para testes.
- *
- * IMPORTANTE: Para produção, configure AUTENTIQUE_WEBHOOK_SECRET no .env
- * e valide o header X-Autentique-Signature.
+ * Autenticação: HMAC-SHA256 do corpo bruto no cabeçalho X-Autentique-Signature, com
+ * AUTENTIQUE_WEBHOOK_SECRET (regra única em services/autentiqueAssinatura.js, a mesma dos
+ * outros webhooks da Autentique). Sem segredo configurado, só passa fora de produção.
  */
 
 const express = require('express');
@@ -18,9 +16,7 @@ const router = express.Router();
 const db = require('../db/provedor');
 const ContratosGerados = require('../services/contratosGeradosDados');
 const Auditoria = require('../services/auditoria');
-const Config = require('../config');
-
-const WEBHOOK_SECRET = Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null;
+const AssinaturaAut = require('../services/autentiqueAssinatura');
 
 /**
  * Mapeia evento do Autentique → status interno
@@ -34,19 +30,19 @@ function mapEventToStatus(event, payload) {
     return null;
 }
 
-router.post('/', express.json({ limit: '1mb' }), async (req, res) => {
+// guarda o corpo bruto (a assinatura vale sobre os bytes recebidos, não sobre o JSON reserializado)
+const jsonComCorpoBruto = express.json({
+    limit: '1mb',
+    verify: (req, res, buf) => { if (req.rawBody == null) req.rawBody = buf.toString('utf8'); },
+});
+
+router.post('/', jsonComCorpoBruto, async (req, res) => {
     try {
-        // 1. Validar assinatura se secret configurado
-        if (WEBHOOK_SECRET) {
-            const sig = req.headers['x-autentique-signature'] || req.headers['x-signature'] || '';
-            const expected = require('crypto')
-                .createHmac('sha256', WEBHOOK_SECRET)
-                .update(JSON.stringify(req.body))
-                .digest('hex');
-            if (sig !== expected && sig !== `sha256=${expected}`) {
-                console.warn('[Autentique:Webhook] Assinatura inválida');
-                return res.status(401).json({ success: false, error: 'Invalid signature' });
-            }
+        // 1. Validar a assinatura (obrigatória em produção)
+        const verif = AssinaturaAut.verificar(AssinaturaAut.corpoBruto(req), AssinaturaAut.cabecalho(req));
+        if (!verif.ok) {
+            console.warn(`[Autentique:Webhook] Assinatura inválida: ${verif.erro}`);
+            return res.status(401).json({ success: false, error: 'Invalid signature' });
         }
 
         // 2. Extrair dados
@@ -101,7 +97,7 @@ router.post('/', express.json({ limit: '1mb' }), async (req, res) => {
 router.get('/health', (req, res) => {
     res.json({
         success: true,
-        mode: WEBHOOK_SECRET ? 'live' : 'dev (sem secret — não use em produção)',
+        mode: AssinaturaAut.temSegredo() ? 'live' : 'dev (sem secret — não use em produção)',
         events_supported: ['document_signed', 'document_rejected', 'document_canceled', 'document_created'],
     });
 });

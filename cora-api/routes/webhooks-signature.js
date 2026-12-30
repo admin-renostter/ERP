@@ -22,38 +22,20 @@
  */
 
 const express = require('express');
-const crypto = require('crypto');
 const router = express.Router();
 
 const ContractAutomation = require('../services/ContractAutomation');
 const Webhooks = require('../services/webhooksRecebidos');
 const db = require('../db/provedor');
-const Config = require('../config');
-
-const WEBHOOK_SECRET = Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null;
+const AssinaturaAut = require('../services/autentiqueAssinatura');
 
 /**
  * Verifica a assinatura HMAC do webhook.
  */
 function verifyAutentiqueSignature(rawBody, signature) {
-    if (!WEBHOOK_SECRET) {
-        // Se secret não configurado em prod, rejeita
-        if (Config.emProducao()) {
-            return { ok: false, error: 'AUTENTIQUE_WEBHOOK_SECRET não configurado' };
-        }
-        // Em dev, permite sem verificação
-        return { ok: true, dev: true };
-    }
-    if (!signature) return { ok: false, error: 'Signature ausente' };
-
-    const expected = crypto.createHmac('sha256', WEBHOOK_SECRET).update(rawBody).digest('hex');
-    const provided = signature.replace(/^sha256=/, '').trim();
-
-    const expectedBuf = Buffer.from(expected, 'hex');
-    const providedBuf = Buffer.from(provided, 'hex');
-    if (expectedBuf.length !== providedBuf.length) return { ok: false, error: 'Tamanho inválido' };
-    if (!crypto.timingSafeEqual(expectedBuf, providedBuf)) return { ok: false, error: 'Assinatura inválida' };
-    return { ok: true };
+    const r = AssinaturaAut.verificar(rawBody, signature);
+    if (!r.ok) return { ok: false, error: r.erro };
+    return r.dev ? { ok: true, dev: true } : { ok: true };
 }
 
 /**

@@ -9,23 +9,15 @@
  *   antigo: { event: 'document.signed' | 'signed' | 'refused', document: { id } } ou cabeçalho x-autentique-event
  */
 const express = require('express');
-const crypto = require('crypto');
 const db = require('../db/provedor');
 const Contratos = require('../services/rh/contratos');
 const IntegDados = require('../services/rh/integracaoDados');
-const Config = require('../config');
+const AssinaturaAut = require('../services/autentiqueAssinatura');
 
 const router = express.Router();
 
-function assinaturaValida(raw, header) {
-    const segredo = Config.bruto('AUTENTIQUE_WEBHOOK_SECRET');
-    if (!segredo) return !Config.emProducao();
-    const recebida = String(header || '').replace(/^sha256=/, '').trim();
-    const esperada = crypto.createHmac('sha256', segredo).update(raw).digest('hex');
-    const a = Buffer.from(esperada, 'hex');
-    const b = Buffer.from(/^[0-9a-f]+$/i.test(recebida) ? recebida : '', 'hex');
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+// A regra da assinatura e unica para todos os webhooks da Autentique (services/autentiqueAssinatura.js).
+const assinaturaValida = AssinaturaAut.assinaturaValida;
 
 function lerEvento(req) {
     const body = req.body || {};

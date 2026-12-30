@@ -167,19 +167,19 @@ test('webhookSignature: desvio em dev, segredo ausente em producao e assinatura 
 const ARQUIVOS = [
     ['middleware/authJWT.js', '../config'], ['middleware/portalAuth.js', '../config'], ['middleware/csrf.js', '../config'],
     ['middleware/securityHeaders.js', '../config'], ['middleware/tenantLimits.js', '../config'], ['middleware/webhookSignature.js', '../config'],
-    ['routes/auth.js', '../config'], ['routes/autentique-webhook.js', '../config'], ['routes/contract-templates.js', '../config'],
+    ['routes/auth.js', '../config'], ['services/autentiqueAssinatura.js', '../config'], ['routes/contract-templates.js', '../config'],
     ['routes/health.js', '../config'], ['routes/legado/cobrancas.js', '../../config'], ['routes/mcp.js', '../config'],
     ['routes/portal.js', '../config'], ['routes/reminders.js', '../config'], ['routes/uploads.js', '../config'],
-    ['routes/webhooks-signature.js', '../config'], ['routes/whatsapp-webhook.js', '../config'],
+    ['routes/whatsapp-webhook.js', '../config'],
 ];
 
-test('os 17 arquivos de middleware e rotas nao leem process.env e importam o modulo de configuracao', () => {
+test('os 16 arquivos de middleware, rotas e servicos nao leem process.env e importam o modulo de configuracao', () => {
     for (const [rel, req] of ARQUIVOS) {
         const src = ler(rel);
         assert.ok(!/process\.env/.test(src), `${rel} ainda usa process.env`);
         assert.ok(src.includes(`const Config = require('${req}');`), `${rel} nao importa o modulo de configuracao`);
     }
-    assert.equal(ARQUIVOS.length, 17);
+    assert.equal(ARQUIVOS.length, 16);
 });
 
 const conta = (src, trecho) => src.split(trecho).length - 1;
@@ -208,8 +208,7 @@ test('rotas: cada expressao antiga virou a leitura equivalente, com o padrao de 
     assert.equal(conta(ler('routes/uploads.js'), "parseInt(Config.texto('S3_TTL_PRESIGN') || '900', 10)"), 2);
     assert.equal(conta(ler('routes/whatsapp-webhook.js'), "Config.bruto('WHATSAPP_VERIFY_TOKEN')"), 2);
     assert.ok(ler('routes/legado/cobrancas.js').includes(": Config.bruto('ASAAS_API_KEY');"));
-    assert.ok(ler('routes/autentique-webhook.js').includes("Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null"));
-    const assinatura = ler('routes/webhooks-signature.js');
+    const assinatura = ler('services/autentiqueAssinatura.js');
     assert.ok(assinatura.includes("Config.texto('AUTENTIQUE_WEBHOOK_SECRET') || null"));
     assert.ok(assinatura.includes('Config.emProducao()'));
 });
