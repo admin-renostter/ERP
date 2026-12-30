@@ -242,10 +242,7 @@ function switchPage(page) {
 
 // ─── API ───
 async function api(path, opts = {}) {
-  const r = await fetch(BASE + path, opts);
-  const j = await r.json();
-  if (!r.ok && !j.success) throw new Error(j.error || 'Erro');
-  return j;
+  return Http.requisitar(opts.method || 'GET', BASE + path, opts.body);
 }
 
 // ─── Load Tarefas ───

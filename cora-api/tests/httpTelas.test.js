@@ -68,6 +68,8 @@ const MIGRADAS = {
     // 5.17 (lote 10): ficha do cliente e PMOC
     'admin__cliente.js': [/return Http\.get\(url\)\.then\(function \(j\) \{ return j\.data; \}\);/, /Http\.post\('\/api\/ficha\/implantacao\/' \+ encodeURIComponent\(b\.getAttribute\('data-passo'\)\), \{ acao: acao, nota: nota \}\)/],
     'admin__pmoc.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body\);/, /const m = await Http\.get\(`\/api\/pmoc\/manutencoes\/\$\{id\}`\);/],
+    // 5.18 (lote 11): app do tecnico
+    'tecnico__index.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', BASE \+ path, opts\.body\);/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
@@ -85,6 +87,9 @@ const PARCIAIS = {
     'admin__rh-vaga.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;[\s\S]*?const d = await Http\.get\('\/api\/rh\/equipe'\);/, fetchRestante: 1 },
     // 5.17 (lote 10): o PDF da alteracao e um arquivo, entao esse fetch fica
     'contrato-alteracoes.js': { http: /return Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\);/, fetchRestante: 1 },
+    // 5.18 (lote 11): contrato (limite de 20 s e PDF em arquivo) e portal do cliente (token proprio e PDF em arquivo)
+    'admin__contrato.js': { http: /Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body, \{ tempoMs: LIMITE_MS \}\);\s+return j\.data;\s+\} catch \(e\) \{\s+if \(e\.corpo && e\.corpo\.validacao\) e\.validacao = e\.corpo\.validacao;[^\n]*\s+throw e;[\s\S]*?Http\.get\('\/api\/clientes'\)\.then\(\(j\) => j\.data \|\| \[\]\)/, fetchRestante: 1 },
+    'portal__index.js': { http: /Authorization: `Bearer \$\{authToken\}` \} : \{\}, opts\.headers \|\| \{\}\);[\s\S]*?Http\.requisitar\(opts\.method \|\| 'GET', `\$\{API\}\$\{path\}`, opts\.body, \{ semSessao: true, cabecalhos \}\)[\s\S]*?e\.status === 401 && authToken && !path\.startsWith\('\/auth\/'\)[\s\S]*?throw new Error\('Sessão expirada'\);\s+\}\s+throw e;/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {

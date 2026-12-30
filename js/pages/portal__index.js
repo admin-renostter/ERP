@@ -38,17 +38,17 @@ function showError(elId, msg) {
 }
 
 async function api(path, opts = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-  const res = await fetch(`${API}${path}`, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && authToken && !path.startsWith('/auth/')) {
-    sairSemAviso();
-    showNotification('Sua sessão expirou. Entre de novo.', 'info');
-    throw new Error('Sessão expirada');
+  const cabecalhos = Object.assign({}, authToken ? { Authorization: `Bearer ${authToken}` } : {}, opts.headers || {});
+  try {
+    return await Http.requisitar(opts.method || 'GET', `${API}${path}`, opts.body, { semSessao: true, cabecalhos });
+  } catch (e) {
+    if (e.status === 401 && authToken && !path.startsWith('/auth/')) {
+      sairSemAviso();
+      showNotification('Sua sessão expirou. Entre de novo.', 'info');
+      throw new Error('Sessão expirada');
+    }
+    throw e;
   }
-  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.code = data.code; throw e; }
-  return data;
 }
 
 function sairSemAviso() {
