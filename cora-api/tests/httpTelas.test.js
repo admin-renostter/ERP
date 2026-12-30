@@ -107,7 +107,8 @@ const MIGRADAS = {
     'admin__contracts-cadastro.js': [/Http\.post\('\/api\/contratos', body, \{ tempoMs: 60000 \}\)/],
     'admin__contracts-renovacoes.js': [/arq = await Http\.baixar\(rota, opcoesDaChamada\(\)\);/, /const faltando = arq\.cabecalho\('X-Campos-Sem-Valor'\);/, /const url = URL\.createObjectURL\(arq\.blob\);/],
     // 5.26 (lote 18): modelos de contrato (CRUD, gerar com Autentique, pre-visualizar) so pelo Http
-    'admin__contract-templates.js': [/const d = await Http\.get\(API\);/, /if \(currentEdit\) await Http\.put\(`\$\{API\}\/\$\{currentEdit\}`, data\);\s+else await Http\.post\(API, data\);/, /const d = await Http\.post\(`\$\{API\}\/gerar`, \{[\s\S]*?\}, \{ tempoMs: 90000 \}\);/, /await Http\.del\(`\$\{API\}\/\$\{id\}`\);/, /const d = await Http\.post\(`\$\{API\}\/seed`, \{\}, \{ tempoMs: 60000 \}\);/],
+    'admin__contract-templates.js': [/const d = await Http\.get\(API\);/, /if \(currentEdit\) await Http\.put\(`\$\{API\}\/\$\{currentEdit\}`, data\);\s+else await Http\.post\(API, data\);/, /await Http\.del\(`\$\{API\}\/\$\{id\}`\);/],
+    'admin__contract-templates-gerar.js': [/const d = await Http\.post\(`\$\{API\}\/gerar`, \{[\s\S]*?\}, \{ tempoMs: 90000 \}\);/, /const d = await Http\.post\(`\$\{API\}\/seed`, \{\}, \{ tempoMs: 60000 \}\);/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).

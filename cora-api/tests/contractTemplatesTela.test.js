@@ -8,7 +8,8 @@ const path = require('path');
 const vm = require('node:vm');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const SRC = fs.readFileSync(path.join(RAIZ, 'js', 'pages', 'admin__contract-templates.js'), 'utf8');
+const { lerTelaModelos } = require('./_telaModelos');
+const SRC = lerTelaModelos();
 
 function erroHttp(status, corpo, mensagem) {
     const e = new Error(mensagem || (corpo && corpo.error) || 'erro');
