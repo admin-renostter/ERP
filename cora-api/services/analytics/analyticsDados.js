@@ -194,7 +194,7 @@ function drillClientesTop(db, { sinceExpr, tenantId, allTenants, limit } = {}) {
                  LEFT JOIN cobrancas co ON co.client_id = c.id AND co.created_at >= ${sinceExpr}
                  ${allTenants || !tenantId ? '' : `WHERE c.tenant_id = '${tenantId}'`}
                  GROUP BY c.id
-                 HAVING receita_paga > 0
+                 HAVING COALESCE(SUM(CASE WHEN co.status = 'PAID' THEN co.valor ELSE 0 END), 0) > 0
                  ORDER BY receita_paga DESC
                  LIMIT ?`, [limit]);
 }

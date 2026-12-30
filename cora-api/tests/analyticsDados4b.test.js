@@ -53,7 +53,7 @@ test('analytics 4b: clientes_top filtra o tenant do cliente, so lista quem pagou
     await Dados.drillClientesTop(b, { sinceExpr: SINCE, tenantId: 'T1', allTenants: false, limit: 7 });
     const s = b.chamadas[0].s;
     assert.match(s, /LEFT JOIN cobrancas co ON co\.client_id = c\.id AND co\.created_at >= '2026-01-01'/);
-    assert.match(s, /WHERE c\.tenant_id = 'T1' GROUP BY c\.id HAVING receita_paga > 0 ORDER BY receita_paga DESC LIMIT \?$/);
+    assert.match(s, /WHERE c\.tenant_id = 'T1' GROUP BY c\.id HAVING COALESCE\(SUM\(CASE WHEN co\.status = 'PAID' THEN co\.valor ELSE 0 END\), 0\) > 0 ORDER BY receita_paga DESC LIMIT \?$/);
     assert.deepEqual(b.chamadas[0].p, [7]);
     for (const extra of [{ allTenants: true }, { tenantId: null }]) {
         const c = banco();
