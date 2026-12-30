@@ -13,6 +13,12 @@ const PARTES = [
     'admin__tickets-pecas.js',
 ];
 
+const PARTES_TECH = [
+    'tech__tickets.js',
+    'tech__tickets-acoes.js',
+    'tech__tickets-ferramentas.js',
+];
+
 function corpo(arq, i) {
     const texto = fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
     const nl = texto.includes('\r\n') ? '\r\n' : '\n';
@@ -27,4 +33,9 @@ function lerTelaTickets() {
     return PARTES.map(corpo).join('\r\n') + '\r\n';
 }
 
-module.exports = { PARTES, lerTelaTickets, RAIZ };
+// Idem para a tela do tecnico (tech/tickets.html), dividida em 3 arquivos.
+function lerTelaTechTickets() {
+    return PARTES_TECH.map(corpo).join('\r\n') + '\r\n';
+}
+
+module.exports = { PARTES, PARTES_TECH, lerTelaTickets, lerTelaTechTickets, RAIZ };

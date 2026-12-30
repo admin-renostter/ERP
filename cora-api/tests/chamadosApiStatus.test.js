@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { lerTelaTickets } = require('./_telaTickets');
+const { lerTelaTickets, lerTelaTechTickets } = require('./_telaTickets');
 const Api = require('../../js/chamados-api.js');
 require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
@@ -295,7 +295,7 @@ test('devolverPecasPendentes: sem sessao, chamado so local, 503, erro do servido
 
 test('telas: admin e tecnico fecham pelo servidor (await EstoqueChamado.fechar) e nenhuma ainda usa o aoFechar do navegador', () => {
     for (const [nome, rel] of [['admin', 'js/pages/admin__tickets.js'], ['tecnico', 'js/pages/tech__tickets.js']]) {
-        const fonte = rel === 'js/pages/admin__tickets.js' ? lerTelaTickets() : ler(rel);
+        const fonte = rel === 'js/pages/admin__tickets.js' ? lerTelaTickets() : lerTelaTechTickets();
         assert.ok(!/EstoqueChamado\.aoFechar\(/.test(fonte), nome + ': ainda chama o aoFechar do navegador');
         assert.match(fonte, /if \(fechando && window\.EstoqueChamado && !\(await EstoqueChamado\.fechar\(db, t, session, confirm\)\)\) \{/, nome + ': changeStatus');
         assert.match(fonte, /if \(fechandoC && window\.EstoqueChamado && !\(await EstoqueChamado\.fechar\(db, t, session, confirm\)\)\) return;/, nome + ': addComment');
@@ -306,7 +306,7 @@ test('telas: admin e tecnico fecham pelo servidor (await EstoqueChamado.fechar) 
 
 test('telas: a pergunta e o servidor vem antes de qualquer gravacao do comentario (cancelar ou recusar nao deixa rastro)', () => {
     for (const rel of ['js/pages/admin__tickets.js', 'js/pages/tech__tickets.js']) {
-        const f = rel === 'js/pages/admin__tickets.js' ? lerTelaTickets() : ler(rel);
+        const f = rel === 'js/pages/admin__tickets.js' ? lerTelaTickets() : lerTelaTechTickets();
         const iniC = f.indexOf('async function addComment() {');
         const corpoC = f.slice(iniC, iniC + 6000);
         const pos = corpoC.indexOf('await EstoqueChamado.fechar');
