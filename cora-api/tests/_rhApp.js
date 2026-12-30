@@ -41,4 +41,16 @@ async function criarUsuarios(dbRun, lista) {
     }
 }
 
-module.exports = { startRhApp, criarUsuarios };
+/**
+ * Carimbo de tempo (segundos) para assinar chamadas de escrita nos testes. A integracao recusa a MESMA assinatura de
+ * escrita duas vezes (anti-replay), e a assinatura depende do carimbo: com "agora" em segundos, duas escritas iguais no
+ * mesmo segundo viravam 401 RH_ASSINATURA_REPETIDA ao acaso. Este e estritamente crescente, entao nunca repete, e fica
+ * dentro da tolerancia de 300 s enquanto um teste fizer poucas chamadas.
+ */
+let ultimoTs = 0;
+function tsUnico() {
+    ultimoTs = Math.max(ultimoTs + 1, Math.floor(Date.now() / 1000));
+    return ultimoTs;
+}
+
+module.exports = { startRhApp, criarUsuarios, tsUnico };

@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { disponivel, prepararBanco } = require('./_pg');
+const tsUnico = () => require('./_rhApp').tsUnico();
 
 const SEGREDO = 'c'.repeat(64);
 process.env.RH_INTEGRATION_SECRET = SEGREDO;
@@ -41,7 +42,7 @@ async function enviar(dados, { arquivo = PDF, nome = 'cv.pdf', chave = 'k-' + Ma
     const headers = {};
     if (chave) headers['X-Idempotency-Key'] = chave;
     if (assinatura) {
-        const t = ts || Math.floor(Date.now() / 1000);
+        const t = ts || tsUnico();
         const hashCorpo = I.sha256hex(json + '\n' + I.sha256hex(arquivo || ''));
         headers['X-RH-Timestamp'] = String(t);
         headers['X-RH-Signature'] = I.assinar({ segredo: SEGREDO, ts: t, metodo: 'POST', caminho: url, hashCorpo, chave: chave || '' });
