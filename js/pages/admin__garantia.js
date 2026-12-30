@@ -170,8 +170,9 @@ function showTab(name) {
 }
 function exportarRelatorio() { alert('Exportar: CSV com KPIs de garantia (a implementar)'); }
 function loadSidebar(activePage) {
-    fetch('../js/utils.js').then(r => r.text()).then(() => {
+    // roda no DOMContentLoaded, com todos os scripts da pagina ja carregados (nao precisa buscar utils.js antes)
+    try {
         if (typeof renderSidebar === 'function') renderSidebar('admin/garantia.html');
         else document.getElementById('sidebar').innerHTML = '<p style="padding:20px;color:var(--text-muted)">Sidebar não disponível</p>';
-    }).catch(() => {});
+    } catch (_) { /* sidebar e so apoio visual */ }
 }

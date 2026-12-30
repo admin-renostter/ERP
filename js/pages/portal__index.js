@@ -345,10 +345,15 @@ async function loadContracts() {
 async function abrirPdfContrato(id, baixar) {
   const aba = baixar ? null : window.open('', '_blank');
   try {
-    const res = await fetch(`${API}/contracts/${encodeURIComponent(id)}/pdf${baixar ? '?baixar=1' : ''}`, { headers: { Authorization: `Bearer ${authToken}` } });
-    if (res.status === 401) { if (aba) aba.close(); sairSemAviso(); showNotification('Sua sessão expirou. Entre de novo.', 'info'); return; }
-    if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).error || m; } catch (_) {} throw new Error(m); }
-    const url = URL.createObjectURL(await res.blob());
+    let res;
+    try {
+      // o portal tem token proprio: nao usa a sessao do escritorio
+      res = await Http.baixar(`${API}/contracts/${encodeURIComponent(id)}/pdf${baixar ? '?baixar=1' : ''}`, { semSessao: true, cabecalhos: { Authorization: `Bearer ${authToken}` } });
+    } catch (e) {
+      if (e.status === 401) { if (aba) aba.close(); sairSemAviso(); showNotification('Sua sessão expirou. Entre de novo.', 'info'); return; }
+      throw e;
+    }
+    const url = URL.createObjectURL(res.blob);
     if (baixar) {
       const a = document.createElement('a'); a.href = url; a.download = `contrato-${id}-assinado.pdf`; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);

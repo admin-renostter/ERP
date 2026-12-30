@@ -97,7 +97,7 @@
     if (b.id === 'pmBaixar') {
       // o PDF precisa do login (cabeçalho Authorization): baixa pelo fetch e abre o arquivo
       var aba = window.open('', '_blank');
-      fetch('/api/pmoc-visitas/documento/' + encodeURIComponent(b.dataset.doc) + '/pdf').then(function (r) { if (!r.ok) throw new Error('Não foi possível abrir o relatório.'); return r.blob(); })
+      Http.baixar('/api/pmoc-visitas/documento/' + encodeURIComponent(b.dataset.doc) + '/pdf').then(function (r) { return r.blob; }, function () { throw new Error('Não foi possível abrir o relatório.'); })
         .then(function (blob) { var u = URL.createObjectURL(blob); if (aba) aba.location = u; else location.href = u; })
         .catch(function (e) { if (aba) aba.close(); $('pmRelMsg').className = 'pm-msg erro'; $('pmRelMsg').textContent = e.message; });
       return;

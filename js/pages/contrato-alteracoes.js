@@ -195,7 +195,7 @@
   }
   function verPdf(altId) {
     var aba = window.open('', '_blank');
-    fetch('/api/contratos/alteracoes/' + encodeURIComponent(altId) + '/pdf').then(function (r) { if (!r.ok) throw new Error('Erro ' + r.status); return r.blob(); })
+    Http.baixar('/api/contratos/alteracoes/' + encodeURIComponent(altId) + '/pdf').then(function (r) { return r.blob; })
       .then(function (b) { var u = URL.createObjectURL(b); if (aba) aba.location.href = u; else window.open(u, '_blank'); })
       .catch(function (e) { if (aba) aba.close(); toast('Não abriu o termo: ' + e.message, true); });
   }

@@ -15,6 +15,7 @@
  * Uso nas telas:
  *   Http.get('/api/rotinas').then(function (j) { ... }).catch(function (e) { mostrar(e.message); });
  *   Http.post('/api/x', { a: 1 });  Http.patch(url, corpo);  Http.put(url, corpo);  Http.del(url);
+ *   Http.baixar(url) = GET de arquivo (PDF, CSV): devolve { blob, cabecalho(nome) } e trata sessao, tempo e erro igual aos demais.
  *   Opcoes (ultimo argumento): { consulta: {q: 1}, cabecalhos: {}, tempoMs: 5000, semSessao: true }.
  *   semSessao: true = nao envia token e nao trata 401 como sessao vencida (telas publicas e login).
  */
@@ -87,7 +88,8 @@
 
     function requisitar(metodo, url, corpo, opcoes) {
         opcoes = opcoes || {};
-        var cabecalhos = { Accept: 'application/json' };
+        var binario = !!opcoes.binario;
+        var cabecalhos = { Accept: binario ? '*/*' : 'application/json' };
         var enviouToken = false;
         if (!opcoes.semSessao) {
             var h = cabecalhoDeSessao();
@@ -110,6 +112,8 @@
 
         return root.fetch(montarUrl(url, opcoes.consulta), init).then(function (resp) {
             if (timer) clearTimeout(timer);
+            // arquivo (PDF, CSV): so lido como blob quando deu certo; o erro continua vindo em JSON/texto
+            if (binario && resp.ok) return resp.blob().then(function (blob) { return { resp: resp, json: null, blob: blob }; });
             return resp.text().then(function (texto) {
                 var json = null;
                 if (texto) { try { json = JSON.parse(texto); } catch (_) { json = null; } }
@@ -122,6 +126,7 @@
         }).then(function (r) {
             var status = r.resp.status;
             var j = r.json;
+            if (binario && r.resp.ok) return { blob: r.blob, cabecalho: function (nome) { return r.resp.headers ? r.resp.headers.get(nome) : null; } };
             if (r.resp.ok && !(j && j.success === false)) return j;
 
             var code = (j && j.code) || (status === 401 ? 'SESSAO' : status === 403 ? 'SEM_PERMISSAO' : 'ERRO');
@@ -149,6 +154,12 @@
         put: function (url, corpo, opcoes) { return requisitar('PUT', url, corpo === undefined ? {} : corpo, opcoes); },
         patch: function (url, corpo, opcoes) { return requisitar('PATCH', url, corpo === undefined ? {} : corpo, opcoes); },
         del: function (url, opcoes) { return requisitar('DELETE', url, null, opcoes); },
+        baixar: function (url, opcoes) {
+            var o = {};
+            Object.keys(opcoes || {}).forEach(function (k) { o[k] = opcoes[k]; });
+            o.binario = true;
+            return requisitar('GET', url, null, o);
+        },
         _reiniciar: function () { avisouSessao = false; }
     };
 
