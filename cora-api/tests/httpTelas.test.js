@@ -99,6 +99,8 @@ const MIGRADAS = {
     'admin__tickets.js': [/const j = await Http\.get\('\/api\/rh\/tecnicos\/' \+ encodeURIComponent\(uid\) \+ '\/nr-vencidas'\);/, /Http\.post\('\/api\/rh\/atribuicoes-nr-vencida', \{ chamado_id: chamadoId, tecnico_id: uid, justificativa \}\)\.catch\(\(\) => \{\}\);/, /const vencidas = \(\(j \|\| \{\}\)\.data \|\| \{\}\)\.vencidas \|\| \[\];/],
     // 5.24 (lote 16): fila offline do campo do tecnico (sem rede de verdade a fila fica; erro do servidor volta como { ok: false })
     'tech-campo.js': [/Http\.requisitar\(metodo, url, corpo \|\| null, \{ tempoMs: tempoMs \|\| 60000 \}\)/, /if \(!e \|\| !e\.status\) throw e;/, /fila = fila\.filter\(function \(a\) \{ return lote\.indexOf\(a\) < 0; \}\); gravar\(K_FILA, fila\);/],
+    // 5.25 (lote 17): contratos mantem a renovacao silenciosa do token (refresh) e o aviso de sessao na propria tela
+    'admin__contracts.js': [/Http\.aoExpirar = function \(\) \{\};/, /return await Http\.requisitar\(metodo, url, corpo, opcoesDaChamada\(\)\);/, /Http\.post\('\/api\/auth\/refresh', \{ refreshToken: refresh \}, \{ semSessao: true, tempoMs: LIMITE_MS \}\)/, /arq = await Http\.baixar\(rota, opcoesDaChamada\(\)\);/, /const faltando = arq\.cabecalho\('X-Campos-Sem-Valor'\);/, /const url = URL\.createObjectURL\(arq\.blob\);/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).

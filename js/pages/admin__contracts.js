@@ -54,58 +54,52 @@ function switchTab(tab) {
   if (tab === 'rmr' && !chartPlano) setTimeout(loadRmrCharts, 100);
 }
 
+// O Http manda o token da sessao, corta a chamada no limite de tempo e devolve o erro do servidor.
+// A renovacao silenciosa do token (refresh) continua aqui: o Http nao manda para o login no primeiro 401;
+// quem decide e a tela, que mostra o aviso no alto sem perder o que esta aberto.
+Http.aoExpirar = function () {};
+const LIMITE_MS = 20000;
+
+// O Http troca o codigo por 'SESSAO' quando manda token; o codigo do servidor fica no corpo.
+function tokenVencido(e) {
+  return !!(e && e.status === 401 && e.corpo && (e.corpo.code === 'TOKEN_EXPIRED' || e.corpo.code === 'INVALID_TOKEN'));
+}
+
+function traduzirErro(e) {
+  if (e && e.code === 'TEMPO_ESGOTADO') return new Error('O servidor demorou mais de 20 segundos para responder. Tente de novo.');
+  if (e && e.code === 'FALHA_REDE') return new Error('Sem conexão com o servidor. Verifique a internet e tente de novo.');
+  return e;
+}
+
+// Sem sessao do login, o 'jwt' antigo do localStorage e so reserva (igual a antes).
+function opcoesDaChamada() {
+  const o = { tempoMs: LIMITE_MS };
+  let temSessao = false;
+  try { temSessao = !!(JSON.parse(sessionStorage.getItem('rcrm_session') || 'null') || {}).accessToken; } catch (_) {}
+  const reserva = localStorage.getItem('jwt');
+  if (!temSessao && reserva) o.cabecalhos = { Authorization: 'Bearer ' + reserva };
+  return o;
+}
+
 async function api(url, opts = {}) {
-  // 1. Garante token (auto-login se não tiver)
-  // Prefere a sessao atual do login; o 'jwt' antigo do localStorage e so reserva
-  let token = (await ensureLoggedIn()) || localStorage.getItem('jwt');
-
-  // 2. Headers padrão
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(opts.headers || {}),
-  };
-  if (token) headers['Authorization'] = 'Bearer ' + token;
-
-  // 3. Fetch
-  let r;
+  await ensureLoggedIn();
+  const metodo = opts.method || 'GET';
+  const corpo = opts.body || null;
   try {
-    r = await fetchComLimite(url, { ...opts, headers });
-  } catch (networkErr) {
-    throw new Error(networkErr.name === 'AbortError'
-      ? 'O servidor demorou mais de 20 segundos para responder. Tente de novo.'
-      : 'Sem conexão com o servidor. Verifique a internet e tente de novo.');
-  }
-
-  // 4. Parse JSON (pode falhar em 5xx HTML)
-  let j;
-  try { j = await r.json(); }
-  catch { throw new Error('Resposta inválida do servidor (status ' + r.status + ')'); }
-
-  // 5. Auto refresh se token expirou
-  if (r.status === 401 && (j.code === 'TOKEN_EXPIRED' || j.code === 'INVALID_TOKEN')) {
-    token = await refreshAccessToken();
-    if (token) {
-      r = await fetchComLimite(url, { ...opts, headers: { ...headers, 'Authorization': 'Bearer ' + token } });
-      try { j = await r.json(); } catch { throw new Error('Resposta inválida do servidor (status ' + r.status + ')'); }
+    try {
+      return await Http.requisitar(metodo, url, corpo, opcoesDaChamada());
+    } catch (e) {
+      // token vencido: renova e tenta de novo uma vez (o token novo ja esta na sessao guardada)
+      if (!tokenVencido(e) || !(await refreshAccessToken())) throw e;
+      return await Http.requisitar(metodo, url, corpo, opcoesDaChamada());
     }
-  }
-
-  if (!r.ok && !j.success) {
-    // Se auth falhou e ainda não tentamos, redireciona para login
-    if (r.status === 401) {
+  } catch (e) {
+    if (e && e.status === 401) {
       avisarSessaoExpirada();
       throw new Error('Sua sessão expirou. Entre de novo para ver os contratos.');
     }
-    throw new Error(j.error || 'Erro ' + r.status);
+    throw traduzirErro(e);
   }
-  return j;
-}
-
-const LIMITE_MS = 20000;
-function fetchComLimite(url, opts = {}) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), LIMITE_MS);
-  return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(t));
 }
 
 function avisarSessaoExpirada() {
@@ -145,14 +139,8 @@ async function refreshAccessToken() {
   const refresh = localStorage.getItem('refresh');
   if (!refresh) return null;
   try {
-    const r = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refresh })
-    });
-    if (!r.ok) return null;
-    const j = await r.json();
-    if (j.accessToken) {
+    const j = await Http.post('/api/auth/refresh', { refreshToken: refresh }, { semSessao: true, tempoMs: LIMITE_MS });
+    if (j && j.accessToken) {
       localStorage.setItem('jwt', j.accessToken);
       try {
         const s = JSON.parse(sessionStorage.getItem('rcrm_session') || 'null');
@@ -577,15 +565,8 @@ async function saveContrato() {
   const btn = document.getElementById('btnSaveCt');
   btn.disabled = true; btn.textContent = 'Salvando…';
   try {
-    const r = await fetch('/api/contratos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    const j = await r.json();
-    if (!r.ok || !j.success) {
-      throw new Error(j.error || 'Erro ao salvar');
-    }
+    // criar avisa o time por e-mail: 60 s antes de desistir
+    const j = await Http.post('/api/contratos', body, { tempoMs: 60000 });
     toast('success', `Rascunho ${j.id} criado. Abrindo o contrato para conferir os serviços…`);
     if (j.proximo) { setTimeout(() => { window.location.href = j.proximo.replace(/^\/admin\//, ''); }, 700); }
     if (j.aviso_contrato_ativo) {
@@ -775,18 +756,17 @@ document.addEventListener('click', async (ev) => {
   ev.preventDefault();
   const aba = window.open('', '_blank');
   try {
-    let token = (await ensureLoggedIn()) || localStorage.getItem('jwt');
-    let r = await fetchComLimite('/api/contratos/' + encodeURIComponent(b.dataset.pdf) + '/pdf', { headers: token ? { Authorization: 'Bearer ' + token } : {} });
-    if (r.status === 401 && (token = await refreshAccessToken())) {
-      r = await fetchComLimite('/api/contratos/' + encodeURIComponent(b.dataset.pdf) + '/pdf', { headers: { Authorization: 'Bearer ' + token } });
+    await ensureLoggedIn();
+    const rota = '/api/contratos/' + encodeURIComponent(b.dataset.pdf) + '/pdf';
+    let arq;
+    try {
+      arq = await Http.baixar(rota, opcoesDaChamada());
+    } catch (e) {
+      if (!(e && e.status === 401 && (await refreshAccessToken()))) throw traduzirErro(e);
+      arq = await Http.baixar(rota, opcoesDaChamada());
     }
-    if (!r.ok) {
-      let msg = 'Erro ' + r.status;
-      try { msg = (await r.json()).error || msg; } catch (_) {}
-      throw new Error(msg);
-    }
-    const faltando = r.headers.get('X-Campos-Sem-Valor');
-    const url = URL.createObjectURL(await r.blob());
+    const faltando = arq.cabecalho('X-Campos-Sem-Valor');
+    const url = URL.createObjectURL(arq.blob);
     if (aba) aba.location.href = url; else window.open(url, '_blank');
     if (faltando) toast('error', 'Campos sem valor no contrato: ' + faltando.replace(/,/g, ', '));
   } catch (e) {
