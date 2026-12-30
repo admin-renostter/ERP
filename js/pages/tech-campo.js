@@ -23,9 +23,16 @@
   function achar(id) { return cache.chamados.filter(function (c) { return c.id === id; })[0]; }
   function pendentesDe(id) { return fila.filter(function (a) { return a.chamadoId === id; }); }
 
-  function api(metodo, url, corpo) {
-    return fetch(url, { method: metodo, headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok && j.success !== false, status: r.status, j: j }; }); });
+  // O Http trata sessao vencida (volta ao login; a fila continua guardada no aparelho) e tempo limite.
+  // Sem rede de verdade (status 0, inclusive tempo esgotado) a chamada rejeita e quem chama mantem a fila;
+  // resposta de erro do servidor volta como { ok: false, status, j }, igual a antes.
+  function api(metodo, url, corpo, tempoMs) {
+    return Http.requisitar(metodo, url, corpo || null, { tempoMs: tempoMs || 60000 }).then(function (j) {
+      return { ok: true, status: 200, j: j || {} };
+    }, function (e) {
+      if (!e || !e.status) throw e;
+      return { ok: false, status: e.status, j: e.corpo || {} };
+    });
   }
 
   function aviso(texto, erro) {
@@ -97,10 +104,11 @@
     if (sincronizando || !navigator.onLine || !fila.length) return Promise.resolve();
     sincronizando = true;
     var lote = fila.slice(0, 20);
-    return api('POST', '/api/campo/sincronizar', { acoes: lote }).then(function (r) {
+    // lote de ate 20 acoes com fotos pode ser grande: 2 min antes de desistir e manter a fila
+    return api('POST', '/api/campo/sincronizar', { acoes: lote }, 120000).then(function (r) {
       if (!r.ok) {
         if (r.status === 401) aviso('Sua sessão expirou. Entre de novo para enviar as pendências (elas continuam guardadas).', true);
-        else if (r.status && r.status < 500) { fila = fila.filter(function (a) { return lote.indexOf(a) < 0; }); aviso('O servidor recusou o lote: ' + ((r.j && r.j.error) || 'erro'), true); }
+        else if (r.status && r.status < 500) { fila = fila.filter(function (a) { return lote.indexOf(a) < 0; }); gravar(K_FILA, fila); aviso('O servidor recusou o lote: ' + ((r.j && r.j.error) || 'erro'), true); }
         return;
       }
       var res = {}; ((r.j.data && r.j.data.resultados) || []).forEach(function (x) { res[x.uid] = x; });
