@@ -20,8 +20,8 @@ jobs:
   backend:
     name: Backend (sintaxe + testes)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # PostgreSQL real para os testes que executam SQL (módulo de RH e schema)
+    timeout-minutes: 15
+    # PostgreSQL real: a suite inteira roda nele (a producao so aceita Postgres)
     services:
       postgres:
         image: postgres:16-alpine
@@ -32,9 +32,11 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/postgres
-      # O padrao do codigo e postgres (Fase 5.11). Os testes que carregam o banco sem montar um Postgres
-      # proprio usam o SQLite em arquivo, entao pedem ele de forma explicita.
-      DB_DRIVER: sqlite
+      # Fase 5 (aposentar o SQLite): os testes que carregam o banco sem montar um Postgres proprio usam
+      # este banco, criado no passo "Banco da suite" abaixo.
+      DB_DRIVER: postgres
+      DATABASE_URL: postgresql://postgres:ci@localhost:5432/erp_suite
+      PGSSLMODE: disable
     defaults:
       run:
         working-directory: cora-api
@@ -49,6 +51,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Sintaxe de todos os arquivos JS
         run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
+      - name: Banco da suite
+        run: PGPASSWORD=ci psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE erp_suite'
       - name: Indicadores de arquitetura (so informa, nao bloqueia)
         # Fase 0 do plano de melhoria continua: mostra se o PR piorou algum
         # indicador. Passa a bloquear depois de uma semana de dados (basta tirar o
@@ -60,7 +64,7 @@ jobs:
         # vira anotacao amarela no PR. O legado esta congelado em
         # docs/arquitetura-lint-legado.json e so encolhe.
         run: npm run arquitetura:lint
-      - name: Testes (login, senha, SQL Postgres, módulo de RH)
+      - name: Testes (suite inteira no Postgres)
         run: node --test tests/*.test.js
 
   frontend:

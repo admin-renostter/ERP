@@ -60,8 +60,12 @@ test('o codigo assume postgres quando DB_DRIVER falta, em database.js, no valida
     assert.ok(!servidor.includes("DB_DRIVER') || 'sqlite'"), 'server.js ainda tem padrao sqlite');
 });
 
-test('CI: o job de testes pede o SQLite de forma explicita (o padrao do codigo agora e postgres)', () => {
+test('CI: o job de testes roda a suite inteira no Postgres (o SQLite deixou de ser usado)', () => {
     const ci = ler('.github/workflows/ci.yml');
-    assert.match(ci, /backend:[\s\S]*?env:\n\s+TEST_DATABASE_URL:[^\n]*\n(\s+#[^\n]*\n)*\s+DB_DRIVER: sqlite\n/);
+    const backend = ci.slice(ci.indexOf('  backend:'), ci.indexOf('  frontend:'));
+    assert.match(backend, /DB_DRIVER: postgres\n/);
+    assert.match(backend, /DATABASE_URL: postgresql:\/\/postgres:ci@localhost:5432\/erp_suite\n/);
+    assert.match(backend, /CREATE DATABASE erp_suite/, 'o banco da suite precisa ser criado antes dos testes');
+    assert.doesNotMatch(backend, /DB_DRIVER: sqlite/, 'o job de testes nao pede mais o SQLite');
     assert.match(ci, /-e DB_DRIVER=postgres/, 'o smoke continua pedindo postgres');
 });
