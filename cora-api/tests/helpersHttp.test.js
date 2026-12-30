@@ -44,15 +44,31 @@ const MIGRADOS = {
     'js/assinatura-aviso.js': [
         /if \(typeof Http === 'undefined'\) return Promise\.resolve\(\[\]\);/, /Http\.get\('\/api\/assinaturas\/pendentes'\)/, /carregarJs\(base \+ 'assinatura-popup\.js\?v=20261230'\)/,
     ],
+    // lote 21
+    'js/api.js': [
+        /Http\.requisitar\('GET', url, null, \{/, /tempoMs: this\.TIMEOUT_MS,/, /semSessao: true,/, /cabecalhos: this\._cabecalhos\(\),/,
+        /status = err && err\.status;/, /err\.code === 'TEMPO_ESGOTADO'/, /if \(status < 300 && corpo && corpo\.success\)/,
+        /_cabecalhos\(\) \{/, /A consulta demorou demais\. Tente de novo\./,
+    ],
+    'js/utils.js': [
+        /if \(typeof Http === 'undefined'\) return;/, /Http\.get\('\/api\/rh\/vagas\?minhas=1', \{ cabecalhos: auth\.authHeader\(\), semSessao: true \}\)/,
+        /Http\.get\(`\/api\/pmoc\/relatorio\/\$\{cId\}`\)/, /if \(!j \|\| !j\.success\) throw new Error\(\(j && j\.error\) \|\| 'Erro desconhecido'\);/,
+    ],
+    'js/push-tecnico.js': [
+        /Http\.requisitar\(metodo, '\/api\/push' \+ caminho, corpo \|\| null\)/, /return j \? j\.data : undefined;/,
+        /e && e\.corpo && e\.corpo\.error\) \|\| 'Falha ao falar com o servidor\.'/, /if \(typeof Http === 'undefined'\) return Promise\.reject/,
+    ],
 };
 // carregado por outro script (js/ia-menu.js), nao por tag nas paginas
 const SEM_TAG = new Set(['js/assinatura-aviso.js']);
+// passam o token na mao de proposito: a tela trata a sessao vencida (semSessao), entao o Http nao leva ao login
+const COM_TOKEN_EXPLICITO = new Set(['js/api.js', 'js/utils.js']);
 
 for (const [rel, travas] of Object.entries(MIGRADOS)) {
     test(`${rel}: sem fetch direto, tudo pelo Http`, () => {
         const src = ler(rel);
         assert.ok(!/\bfetch\s*\(/.test(src), `${rel} ainda chama fetch direto`);
-        assert.ok(!/authHeader/.test(src), `${rel} ainda monta o token a mao (o Http leva o token da sessao)`);
+        if (!COM_TOKEN_EXPLICITO.has(rel)) assert.ok(!/authHeader/.test(src), `${rel} ainda monta o token a mao (o Http leva o token da sessao)`);
         for (const re of travas) assert.ok(re.test(src), `${rel} perdeu: ${re}`);
     });
 

@@ -320,8 +320,9 @@ function injetarLinkRh(session) {
         }
     };
     if (['superadmin', 'admin', 'rh'].includes(session.role)) return adicionar();
-    fetch('/api/rh/vagas?minhas=1', { headers: auth.authHeader() })
-        .then((r) => (r.ok ? r.json() : null))
+    if (typeof Http === 'undefined') return;
+    // sondagem silenciosa: sem RH (ou sessao vencida) o menu so nao aparece; nao leva ao login
+    Http.get('/api/rh/vagas?minhas=1', { cabecalhos: auth.authHeader(), semSessao: true })
         .then((d) => { if (d && Array.isArray(d.data) && d.data.length) adicionar(); })
         .catch(() => { /* sem RH para este usuário */ });
 }
@@ -380,9 +381,8 @@ async function baixarRelatorioPmoc(cId, btnEl) {
     const btn = btnEl || document.querySelector('[data-pmoc-btn]');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Gerando…'; }
     try {
-        const r = await fetch(`/api/pmoc/relatorio/${cId}`);
-        const j = await r.json();
-        if (!j.success) throw new Error(j.error || 'Erro desconhecido');
+        const j = await Http.get(`/api/pmoc/relatorio/${cId}`);
+        if (!j || !j.success) throw new Error((j && j.error) || 'Erro desconhecido');
         const rel = j.data;
 
         const hoje = new Date().toLocaleDateString('pt-BR');
