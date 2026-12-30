@@ -8,7 +8,7 @@
  *     res.status(500).json({ success: false, error: error.message });
  *   O `error.message` frequentemente contém informações sensíveis:
  *     - Caminhos de arquivo: "/var/www/renostter/cora-api/services/LeadManager.js:42"
- *     - SQL queries: "SQLITE_ERROR: no such column: foo (SELECT * FROM leads WHERE...)"
+ *     - SQL queries: "error: column \"foo\" does not exist (SELECT * FROM leads WHERE...)"
  *     - Stack traces parciais
  *     - Detalhes de mTLS / chaves / secrets
  *     - URLs internas (127.0.0.1, IPs internos)
@@ -119,12 +119,6 @@ function inferStatus(err) {
     if (err.status && Number.isInteger(err.status)) return err.status;
     if (err.statusCode && Number.isInteger(err.statusCode)) return err.statusCode;
     if (err.code && STATUS_MAP[err.code]) return STATUS_MAP[err.code];
-    // SQLITE_BUSY, SQLITE_CONSTRAINT, etc.
-    if (err.code && /^SQLITE_/i.test(err.code)) {
-        if (err.code === 'SQLITE_CONSTRAINT') return 409;
-        if (err.code === 'SQLITE_BUSY') return 503;
-        return 500;
-    }
     // network/gateway
     if (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND' || err.code === 'ETIMEDOUT') {
         return 502;

@@ -32,8 +32,8 @@ const Config = require('../config');
 // Tabela security_events (idempotente — criada no boot se não existir)
 const CREATE_SECURITY_EVENTS_SQL = `
     CREATE TABLE IF NOT EXISTS security_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+        id BIGSERIAL PRIMARY KEY,
+        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         event_type TEXT NOT NULL,
         severity TEXT NOT NULL,
         user_id TEXT,

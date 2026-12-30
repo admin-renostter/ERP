@@ -132,9 +132,9 @@ async function updateDSARStatus(id, { status, atribuidoPara = null, resposta = n
     if (atribuidoPara) { updates.push('atribuido_para = ?'); params.push(atribuidoPara); }
     if (resposta) { updates.push('resposta = ?'); params.push(resposta); }
     if (arquivoExportUrl) { updates.push('arquivo_export_url = ?'); params.push(arquivoExportUrl); }
-    if (status === 'concluido') { updates.push('concluido_em = datetime(\'now\')'); }
+    if (status === 'concluido') { updates.push('concluido_em = NOW()'); }
     if (updates.length === 0) return { ok: true };
-    updates.push('updated_at = datetime(\'now\')');
+    updates.push('updated_at = NOW()');
     params.push(id);
     await dbRun(`UPDATE dsar_pedidos SET ${updates.join(', ')} WHERE id = ?`, params);
     return { ok: true };
@@ -474,7 +474,7 @@ async function updatePoliticaRetencao(entidade, { diasRetencao, acaoPosExpiracao
     if (ativo !== undefined) { updates.push('ativo = ?'); params.push(ativo ? 1 : 0); }
     if (descricao !== undefined) { updates.push('descricao = ?'); params.push(descricao); }
     if (updates.length === 0) return { ok: true };
-    updates.push('updated_at = datetime(\'now\')');
+    updates.push('updated_at = NOW()');
     params.push(entidade);
     await dbRun(`UPDATE politica_retencao SET ${updates.join(', ')} WHERE entidade = ?`, params);
     return { ok: true };
