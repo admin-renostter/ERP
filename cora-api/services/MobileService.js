@@ -215,7 +215,7 @@ async function uploadPhoto(userId, chamadoId, photo) {
     await dbRun(
         `INSERT INTO chamado_fotos
          (id, chamado_id, filename, mime_type, tamanho_bytes, latitude, longitude, uploaded_by, uploaded_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
         [
             id, chamadoId, photo.filename, photo.mime_type, tamanhoBytes,
             photo.latitude || null, photo.longitude || null, userId,
@@ -295,7 +295,7 @@ async function recordLocation(userId, loc) {
     await dbRun(
         `INSERT INTO tecnico_localizacao
          (tecnico_id, latitude, longitude, precisao, endereco, speed, heading, battery_level, app_version, recorded_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
         [
             userId,
             loc.latitude, loc.longitude,
@@ -408,7 +408,7 @@ async function registerPushToken(userId, { token, platform, device_id, device_na
         await dbRun(
             `UPDATE push_tokens
              SET platform = ?, device_id = ?, device_name = ?, app_version = ?,
-                 ativo = 1, ultimo_uso_at = datetime('now'), updated_at = datetime('now')
+                 ativo = 1, ultimo_uso_at = NOW(), updated_at = NOW()
              WHERE id = ?`,
             [platform, device_id || null, device_name || null, app_version || null, existing.id]
         );
@@ -419,7 +419,7 @@ async function registerPushToken(userId, { token, platform, device_id, device_na
     await dbRun(
         `INSERT INTO push_tokens
          (id, user_id, token, platform, device_id, device_name, app_version, ativo, ultimo_uso_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'), datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW(), NOW(), NOW())`,
         [id, userId, token, platform, device_id || null, device_name || null, app_version || null]
     );
     return { id, created: true };
@@ -427,7 +427,7 @@ async function registerPushToken(userId, { token, platform, device_id, device_na
 
 async function unregisterPushToken(userId, token) {
     const r = await dbRun(
-        `UPDATE push_tokens SET ativo = 0, updated_at = datetime('now') WHERE token = ? AND user_id = ?`,
+        `UPDATE push_tokens SET ativo = 0, updated_at = NOW() WHERE token = ? AND user_id = ?`,
         [token, userId]
     );
     return { ok: r.changes > 0 };

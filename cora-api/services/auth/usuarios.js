@@ -45,7 +45,7 @@ function buscarPorEmail(db, emailNormalizado) {
 function criarDono(db, { id, nome, email, senhaHash }) {
     return db.dbRun(
         `INSERT INTO usuarios (id, nome, name, username, email, password, role, ativo, password_changed_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'admin', 1, datetime('now'), datetime('now'), datetime('now'))`,
+             VALUES (?, ?, ?, ?, ?, ?, 'admin', 1, NOW(), NOW(), NOW())`,
         [id, nome, nome, email, email, senhaHash]
     );
 }

@@ -137,10 +137,10 @@ class ChamadoManager {
         // Subquery para garantia (left join)
         sql = `SELECT c.*,
             CASE WHEN c.data_conclusao IS NOT NULL AND c.data_garantia_fim IS NOT NULL
-                 THEN CAST(julianday(c.data_garantia_fim) - julianday('now') AS INTEGER)
+                 THEN CAST((EXTRACT(EPOCH FROM CAST(NULLIF(CAST(c.data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) - (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0) AS INTEGER)
                  ELSE NULL END as "diasRestantes",
             CASE WHEN c.data_conclusao IS NOT NULL AND c.data_garantia_fim IS NOT NULL
-                      AND julianday(c.data_garantia_fim) >= julianday('now')
+                      AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(c.data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) >= (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)
                  THEN 1 ELSE 0 END as "emGarantia"
             FROM chamados c${where}
             ORDER BY c.data_abertura DESC LIMIT ? OFFSET ?`;
@@ -330,13 +330,13 @@ class ChamadoManager {
                 [STATUS.FECHADO, STATUS.RESOLVIDO, STATUS.REABERTO]),
             dbGet(`SELECT COUNT(*) as c FROM chamados
                 WHERE data_garantia_fim IS NOT NULL
-                AND julianday(data_garantia_fim) >= julianday('now')
+                AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) >= (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)
                 AND status IN (?, ?, ?)`,
                 [STATUS.FECHADO, STATUS.RESOLVIDO, STATUS.REABERTO]),
             dbGet(`SELECT COUNT(*) as c FROM chamados
                 WHERE data_garantia_fim IS NOT NULL
-                AND julianday(data_garantia_fim) >= julianday('now')
-                AND julianday(data_garantia_fim) <= julianday('now', '+7 days')
+                AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) >= (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)
+                AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) <= (EXTRACT(EPOCH FROM (LOCALTIMESTAMP + INTERVAL '7 days'))/86400.0)
                 AND status = ?`,
                 [STATUS.FECHADO]),
             dbGet('SELECT COUNT(*) as c FROM chamados WHERE status = ?', [STATUS.REABERTO]),
@@ -372,8 +372,8 @@ class ChamadoManager {
              FROM chamados c
              LEFT JOIN clientes cl ON c.cliente_id = cl.id
              WHERE c.data_garantia_fim IS NOT NULL
-               AND julianday(c.data_garantia_fim) >= julianday('now')
-               AND julianday(c.data_garantia_fim) <= julianday('now', '+${diasAlerta} days')
+               AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(c.data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) >= (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)
+               AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(c.data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) <= (EXTRACT(EPOCH FROM (LOCALTIMESTAMP + INTERVAL '${diasAlerta} days'))/86400.0)
                AND c.status IN (?, ?)
              ORDER BY c.data_garantia_fim ASC`,
             [STATUS.FECHADO, STATUS.RESOLVIDO]
@@ -390,7 +390,7 @@ class ChamadoManager {
              FROM chamados c
              LEFT JOIN clientes cl ON c.cliente_id = cl.id
              WHERE c.data_garantia_fim IS NOT NULL
-               AND julianday(c.data_garantia_fim) < julianday('now')
+               AND (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(c.data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) < (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0)
                AND c.status IN (?, ?)
              ORDER BY c.data_garantia_fim DESC`,
             [STATUS.FECHADO, STATUS.RESOLVIDO]

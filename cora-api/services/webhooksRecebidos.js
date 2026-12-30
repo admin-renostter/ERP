@@ -13,7 +13,7 @@
 function registrarAutentique(db, evento, corpoBruto) {
     return db.dbRun(
         `INSERT INTO webhooks_recebidos (provider, event_type, raw_payload, http_status, received_at)
-             VALUES ('autentique', ?, ?, 200, datetime('now'))`,
+             VALUES ('autentique', ?, ?, 200, NOW())`,
         [evento, corpoBruto.substring(0, 5000)]
     );
 }

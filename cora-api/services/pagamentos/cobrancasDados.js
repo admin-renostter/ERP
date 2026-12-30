@@ -8,11 +8,11 @@
 /** Volume por mes (ultimos 6 meses), distribuicao por status e por provedor. */
 async function estatisticas(db) {
     const volumeMensal = await db.dbAll(`
-        SELECT strftime('%Y-%m', data_vencimento) as mes, 
+        SELECT TO_CHAR(CAST(NULLIF(CAST(data_vencimento AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes, 
                SUM(valor) as total,
                COUNT(*) as qtd
         FROM cobrancas 
-        WHERE data_vencimento >= date('now', '-6 months')
+        WHERE data_vencimento >= CAST(CURRENT_DATE - INTERVAL '6 months' AS DATE)
         GROUP BY mes ORDER BY mes ASC
     `);
     const statusDist = await db.dbAll(`

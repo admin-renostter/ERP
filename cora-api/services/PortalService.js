@@ -250,7 +250,7 @@ async function getContracts(portalUserId) {
          WHERE cliente_id = ?
          AND COALESCE(status, '') NOT IN ('Rascunho', 'Aguardando aprovação', 'Pronto para envio')
          AND (status IN ('Ativo', 'Enviado', 'Em assinatura')
-              OR (data_fim IS NOT NULL AND date(data_fim) >= date('now', '-12 months')))
+              OR (data_fim IS NOT NULL AND CAST(NULLIF(CAST(data_fim AS TEXT), '') AS DATE) >= CAST(CURRENT_DATE - INTERVAL '12 months' AS DATE)))
          ORDER BY data_inicio DESC`,
         [user.cliente_id]
     );
@@ -293,7 +293,7 @@ async function getTickets(portalUserId, { status = null, limit = 50 } = {}) {
                data_abertura, data_conclusao, tecnico_id, observacoes_garantia,
                data_garantia_fim,
                CASE WHEN data_garantia_fim IS NOT NULL
-                    THEN CAST(julianday(data_garantia_fim) - julianday('now') AS INTEGER)
+                    THEN CAST((EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) - (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0) AS INTEGER)
                     ELSE NULL END as dias_garantia
         FROM chamados
         WHERE cliente_id = ? AND COALESCE(deleted, 0) = 0
@@ -418,7 +418,7 @@ async function createTicket(portalUserId, { titulo, descricao, categoria, priori
     await dbRun(
         `INSERT INTO chamados
          (id, cliente_id, titulo, descricao, categoria, prioridade, status, data_abertura, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'Aberto', datetime('now'), datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, 'Aberto', NOW(), NOW())`,
         [id, user.cliente_id, titulo, descricao, categoria || 'Geral', prioridade || 'Média']
     );
 
@@ -426,7 +426,7 @@ async function createTicket(portalUserId, { titulo, descricao, categoria, priori
     await dbRun(
         `INSERT INTO portal_notifications
          (id, portal_user_id, tipo, titulo, mensagem, link, created_at)
-         VALUES (?, ?, 'chamado', ?, ?, ?, datetime('now'))`,
+         VALUES (?, ?, 'chamado', ?, ?, ?, NOW())`,
         [
             newId('pn'),
             portalUserId,

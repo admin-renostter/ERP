@@ -308,13 +308,13 @@ class PmocManager {
             dbGet('SELECT COUNT(*) as c FROM equipamentos'),
             dbGet('SELECT COUNT(*) as c FROM equipamentos WHERE potencia_btu >= 75000'),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
-                   WHERE strftime('%Y-%m', proxima_data) = strftime('%Y-%m', 'now')`),
+                   WHERE TO_CHAR(CAST(NULLIF(CAST(proxima_data AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') = TO_CHAR(LOCALTIMESTAMP, 'YYYY-MM')`),
             dbGet('SELECT COUNT(*) as c FROM manutencoes_preventivas WHERE status = ?', ['Pendente']),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
                    WHERE status = 'Pendente' AND proxima_data < '${diaISO()}'`),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
                    WHERE status = 'Concluida'
-                   AND strftime('%Y', ultima_data) = strftime('%Y', 'now')`),
+                   AND TO_CHAR(CAST(NULLIF(CAST(ultima_data AS TEXT), '') AS TIMESTAMP), 'YYYY') = TO_CHAR(LOCALTIMESTAMP, 'YYYY')`),
             dbGet(`SELECT COUNT(*) as c FROM manutencoes_preventivas
                    WHERE status = 'Pendente'
                    AND proxima_data >= '${diaISO()}'

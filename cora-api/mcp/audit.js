@@ -51,7 +51,7 @@ async function auditMcpInvocation({ tool, args, result, error, durationMs, sourc
         await ensureTable();
         await dbRun(
             `INSERT INTO mcp_invocations (tool, args_json, result, error, duration_ms, source, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
+             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
             [
                 tool,
                 args ? JSON.stringify(args) : null,

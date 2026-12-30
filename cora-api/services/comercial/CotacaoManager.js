@@ -501,7 +501,7 @@ async function stats(filtros = {}) {
     const { since } = filtros;
     let whereSince = '';
     const params = [];
-    if (since) { whereSince = ` AND created_at >= datetime('now', '-${parseInt(since)} days')`; }
+    if (since) { whereSince = ` AND created_at >= NOW() - INTERVAL '${parseInt(since, 10)} days'`; }
 
     const all = await dbAllTenant(`SELECT * FROM cotacoes WHERE 1=1${whereSince}`, params);
     const total = all.length;

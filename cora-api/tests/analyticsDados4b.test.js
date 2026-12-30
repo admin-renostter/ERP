@@ -67,8 +67,8 @@ test('analytics 4b: coorte, novos clientes: primeira cobranca paga dentro do mes
     await Dados.cohortNovosClientes(b, { tenantId: 'T1', inicioMes: '2026-03-01', fimMes: '2026-03-31' });
     const s = b.chamadas[0].s;
     assert.match(s, /^SELECT DISTINCT client_id FROM cobrancas WHERE status = 'PAID' AND client_id IS NOT NULL AND tenant_id = 'T1'/);
-    assert.match(s, /AND client_id NOT IN \( SELECT DISTINCT client_id FROM cobrancas WHERE status = 'PAID' AND client_id IS NOT NULL AND date\(data_pagamento\) < date\('2026-03-01'\) \)/);
-    assert.match(s, /AND date\(data_pagamento\) >= date\('2026-03-01'\) AND date\(data_pagamento\) <= date\('2026-03-31'\)$/);
+    assert.match(s, /AND client_id NOT IN \( SELECT DISTINCT client_id FROM cobrancas WHERE status = 'PAID' AND client_id IS NOT NULL AND CAST\(NULLIF\(CAST\(data_pagamento AS TEXT\), ''\) AS DATE\) < CAST\('2026-03-01' AS DATE\) \)/);
+    assert.match(s, /AND CAST\(NULLIF\(CAST\(data_pagamento AS TEXT\), ''\) AS DATE\) >= CAST\('2026-03-01' AS DATE\) AND CAST\(NULLIF\(CAST\(data_pagamento AS TEXT\), ''\) AS DATE\) <= CAST\('2026-03-31' AS DATE\)$/);
     assert.deepEqual(b.chamadas[0].p, []);
     const c = banco();
     await Dados.cohortNovosClientes(c, { tenantId: null, inicioMes: '2026-03-01', fimMes: '2026-03-31' });
@@ -78,7 +78,7 @@ test('analytics 4b: coorte, novos clientes: primeira cobranca paga dentro do mes
 test('analytics 4b: coorte, retidos: um ? por cliente, depois as duas datas', async () => {
     const b = banco();
     await Dados.cohortRetidos(b, { ids: ['a', 'b', 'c'], targetStart: '2026-04-01', targetEnd: '2026-04-30' });
-    assert.match(b.chamadas[0].s, /^SELECT COUNT\(DISTINCT client_id\) as n FROM cobrancas WHERE status = 'PAID' AND client_id IN \(\?,\?,\?\) AND date\(data_pagamento\) >= date\(\?\) AND date\(data_pagamento\) <= date\(\?\)$/);
+    assert.match(b.chamadas[0].s, /^SELECT COUNT\(DISTINCT client_id\) as n FROM cobrancas WHERE status = 'PAID' AND client_id IN \(\?,\?,\?\) AND CAST\(NULLIF\(CAST\(data_pagamento AS TEXT\), ''\) AS DATE\) >= CAST\(NULLIF\(CAST\(\? AS TEXT\), ''\) AS DATE\) AND CAST\(NULLIF\(CAST\(data_pagamento AS TEXT\), ''\) AS DATE\) <= CAST\(NULLIF\(CAST\(\? AS TEXT\), ''\) AS DATE\)$/);
     assert.deepEqual(b.chamadas[0].p, ['a', 'b', 'c', '2026-04-01', '2026-04-30']);
 });
 
@@ -86,7 +86,7 @@ test('analytics 4b: series mensais das anomalias usam o corte e o tenant', async
     for (const [fn, tabela, col] of [[Dados.receitaMensalParaAnomalias, 'cobrancas', 'created_at'], [Dados.chamadosMensaisParaAnomalias, 'chamados', 'data_abertura'], [Dados.leadsMensaisParaAnomalias, 'leads', 'created_at']]) {
         const b = banco();
         await fn(b, { desde: SINCE, tt: TT });
-        assert.match(b.chamadas[0].s, new RegExp(`strftime\\('%Y-%m', ${col}\\) as mes`));
+        assert.match(b.chamadas[0].s, new RegExp(`TO_CHAR\\(CAST\\(NULLIF\\(CAST\\(${col} AS TEXT\\), ''\\) AS TIMESTAMP\\), 'YYYY-MM'\\) as mes`));
         assert.match(b.chamadas[0].s, new RegExp(`FROM ${tabela} WHERE ${col} >= '2026-01-01' AND tenant_id = 'T1' GROUP BY mes ORDER BY mes ASC$`));
         const c = banco();
         await fn(c, { desde: SINCE, tt: '' });

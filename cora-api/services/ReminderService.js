@@ -66,7 +66,7 @@ async function processSignatureReminders() {
         FROM contratos
         WHERE observacoes LIKE '%envelope_id=%'
         AND status != 'Ativo'
-        AND created_at < datetime('now', '-1 day')
+        AND created_at < NOW() - INTERVAL '1 day'
     `);
 
     for (const c of candidates) {
@@ -90,7 +90,7 @@ async function processSignatureReminders() {
             // Verifica se já enviou esse lembrete
             const sentKey = `signature_reminder_${reminderType}_${envelopeId}`;
             const alreadySent = await dbGet(
-                `SELECT id FROM logs_auditoria WHERE entidade = 'reminder' AND acao = ? AND created_at > datetime('now', '-1 day')`,
+                `SELECT id FROM logs_auditoria WHERE entidade = 'reminder' AND acao = ? AND created_at > NOW() - INTERVAL '1 day'`,
                 [sentKey]
             );
             if (alreadySent) continue;
@@ -201,7 +201,7 @@ async function processContractRenewals() {
         LEFT JOIN clientes c ON ct.cliente_id = c.id
         WHERE ct.data_fim IS NOT NULL
           AND ct.status = 'Ativo'
-          AND date(ct.data_fim) = date('now', '+60 days')
+          AND CAST(NULLIF(CAST(ct.data_fim AS TEXT), '') AS DATE) = CAST(CURRENT_DATE + INTERVAL '60 days' AS DATE)
           AND (ct.observacoes NOT LIKE '%[renovado]%' OR ct.observacoes IS NULL)
     `);
 
@@ -219,7 +219,7 @@ async function processContractRenewals() {
         LEFT JOIN clientes c ON ct.cliente_id = c.id
         WHERE ct.data_fim IS NOT NULL
           AND ct.status = 'Ativo'
-          AND date(ct.data_fim) = date('now', '+30 days')
+          AND CAST(NULLIF(CAST(ct.data_fim AS TEXT), '') AS DATE) = CAST(CURRENT_DATE + INTERVAL '30 days' AS DATE)
           AND (ct.observacoes NOT LIKE '%[renovado]%' OR ct.observacoes IS NULL)
     `);
 
@@ -292,7 +292,7 @@ async function processBoletoReminders() {
                    cl.nome as cliente_nome, cl.email as cliente_email, cl.telefone
             FROM cobrancas cb
             LEFT JOIN clientes cl ON cb.client_id = cl.id
-            WHERE date(cb.data_vencimento) = date(?)
+            WHERE CAST(NULLIF(CAST(cb.data_vencimento AS TEXT), '') AS DATE) = CAST(NULLIF(CAST(? AS TEXT), '') AS DATE)
               AND cb.status IN ('PENDING', 'OPEN')
         `, [dateStr]);
 

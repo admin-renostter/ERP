@@ -238,9 +238,9 @@ class CobrancaManager {
         const rows = await dbAllTenant(`
             SELECT
                 CASE
-                    WHEN (julianday(?) - julianday(data_vencimento)) <= 30 THEN '0-30 dias'
-                    WHEN (julianday(?) - julianday(data_vencimento)) <= 60 THEN '31-60 dias'
-                    WHEN (julianday(?) - julianday(data_vencimento)) <= 90 THEN '61-90 dias'
+                    WHEN ((EXTRACT(EPOCH FROM CAST(NULLIF(CAST(? AS TEXT), '') AS TIMESTAMP))/86400.0) - (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_vencimento AS TEXT), '') AS TIMESTAMP))/86400.0)) <= 30 THEN '0-30 dias'
+                    WHEN ((EXTRACT(EPOCH FROM CAST(NULLIF(CAST(? AS TEXT), '') AS TIMESTAMP))/86400.0) - (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_vencimento AS TEXT), '') AS TIMESTAMP))/86400.0)) <= 60 THEN '31-60 dias'
+                    WHEN ((EXTRACT(EPOCH FROM CAST(NULLIF(CAST(? AS TEXT), '') AS TIMESTAMP))/86400.0) - (EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_vencimento AS TEXT), '') AS TIMESTAMP))/86400.0)) <= 90 THEN '61-90 dias'
                     ELSE '90+ dias'
                 END as bucket,
                 SUM(valor) as total,
@@ -370,7 +370,7 @@ class CobrancaManager {
 
     async criarRecorrencia(gateway, { contractId, clientId, value, frequency = 'monthly', nextDueDate, customerPayload, services }) {
         await dbRun(
-            `INSERT OR REPLACE INTO cobrancas_recorrentes 
+            `INSERT INTO cobrancas_recorrentes 
              (contract_id, client_id, gateway_provider, valor, frequency, next_due_date, active, customer_payload, services)
              VALUES (?,?,?,?,?,?,1,?,?)`,
             [contractId, clientId, gateway.providerName, value, frequency, nextDueDate,

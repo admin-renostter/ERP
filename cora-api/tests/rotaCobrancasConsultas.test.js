@@ -38,11 +38,11 @@ test('servico: limiteSync usa 100 por padrao, respeita o pedido e corta em 500',
 });
 
 test('servico: estatisticas faz tres consultas e devolve volume, status e provedor', async () => {
-    resp.all = (sql) => (/strftime/.test(sql) ? [{ mes: '2026-12' }] : /GROUP BY status/.test(sql) ? [{ status: 'PAID' }] : [{ gateway_provider: 'cora' }]);
+    resp.all = (sql) => (/TO_CHAR/.test(sql) ? [{ mes: '2026-12' }] : /GROUP BY status/.test(sql) ? [{ status: 'PAID' }] : [{ gateway_provider: 'cora' }]);
     const r = await Cobrancas.estatisticas(bancoFalso());
     assert.deepEqual(r, { volumeMensal: [{ mes: '2026-12' }], statusDist: [{ status: 'PAID' }], providerDist: [{ gateway_provider: 'cora' }] });
     assert.equal(chamadas.length, 3);
-    assert.match(chamadas[0].sql, /SELECT strftime\('%Y-%m', data_vencimento\) as mes, SUM\(valor\) as total, COUNT\(\*\) as qtd FROM cobrancas WHERE data_vencimento >= date\('now', '-6 months'\) GROUP BY mes ORDER BY mes ASC/);
+    assert.match(chamadas[0].sql, /SELECT TO_CHAR\(CAST\(NULLIF\(CAST\(data_vencimento AS TEXT\), ''\) AS TIMESTAMP\), 'YYYY-MM'\) as mes, SUM\(valor\) as total, COUNT\(\*\) as qtd FROM cobrancas WHERE data_vencimento >= CAST\(CURRENT_DATE - INTERVAL '6 months' AS DATE\) GROUP BY mes ORDER BY mes ASC/);
     assert.equal(chamadas[1].sql, 'SELECT status, COUNT(*) as qtd, SUM(valor) as total FROM cobrancas GROUP BY status');
     assert.equal(chamadas[2].sql, 'SELECT gateway_provider, COUNT(*) as qtd, SUM(valor) as total FROM cobrancas GROUP BY gateway_provider');
 });
@@ -93,7 +93,7 @@ const ler = (url) => fetch(base + url).then(async (r) => ({ status: r.status, bo
 
 test('rota: o arquivo nao tem mais SQL de cobrancas nem chamadas diretas ao banco', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'routes/legado/cobrancas.js'), 'utf8');
-    assert.ok(!/FROM cobrancas|webhooks_recebidos|strftime/.test(src), 'ainda tem SQL de cobrancas');
+    assert.ok(!/FROM cobrancas|webhooks_recebidos|strftime|TO_CHAR/.test(src), 'ainda tem SQL de cobrancas');
     assert.ok(!/\b(dbAll|dbGet|dbRun)\(/.test(src), 'ainda chama o banco direto');
     assert.ok(/services\/pagamentos\/cobrancasDados/.test(src));
 });

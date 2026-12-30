@@ -85,7 +85,7 @@ test('analytics: estoque so conta item ativo e separa equipamentos', async () =>
 test('analytics: series por mes agrupam e ordenam pelo mes', async () => {
     for (const [fn, tabela, col] of [[Dados.receitaPorMes, 'cobrancas', 'created_at'], [Dados.chamadosPorMes, 'chamados', 'data_abertura'], [Dados.cotacoesPorMes, 'cotacoes', 'created_at']]) {
         const s = await sql(fn, f());
-        assert.match(s, new RegExp(`strftime\\('%Y-%m', ${col}\\) as mes`));
+        assert.match(s, new RegExp(`TO_CHAR\\(CAST\\(NULLIF\\(CAST\\(${col} AS TEXT\\), ''\\) AS TIMESTAMP\\), 'YYYY-MM'\\) as mes`));
         assert.match(s, new RegExp(`FROM ${tabela} WHERE ${col} >= '2026-01-01' AND tenant_id = 'T1' GROUP BY mes ORDER BY mes ASC$`));
     }
 });

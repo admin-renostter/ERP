@@ -166,10 +166,10 @@ class ContratoManager {
             dbGet(`SELECT COUNT(*) as c, ${M} as valor FROM contratos WHERE status = 'Cancelado'${tt}`),
             dbGet(`SELECT COUNT(*) as c FROM contratos
                    WHERE status = 'Ativo' AND data_fim IS NOT NULL
-                   AND date(data_fim) <= date('now', '+30 days')${tt}`),
+                   AND CAST(NULLIF(CAST(data_fim AS TEXT), '') AS DATE) <= CAST(CURRENT_DATE + INTERVAL '30 days' AS DATE)${tt}`),
             dbGet(`SELECT COUNT(*) as c FROM contratos
                    WHERE status = 'Ativo' AND data_fim IS NOT NULL
-                   AND date(data_fim) <= date('now', '+60 days')${tt}`),
+                   AND CAST(NULLIF(CAST(data_fim AS TEXT), '') AS DATE) <= CAST(CURRENT_DATE + INTERVAL '60 days' AS DATE)${tt}`),
         ]);
 
         const mrr = ativos?.valor || 0;
@@ -179,19 +179,19 @@ class ContratoManager {
         const churnedMes = await dbGet(
             `SELECT ${M} as valor FROM contratos
              WHERE status = 'Cancelado'
-             AND updated_at >= date('now', 'start of month')${tt}`
+             AND updated_at >= CAST(date_trunc('month', CURRENT_DATE) AS DATE)${tt}`
         );
 
         // Receita nova no mês
         const novoMes = await dbGet(
             `SELECT ${M} as valor FROM contratos
-             WHERE created_at >= date('now', 'start of month')${tt}`
+             WHERE created_at >= CAST(date_trunc('month', CURRENT_DATE) AS DATE)${tt}`
         );
 
         // Expansão: contratos atualizados com valor maior este mês
         const expansao = await dbGet(
             `SELECT ${M} as valor FROM contratos
-             WHERE updated_at >= date('now', 'start of month')
+             WHERE updated_at >= CAST(date_trunc('month', CURRENT_DATE) AS DATE)
              AND status = 'Ativo'${tt}`
         );
 
@@ -227,11 +227,11 @@ class ContratoManager {
     async getReceitaHistorico(meses = 12) {
         const M = `COALESCE(SUM(${Valor.sqlMensal()}),0)`;
         return dbAll(
-            `SELECT strftime('%Y-%m', created_at) as mes,
+            `SELECT TO_CHAR(CAST(NULLIF(CAST(created_at AS TEXT), '') AS TIMESTAMP), 'YYYY-MM') as mes,
                     COUNT(*) as novos_contratos,
                     ${M} as mrr_novo
              FROM contratos
-             WHERE created_at >= date('now', '-${meses} months')
+             WHERE created_at >= CAST(CURRENT_DATE - INTERVAL '${parseInt(meses, 10)} months' AS DATE)
              GROUP BY mes ORDER BY mes ASC`
         );
     }
@@ -243,7 +243,7 @@ class ContratoManager {
              LEFT JOIN clientes c ON ct.cliente_id = c.id
              WHERE ct.status = 'Ativo'
                AND ct.data_fim IS NOT NULL
-               AND date(ct.data_fim) <= date('now', '+60 days')
+               AND CAST(NULLIF(CAST(ct.data_fim AS TEXT), '') AS DATE) <= CAST(CURRENT_DATE + INTERVAL '60 days' AS DATE)
              ORDER BY ct.data_fim ASC`
         );
     }
@@ -259,7 +259,7 @@ class ContratoManager {
              LEFT JOIN clientes c ON ct.cliente_id = c.id
              WHERE ct.status = 'Ativo'
                AND ct.data_fim IS NOT NULL
-               AND date(ct.data_fim) BETWEEN date('now') AND date('now', '+30 days')
+               AND CAST(NULLIF(CAST(ct.data_fim AS TEXT), '') AS DATE) BETWEEN CURRENT_DATE AND CAST(CURRENT_DATE + INTERVAL '30 days' AS DATE)
              ORDER BY ct.data_fim ASC`
         );
     }
@@ -272,7 +272,7 @@ class ContratoManager {
              WHERE ct.status = 'Ativo'
                AND ct.renovacao_automatica = 0
                AND ct.data_fim IS NOT NULL
-               AND date(ct.data_fim) BETWEEN date('now') AND date('now', '+60 days')
+               AND CAST(NULLIF(CAST(ct.data_fim AS TEXT), '') AS DATE) BETWEEN CURRENT_DATE AND CAST(CURRENT_DATE + INTERVAL '60 days' AS DATE)
              ORDER BY ct.data_fim ASC`
         );
     }
@@ -287,7 +287,7 @@ class ContratoManager {
              WHERE status = 'Ativo'
                AND renovacao_automatica = 1
                AND data_fim IS NOT NULL
-               AND date(data_fim) < date('now')`
+               AND CAST(NULLIF(CAST(data_fim AS TEXT), '') AS DATE) < CURRENT_DATE`
         );
 
         const results = [];

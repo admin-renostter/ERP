@@ -79,7 +79,7 @@ async function createDSAR({ clienteId, tipo, descricao = null, ip = null }) {
     await dbRun(
         `INSERT INTO dsar_pedidos
          (id, cliente_id, tipo, status, descricao, prazo_legal, recebido_em, ip, created_at, updated_at)
-         VALUES (?, ?, ?, 'pendente', ?, ?, datetime('now'), ?, datetime('now'), datetime('now'))`,
+         VALUES (?, ?, ?, 'pendente', ?, ?, NOW(), ?, NOW(), NOW())`,
         [id, clienteId, tipo, descricao, prazoLegal, ip]
     );
 
@@ -378,9 +378,9 @@ async function recordConsent({ clienteId, tipo, aceito, ip = null, userAgent = n
         await dbRun(
             `UPDATE consentimentos
              SET aceito = ?, ip = ?, user_agent = ?, metodo_coleta = ?, detalhes = ?,
-                 aceito_em = CASE WHEN ? = 1 THEN datetime('now') ELSE aceito_em END,
-                 revogado_em = CASE WHEN ? = 0 AND aceito = 1 THEN datetime('now') ELSE revogado_em END,
-                 updated_at = datetime('now')
+                 aceito_em = CASE WHEN ? = 1 THEN NOW() ELSE aceito_em END,
+                 revogado_em = CASE WHEN ? = 0 AND aceito = 1 THEN NOW() ELSE revogado_em END,
+                 updated_at = NOW()
              WHERE id = ?`,
             [aceito ? 1 : 0, ip, userAgent, metodoColeta, detalhes, aceito ? 1 : 0, aceito ? 1 : 0, existing.id]
         );
@@ -391,7 +391,7 @@ async function recordConsent({ clienteId, tipo, aceito, ip = null, userAgent = n
     await dbRun(
         `INSERT INTO consentimentos
          (id, cliente_id, tipo, aceito, ip, user_agent, metodo_coleta, detalhes, aceito_em, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END, datetime('now'), datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN NOW() ELSE NULL END, NOW(), NOW())`,
         [id, clienteId, tipo, aceito ? 1 : 0, ip, userAgent, metodoColeta, detalhes, aceito ? 1 : 0]
     );
     return { id, created: true };
@@ -431,7 +431,7 @@ async function auditAccess({ userId = null, userRole = null, clienteId = null, a
     await dbRun(
         `INSERT INTO audit_acessos
          (user_id, user_role, cliente_id, acao, entidade, entidade_id, campos_acessados, ip, user_agent, motivo, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
         [
             userId, userRole, clienteId, acao, entidade, entidadeId,
             camposAcessados ? JSON.stringify(camposAcessados) : null,

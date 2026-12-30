@@ -153,9 +153,9 @@ test('servico: o cron escala so PENDING de tier admin com mais de 24h e expira P
     const db = bancoFalso('x');
     resp.run = { changes: 4 };
     assert.deepEqual(await Aprovacoes.escalarVencidas(db), { changes: 4 });
-    assert.equal(chamadas[0].sql, "UPDATE pending_approvals SET status = 'ESCALATED', tier = 'superadmin' WHERE status = 'PENDING' AND tier = 'admin' AND created_at < datetime('now', '-24 hours')");
+    assert.equal(chamadas[0].sql, "UPDATE pending_approvals SET status = 'ESCALATED', tier = 'superadmin' WHERE status = 'PENDING' AND tier = 'admin' AND created_at < NOW() - INTERVAL '24 hours'");
     assert.deepEqual(await Aprovacoes.expirarVencidas(db), { changes: 4 });
-    assert.equal(chamadas[1].sql, "UPDATE pending_approvals SET status = 'EXPIRED' WHERE status IN ('PENDING', 'ESCALATED') AND created_at < datetime('now', '-7 days')");
+    assert.equal(chamadas[1].sql, "UPDATE pending_approvals SET status = 'EXPIRED' WHERE status IN ('PENDING', 'ESCALATED') AND created_at < NOW() - INTERVAL '7 days'");
     assert.equal(chamadas[0].params, undefined);
     assert.equal(chamadas[1].params, undefined);
 });
