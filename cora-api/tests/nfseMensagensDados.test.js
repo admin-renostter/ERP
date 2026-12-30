@@ -12,7 +12,7 @@ const { stub, load } = require('./_stubs');
 // database.js direto: trancado (as rotas e os servicos recebem o banco pelo provedor).
 const acessosDiretos = [];
 const trancado = (nome) => async () => { acessosDiretos.push(nome); throw new Error('database.js acessado direto: ' + nome); };
-stub('database', { dbGet: trancado('dbGet'), dbAll: trancado('dbAll'), dbRun: trancado('dbRun'), close: async () => {}, driver: 'sqlite' });
+stub('database', { dbGet: trancado('dbGet'), dbAll: trancado('dbAll'), dbRun: trancado('dbRun'), close: async () => {}, driver: 'postgres' });
 stub('middleware/authJWT', new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : () => (req, res, next) => next()) }));
 
 const Nfse = load('services/financeiro/nfse');
@@ -31,7 +31,7 @@ function bancoFalso(responde = () => null) {
         chamadas.push({ via, sql: limpo, params });
         return responde(limpo, params, via);
     };
-    return { chamadas, dbGet: anota('dbGet'), dbAll: anota('dbAll'), dbRun: anota('dbRun'), close: async () => {}, driver: 'sqlite' };
+    return { chamadas, dbGet: anota('dbGet'), dbAll: anota('dbAll'), dbRun: anota('dbRun'), close: async () => {}, driver: 'postgres' };
 }
 afterEach(() => { Provedor.restaurarBanco(); acessosDiretos.length = 0; });
 

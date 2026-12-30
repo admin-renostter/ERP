@@ -3,7 +3,7 @@
  * Ponto unico que entrega o banco de dados (Fase 1.3 do plano de melhoria continua).
  *
  * Os servicos passam a pedir o banco aqui em vez de importar database.js direto. Em producao nada muda:
- * por padrao entrega o mesmo banco de database.js (SQLite ou Postgres, conforme DB_DRIVER). Nos testes,
+ * por padrao entrega o mesmo banco de database.js (Postgres). Nos testes,
  * definirBanco() troca por um banco em memoria ou um dublê, sem stub de modulo nem mexer em require.cache.
  *
  * Uso nos servicos (mesma forma de antes, so muda o require):

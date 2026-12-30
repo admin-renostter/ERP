@@ -1,7 +1,7 @@
 'use strict';
 // A producao roda so Postgres (conferido na VPS em 29/12/2026: DB_DRIVER=postgres, 105 tabelas, nenhum
 // arquivo .db). O validador de ambiente precisa recusar o boot em producao com SQLite escolhido de proposito.
-// Sem DB_DRIVER o padrao e postgres (Fase 5.11), que exige a DATABASE_URL. Fora de producao o SQLite segue valendo.
+// Sem DB_DRIVER o padrao e postgres (Fase 5.11), que exige a DATABASE_URL. O driver SQLite foi removido (Fase 5): recusa em qualquer ambiente.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -92,11 +92,45 @@ test('producao com SQLite em maiusculas tambem e recusada, com a mesma mensagem'
     assert.match(r.erros.join('\n'), /só Postgres/);
 });
 
-test('fora de producao o SQLite continua valendo (desenvolvimento e testes)', () => {
-    const r = validar({ NODE_ENV: 'development', DB_DRIVER: 'sqlite' });
-    assert.equal(r.saiu, false);
-    assert.equal(r.retorno.dbDriver, 'sqlite');
-    assert.equal(r.retorno.isProd, false);
+test('fora de producao o SQLite tambem e recusado: o driver foi removido', () => {
+    const r = validar({ NODE_ENV: 'development', DB_DRIVER: 'sqlite', DATABASE_URL: BASE_PROD.DATABASE_URL });
+    assert.equal(r.saiu, true);
+    assert.equal(r.codigo, 1);
+    assert.match(r.erros.join('\n'), /DB_DRIVER=sqlite foi removido/);
+    assert.match(r.erros.join('\n'), /só Postgres/);
+});
+
+test('driver desconhecido continua valendo o aviso em desenvolvimento e o bloqueio em producao', () => {
+    const prod = validar({ ...BASE_PROD, DB_DRIVER: 'mysql' });
+    assert.equal(prod.saiu, true);
+    assert.match(prod.erros.join('\n'), /DB_DRIVER inválido: "mysql" \(válidos: postgres\)/);
+});
+
+// database.js e a ultima barreira: mesmo que o validador seja pulado (script, teste, import direto), um driver
+// que nao seja postgres nao pode abrir outro banco em silencio.
+const { spawnSync } = require('node:child_process');
+function carregarBanco(driver) {
+    const env = { ...process.env, NODE_ENV: 'test' };
+    delete env.DATABASE_URL; delete env.DB_DRIVER;
+    if (driver !== undefined) env.DB_DRIVER = driver;
+    const r = spawnSync(process.execPath, ['-e', "require('./database')"], { cwd: path.join(__dirname, '..'), env, encoding: 'utf8', timeout: 20000 });
+    return { status: r.status, erro: (r.stderr || '') + (r.stdout || '') };
+}
+
+test('database.js recusa DB_DRIVER=sqlite (qualquer caixa) e qualquer outro driver, com a mensagem clara', () => {
+    for (const driver of ['sqlite', 'SQLite', 'mysql']) {
+        const r = carregarBanco(driver);
+        assert.notEqual(r.status, 0, `DB_DRIVER=${driver} deveria falhar`);
+        assert.match(r.erro, /não é suportado: o ERP roda só Postgres/, driver);
+        assert.match(r.erro, new RegExp(`DB_DRIVER="${driver.toLowerCase()}"`), driver);
+    }
+});
+
+test('database.js com DB_DRIVER=postgres ou vazio nao recusa o driver (so o pool e que depende da URL)', () => {
+    for (const driver of ['postgres', undefined]) {
+        const r = carregarBanco(driver);
+        assert.doesNotMatch(r.erro, /não é suportado/, String(driver));
+    }
 });
 
 test('o validador deixa o ambiente do processo como estava (nao vaza variaveis para outros testes)', () => {

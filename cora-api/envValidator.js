@@ -86,7 +86,7 @@ function isSecretReference(value) {
 
 const STRONG_KEY_LENGTH = 32;
 const MIN_JWT_SECRET_LENGTH = 32;
-const VALID_DB_DRIVERS = ['sqlite', 'postgres'];
+const VALID_DB_DRIVERS = ['postgres'];
 
 function validateEnv() {
     const isProd = process.env.NODE_ENV === 'production';
@@ -155,7 +155,7 @@ function validateEnv() {
 
     // ─── 6. DB_DRIVER ───
     let dbDriver = (process.env.DB_DRIVER || 'postgres').toLowerCase();
-    if (!VALID_DB_DRIVERS.includes(dbDriver)) {
+    if (dbDriver !== 'sqlite' && !VALID_DB_DRIVERS.includes(dbDriver)) {
         if (isProd) {
             missing.push(`DB_DRIVER inválido: "${process.env.DB_DRIVER}" (válidos: ${VALID_DB_DRIVERS.join(', ')})`);
         } else {
@@ -165,11 +165,10 @@ function validateEnv() {
         }
     }
 
-    // Producao roda so Postgres (conferido na VPS em 29/12/2026). Subir em producao com SQLite
-    // escolhido de proposito abriria um banco vazio, longe dos dados reais. Sem DB_DRIVER o padrao e postgres.
-    // (Fase 5.11)
-    if (isProd && dbDriver === 'sqlite') {
-        missing.push('DB_DRIVER=sqlite em produção — a produção roda só Postgres. Defina DB_DRIVER=postgres e a DATABASE_URL');
+    // O ERP roda so Postgres (producao conferida na VPS em 29/12/2026) e o driver SQLite foi removido na
+    // Fase 5. Aceitar o valor em silencio abriria um banco vazio, longe dos dados reais, em qualquer ambiente.
+    if (dbDriver === 'sqlite') {
+        missing.push('DB_DRIVER=sqlite foi removido — o ERP roda só Postgres. Defina DB_DRIVER=postgres e a DATABASE_URL');
     }
 
     if (dbDriver === 'postgres') {
