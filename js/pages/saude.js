@@ -32,8 +32,8 @@
   function carregar() {
     var btn = $('saAtualizar'); btn.disabled = true;
     $('saErro').hidden = true;
-    fetch('/api/saude', { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json().then(function (j) { if (!j.success) throw new Error(j.error || 'Falhou (HTTP ' + r.status + ')'); return j.data; }); })
+    Http.get('/api/saude')
+      .then(function (j) { return j.data; })
       .then(desenhar)
       .catch(function (e) { $('saErro').textContent = 'Não consegui carregar: ' + e.message; $('saErro').hidden = false; })
       .then(function () { btn.disabled = false; });

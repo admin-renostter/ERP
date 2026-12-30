@@ -14,7 +14,8 @@ const telas = fs.readdirSync(path.join(RAIZ, 'js', 'pages')).filter((f) => f.end
 const usam = telas.filter((f) => USA_HTTP.test(ler('js/pages/' + f)));
 
 function paginas() {
-    const out = [];
+    // paginas da raiz (verificar, avaliar, forgot-password) tambem carregam telas com Http
+    const out = fs.readdirSync(RAIZ).filter((f) => f.endsWith('.html'));
     for (const d of ['admin', 'tech', 'tecnico', 'portal', 'client']) {
         const dir = path.join(RAIZ, d);
         if (!fs.existsSync(dir)) continue;
@@ -70,6 +71,11 @@ const MIGRADAS = {
     'admin__pmoc.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body\);/, /const m = await Http\.get\(`\/api\/pmoc\/manutencoes\/\$\{id\}`\);/],
     // 5.18 (lote 11): app do tecnico
     'tecnico__index.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', BASE \+ path, opts\.body\);/],
+    // 5.19 (lote 12): telas publicas (sem sessao) e Saude do sistema
+    'saude.js': [/Http\.get\('\/api\/saude'\)\s+\.then\(function \(j\) \{ return j\.data; \}\)\s+\.then\(desenhar\)/],
+    'verificar.js': [/try \{ j = await Http\.post\('\/api\/verificar', corpo, \{ semSessao: true \}\); \}\s+catch \(e\) \{ throw new Error\(\(e\.corpo && e\.corpo\.error\) \|\| \(e\.status === 0 \? e\.message : 'Não foi possível conferir agora\. Tente de novo\.'\)\); \}/],
+    'avaliar.js': [/return Http\.requisitar\(method, '\/api\/avaliar\/' \+ encodeURIComponent\(token\), corpo \|\| null, \{ semSessao: true \}\)\.then\(function \(j\) \{\s+j = j \|\| \{\}; j\.status = 200; return j;\s+\}, function \(e\) \{\s+if \(!e\.status\) throw e;[^\n]*\s+var j = e\.corpo \|\| \{ success: false, error: e\.message \}; j\.status = e\.status; return j;/],
+    'forgot-password.js': [/await Http\.post\('\/api\/auth\/forgot-password', \{ email \}, \{ semSessao: true \}\);\s+\} catch \(e\) \{\s+const msg = e\.corpo && e\.corpo\.error;\s+if \(e\.status === 429\) throw new Error\(msg \|\| 'Muitos pedidos\. Aguarde alguns minutos e tente de novo\.'\);\s+throw new Error\(msg \|\| \(e\.status === 0 \? e\.message : 'Não foi possível enviar agora\. Tente de novo em instantes\.'\)\);/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).

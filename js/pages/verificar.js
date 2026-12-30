@@ -44,9 +44,9 @@
         if (!(window.crypto && crypto.subtle)) throw new Error('Este navegador não calcula o hash do arquivo. Confira só pelo código.');
         corpo.sha256 = hex(await crypto.subtle.digest('SHA-256', await arq.arrayBuffer()));
       }
-      var r = await fetch('/api/verificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), cache: 'no-store' });
-      var j = await r.json().catch(function () { return {}; });
-      if (!r.ok || !j.success) throw new Error(j.error || 'Não foi possível conferir agora. Tente de novo.');
+      var j;
+      try { j = await Http.post('/api/verificar', corpo, { semSessao: true }); }
+      catch (e) { throw new Error((e.corpo && e.corpo.error) || (e.status === 0 ? e.message : 'Não foi possível conferir agora. Tente de novo.')); }
       var d = j.data;
       if (!d.autentico) { mostrar('nao', 'Documento não encontrado', [['O que fazer', 'Confira o código digitado ou use o PDF original. Se continuar assim, fale com a Renostter.']]); return; }
       var linhas = [['Concluído em', dataBR(d.concluido_em)], ['Assinaturas', String(d.assinaturas)], ['Trilha de auditoria', d.trilha_integra ? 'íntegra' : 'com divergência: avise a Renostter']];

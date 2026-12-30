@@ -31,9 +31,12 @@
   }
 
   function api(method, corpo) {
-    return fetch('/api/avaliar/' + encodeURIComponent(token), {
-      method: method, headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined,
-    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
+    return Http.requisitar(method, '/api/avaliar/' + encodeURIComponent(token), corpo || null, { semSessao: true }).then(function (j) {
+      j = j || {}; j.status = 200; return j;
+    }, function (e) {
+      if (!e.status) throw e; // sem conexao: quem chamou mostra "Sem conexao"
+      var j = e.corpo || { success: false, error: e.message }; j.status = e.status; return j;
+    });
   }
 
   if (!token) { fim('Link incompleto', 'Abra o link exatamente como chegou no seu e-mail.'); return; }

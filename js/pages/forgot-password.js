@@ -59,14 +59,13 @@
             // A resposta é sempre a mesma, exista ou não a conta (não revela cadastros).
             setLoading('btnRequest', true, 'Enviando...');
             try {
-                const res = await fetch('/api/auth/forgot-password', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email }),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (res.status === 429) throw new Error(data.error || 'Muitos pedidos. Aguarde alguns minutos e tente de novo.');
-                if (!res.ok) throw new Error(data.error || 'Não foi possível enviar agora. Tente de novo em instantes.');
+                try {
+                    await Http.post('/api/auth/forgot-password', { email }, { semSessao: true });
+                } catch (e) {
+                    const msg = e.corpo && e.corpo.error;
+                    if (e.status === 429) throw new Error(msg || 'Muitos pedidos. Aguarde alguns minutos e tente de novo.');
+                    throw new Error(msg || (e.status === 0 ? e.message : 'Não foi possível enviar agora. Tente de novo em instantes.'));
+                }
                 document.getElementById('sentEmailLabel').textContent = email;
                 showStep(2);
                 toast(isResend ? 'Pedido reenviado' : 'Pedido recebido', 'Se o e-mail estiver cadastrado, o link chega em instantes.', 'success');
