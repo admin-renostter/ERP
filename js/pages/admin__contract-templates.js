@@ -53,17 +53,9 @@ async function load() {
     try {
         // Inicializa como array vazio para evitar erro de .filter(undefined)
         templates = [];
-        const r = await fetch(API, { headers: authHeader() });
-        const d = await r.json();
-        if (d && Array.isArray(d.data)) {
-            templates = d.data;
-        } else if (d && d.error) {
-            console.warn('[Templates] API error:', d.error);
-            toast('Aviso: ' + d.error, 'error');
-        } else if (!r.ok) {
-            console.warn('[Templates] HTTP ' + r.status);
-            toast('Servidor retornou ' + r.status, 'error');
-        }
+        // o Http devolve o erro do servidor (ou de rede) como excecao: cai no catch abaixo
+        const d = await Http.get(API);
+        if (d && Array.isArray(d.data)) templates = d.data;
         render();
     } catch (e) {
         console.error('[Templates] load error:', e);
@@ -72,11 +64,6 @@ async function load() {
         templates = [];
         render();
     }
-}
-
-function authHeader() {
-    const token = sessionStorage.getItem('rcrm_token') || '';
-    return token ? { 'Authorization': `Bearer ${token}` } : {};
 }
 
 function render() {
@@ -184,12 +171,7 @@ async function detectVars() {
         return;
     }
     try {
-        const r = await fetch(`${API}/extract-vars`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeader() },
-            body: JSON.stringify({ html }),
-        });
-        const d = await r.json();
+        const d = await Http.post(`${API}/extract-vars`, { html });
         const vars = d.variables || [];
         if (vars.length === 0) {
             document.getElementById('varsList').innerHTML = '<em style="color: var(--text-muted)">Nenhuma variável detectada.</em>';
@@ -231,22 +213,8 @@ async function saveTemplate() {
     }
 
     try {
-        let r;
-        if (currentEdit) {
-            r = await fetch(`${API}/${currentEdit}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', ...authHeader() },
-                body: JSON.stringify(data),
-            });
-        } else {
-            r = await fetch(API, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authHeader() },
-                body: JSON.stringify(data),
-            });
-        }
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error || 'Erro');
+        if (currentEdit) await Http.put(`${API}/${currentEdit}`, data);
+        else await Http.post(API, data);
         toast(currentEdit ? 'Template atualizado!' : 'Template criado!', 'success');
         closeModal();
         await load();
@@ -258,13 +226,7 @@ async function saveTemplate() {
 async function duplicate(id) {
     if (!confirm('Duplicar este template?')) return;
     try {
-        const r = await fetch(`${API}/${id}/duplicate`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeader() },
-            body: JSON.stringify({}),
-        });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error);
+        const d = await Http.post(`${API}/${id}/duplicate`, {});
         toast('Duplicado: ' + d.template.slug, 'success');
         await load();
     } catch (e) {
@@ -275,8 +237,7 @@ async function duplicate(id) {
 async function remove(id) {
     if (!confirm('Desativar este template? (soft delete)')) return;
     try {
-        const r = await fetch(`${API}/${id}`, { method: 'DELETE', headers: authHeader() });
-        if (!r.ok) { const d = await r.json(); throw new Error(d.error); }
+        await Http.del(`${API}/${id}`);
         toast('Template desativado', 'success');
         await load();
     } catch (e) {
@@ -311,8 +272,7 @@ function closeGerarModal() {
 
 async function loadGerarClientes() {
     try {
-        const r = await fetch('/api/clientes?limit=200', { headers: authHeader() });
-        const d = await r.json();
+        const d = await Http.get('/api/clientes?limit=200');
         _gerarClientes = Array.isArray(d.data) ? d.data : [];
         const sel = document.getElementById('ger-cliente');
         sel.innerHTML = '<option value="">Selecione...</option>' +
@@ -324,8 +284,7 @@ async function loadGerarClientes() {
 
 async function loadGerarContratos() {
     try {
-        const r = await fetch('/api/contratos?limit=100', { headers: authHeader() });
-        const d = await r.json();
+        const d = await Http.get('/api/contratos?limit=100');
         _gerarContratos = Array.isArray(d.data) ? d.data : [];
         const sel = document.getElementById('ger-contrato');
         sel.innerHTML = '<option value="">Sem contrato vinculado</option>' +
@@ -371,19 +330,14 @@ async function submitGerar() {
     btn.textContent = '⏳ Gerando...';
 
     try {
-        const r = await fetch(`${API}/gerar`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeader() },
-            body: JSON.stringify({
-                template_id: _gerarTemplateId,
-                cliente_id: clienteId,
-                contrato_id: document.getElementById('ger-contrato').value || null,
-                enviar_autentique: enviarAutentique,
-                signers: signers,
-            }),
-        });
-        const d = await r.json();
-        if (!r.ok || !d.success) throw new Error(d.error || 'Erro ao gerar');
+        // gerar pode enviar o documento ao Autentique: 90 s antes de desistir
+        const d = await Http.post(`${API}/gerar`, {
+            template_id: _gerarTemplateId,
+            cliente_id: clienteId,
+            contrato_id: document.getElementById('ger-contrato').value || null,
+            enviar_autentique: enviarAutentique,
+            signers: signers,
+        }, { tempoMs: 90000 });
 
         // Mostrar resultado
         const resultDiv = document.getElementById('ger-result');
@@ -413,9 +367,7 @@ async function openGeradosModal() {
     const list = document.getElementById('gerados-list');
     list.innerHTML = '<p style="text-align:center;color:var(--text-muted)">Carregando...</p>';
     try {
-        const r = await fetch(`${API}/contratos-gerados?limit=50`, { headers: authHeader() });
-        const d = await r.json();
-        if (!d.success) throw new Error(d.error);
+        const d = await Http.get(`${API}/contratos-gerados?limit=50`);
         const items = d.data || [];
         if (items.length === 0) {
             list.innerHTML = '<p style="text-align:center;padding:32px;color:var(--text-muted)">Nenhum contrato gerado ainda. Clique em "Gerar Contrato" em um template para começar.</p>';
@@ -465,14 +417,9 @@ async function openGeradosModal() {
 
 async function syncStatus(id) {
     try {
-        const r = await fetch(`${API}/contratos-gerados/${id}/status`, { headers: authHeader() });
-        const d = await r.json();
-        if (d.success) {
-            toast(`Status sincronizado: ${d.status}`, 'success');
-            openGeradosModal(); // refresh
-        } else {
-            toast('Erro: ' + d.error, 'error');
-        }
+        const d = await Http.get(`${API}/contratos-gerados/${id}/status`);
+        toast(`Status sincronizado: ${d.status}`, 'success');
+        openGeradosModal(); // refresh
     } catch (e) {
         toast('Erro: ' + e.message, 'error');
     }
@@ -481,8 +428,7 @@ async function syncStatus(id) {
 async function seedDefaults() {
     if (!confirm('Importar templates padrão (manutenção, PMOC)? Templates já existentes não serão sobrescritos.')) return;
     try {
-        const r = await fetch(`${API}/seed`, { method: 'POST', headers: authHeader() });
-        const d = await r.json();
+        const d = await Http.post(`${API}/seed`, {}, { tempoMs: 60000 });
         toast(`${d.results.filter(x => x.status === 'criado').length} templates criados`, 'success');
         await load();
     } catch (e) {
@@ -516,17 +462,8 @@ async function openPreview(id) {
     w.document.close();
 
     try {
-        const r = await fetch(`${API}/${id}/render`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeader() },
-            body: JSON.stringify({ data: sample }),
-        });
-        const d = await r.json();
-        if (d.success) {
-            w.document.getElementById('content').innerHTML = d.html;
-        } else {
-            w.document.getElementById('content').innerHTML = 'Erro: ' + d.error;
-        }
+        const d = await Http.post(`${API}/${id}/render`, { data: sample });
+        w.document.getElementById('content').innerHTML = d.html;
     } catch (e) {
         w.document.getElementById('content').innerHTML = 'Erro: ' + e.message;
     }
