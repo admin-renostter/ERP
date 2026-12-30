@@ -68,7 +68,8 @@ const MIGRADAS = {
     'admin__rh-vagas.js': [/return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, /const data = await Http\.get\('\/api\/rh\/equipe'\);/],
     // 5.17 (lote 10): ficha do cliente e PMOC
     'admin__cliente.js': [/return Http\.get\(url\)\.then\(function \(j\) \{ return j\.data; \}\);/, /Http\.post\('\/api\/ficha\/implantacao\/' \+ encodeURIComponent\(b\.getAttribute\('data-passo'\)\), \{ acao: acao, nota: nota \}\)/],
-    'admin__pmoc.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body\);/, /const m = await Http\.get\(`\/api\/pmoc\/manutencoes\/\$\{id\}`\);/],
+    'admin__pmoc.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body\);/],
+    'admin__pmoc-agenda.js': [/const m = await Http\.get\(`\/api\/pmoc\/manutencoes\/\$\{id\}`\);/],
     // 5.18 (lote 11): app do tecnico
     'tecnico__index.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', BASE \+ path, opts\.body\);/],
     // 5.19 (lote 12): telas publicas (sem sessao) e Saude do sistema
