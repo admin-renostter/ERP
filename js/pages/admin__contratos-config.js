@@ -22,23 +22,17 @@
   }
 
   async function api(caminho, opts = {}) {
-    const ctrl = new AbortController();
-    const tm = setTimeout(() => ctrl.abort(), LIMITE_MS);
-    let r;
     try {
-      r = await fetch(API + caminho, { ...opts, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+      const j = await Http.requisitar(opts.method || 'GET', API + caminho, opts.body, { tempoMs: LIMITE_MS });
+      return j.data;
     } catch (e) {
-      throw new Error(e.name === 'AbortError' ? 'O servidor demorou mais de 20 segundos. Tente de novo.' : 'Sem conexão com o servidor.');
-    } finally { clearTimeout(tm); }
-    let j = {};
-    try { j = await r.json(); } catch { /* sem corpo */ }
-    if (r.status === 401) {
-      mostrarErroGeral('Sua sessão expirou. <a href="/crm/" style="color:inherit;font-weight:700">Entrar de novo</a>');
-      throw new Error('Sessão expirada.');
+      if (e.status === 401) {
+        mostrarErroGeral('Sua sessão expirou. <a href="/crm/" style="color:inherit;font-weight:700">Entrar de novo</a>');
+        throw new Error('Sessão expirada.');
+      }
+      if (e.status === 403 && !(e.corpo && e.corpo.code)) throw new Error('Seu acesso não permite esta ação.');
+      throw e;
     }
-    if (r.status === 403 && !j.code) throw new Error('Seu acesso não permite esta ação.');
-    if (!r.ok || j.success === false) throw new Error(j.error || 'Erro ' + r.status);
-    return j.data;
   }
 
   function mostrarErroGeral(html) { const e = $('erroGeral'); e.innerHTML = html; e.hidden = false; }

@@ -18,16 +18,14 @@ function showToast(msg, type = 'success') {
 }
 
 async function api(path, opts = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
-  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-  const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `HTTP ${res.status}`);
-    err.code = data.code; err.status = res.status; err.data = data;
-    throw err;
+  // O token legado (localStorage "jwt") continua valendo quando existe; sem ele o Http usa a sessao.
+  const cabecalhos = Object.assign({}, opts.headers || {}, authToken ? { Authorization: `Bearer ${authToken}` } : {});
+  try {
+    return await Http.requisitar(opts.method || 'GET', `${API_BASE}${path}`, opts.body, { cabecalhos });
+  } catch (e) {
+    e.data = e.corpo || {};
+    throw e;
   }
-  return data;
 }
 
 // ════════════════════════════════════════════════════════════════
