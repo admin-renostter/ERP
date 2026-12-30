@@ -22,7 +22,31 @@ const MIGRADOS = {
         /cabecalhos: proprio, semSessao: true/, /root\.Http\.get\(url, op\)/, /root\.Http\.post\(url, corpo === undefined \? \{\} : corpo, op\)/,
         /st >= 400 && st < 500 && st !== 401 && j\.error/, /motivo: st === 401 \? 'sem sessão' : 'HTTP ' \+ st/, /apiStaff: apiStaff/,
     ],
+    // lote 20
+    'js/approval-banner.js': [
+        /if \(typeof Http === 'undefined'\) return null;/, /Http\.get\(buildUrl\('\/api\/approvals\/count'\), \{/, /cabecalhos: \{/,
+        /return json && json\.success \? json\.count : null;/,
+    ],
+    'js/approval-flow.js': [
+        /if \(typeof Http === 'undefined'\) return null;/, /Http\.get\(url, \{ cabecalhos: buildHeaders\(\) \}\)/,
+        /if \(typeof Http === 'undefined'\) throw new Error\('Camada Http indisponível'\);/, /Http\.post\(`\$\{getApiBase\(\)\}\/api\/approvals`, \{/,
+        /\}, \{ cabecalhos: buildHeaders\(\) \}\);/, /!json \|\| !json\.success \|\| !Array\.isArray\(json\.data\)/,
+    ],
+    'js/cora_integration.js': [
+        /Http\.requisitar\(method, `\$\{CORA_API_URL\}\$\{path\}`, body, \{ cabecalhos \}\)/, /error\.code = corpo\.code;/, /error\.errors = corpo\.errors \|\| \[\];/,
+        /error\.status === 0/, /Camada Http indisponível \(js\/http\.js não carregado\)/,
+    ],
+    'js/assinatura-popup.js': [
+        /Http\.requisitar\(metodo, '\/api\/assinaturas' \+ caminho, corpo === undefined \? null : corpo\)/, /return j \? j\.data : undefined;/,
+        /Http\.baixar\('\/api\/assinaturas\/' \+ encodeURIComponent\(id\) \+ '\/pdf'\)/, /Http\.baixar\('\/api\/assinaturas\/' \+ encodeURIComponent\(id\) \+ '\/contrato'\)/,
+        /if \(aba\) aba\.close\(\); throw e;/, /abrirContrato: abrirContrato/,
+    ],
+    'js/assinatura-aviso.js': [
+        /if \(typeof Http === 'undefined'\) return Promise\.resolve\(\[\]\);/, /Http\.get\('\/api\/assinaturas\/pendentes'\)/, /carregarJs\(base \+ 'assinatura-popup\.js\?v=20261230'\)/,
+    ],
 };
+// carregado por outro script (js/ia-menu.js), nao por tag nas paginas
+const SEM_TAG = new Set(['js/assinatura-aviso.js']);
 
 for (const [rel, travas] of Object.entries(MIGRADOS)) {
     test(`${rel}: sem fetch direto, tudo pelo Http`, () => {
@@ -32,7 +56,7 @@ for (const [rel, travas] of Object.entries(MIGRADOS)) {
         for (const re of travas) assert.ok(re.test(src), `${rel} perdeu: ${re}`);
     });
 
-    test(`${rel}: toda pagina que carrega o helper carrega o js/http.js`, () => {
+    test(`${rel}: toda pagina que carrega o helper carrega o js/http.js`, { skip: SEM_TAG.has(rel) && 'carregado pelo js/ia-menu.js' }, () => {
         const nome = path.basename(rel);
         const pastas = ['.', 'admin', 'tech', 'tecnico', 'portal', 'client'];
         const paginas = [];
@@ -50,3 +74,24 @@ for (const [rel, travas] of Object.entries(MIGRADOS)) {
         }
     });
 }
+
+// js/assinatura-aviso.js entra nas paginas pelo js/ia-menu.js: o menu injeta o script com ?v e toda pagina com o menu tem o Http
+test('js/ia-menu.js injeta o assinatura-aviso.js com ?v=20261230', () => {
+    assert.ok(/\+ 'assinatura-aviso\.js\?v=20261230';/.test(ler('js/ia-menu.js')), 'ia-menu.js perdeu o ?v=20261230 do aviso de assinatura');
+});
+
+test('toda pagina que carrega o js/ia-menu.js carrega tambem o js/http.js (o aviso de assinatura depende dele)', () => {
+    const pastas = ['.', 'admin', 'tech', 'tecnico', 'portal', 'client'];
+    const comMenu = [];
+    for (const pasta of pastas) {
+        const dir = path.join(RAIZ, pasta);
+        if (!fs.existsSync(dir)) continue;
+        for (const f of fs.readdirSync(dir)) {
+            if (!f.endsWith('.html')) continue;
+            const html = fs.readFileSync(path.join(dir, f), 'utf8');
+            if (/js\/ia-menu\.js/.test(html)) comMenu.push([path.join(pasta, f), html]);
+        }
+    }
+    assert.ok(comMenu.length >= 1, 'nenhuma pagina carrega o ia-menu.js');
+    for (const [rel, html] of comMenu) assert.ok(/js\/http\.js/.test(html), `${rel} carrega o ia-menu.js mas nao o js/http.js`);
+});

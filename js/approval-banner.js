@@ -47,16 +47,15 @@
             const canSee = ['admin', 'superadmin', 'financeiro'].includes(session.role);
             if (!canSee) return null;
 
-            const res = await fetch(buildUrl('/api/approvals/count'), {
-                headers: {
+            if (typeof Http === 'undefined') return null;
+            const json = await Http.get(buildUrl('/api/approvals/count'), {
+                cabecalhos: {
                     'X-User-Id': session.userId || '',
                     'X-User-Name': session.name || '',
                     'X-User-Role': session.role || ''
                 }
             });
-            if (!res.ok) return null;
-            const json = await res.json();
-            return json.success ? json.count : null;
+            return json && json.success ? json.count : null;
         } catch {
             return null;
         }

@@ -4,14 +4,8 @@
 (function () {
   'use strict';
   function api(metodo, caminho, corpo) {
-    var opt = { method: metodo, headers: { Accept: 'application/json' } };
-    if (corpo !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(corpo); }
-    return fetch('/api/assinaturas' + caminho, opt).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok || j.success === false) throw new Error(j.error || ('Falhou (HTTP ' + r.status + ')'));
-        return j.data;
-      });
-    });
+    return Http.requisitar(metodo, '/api/assinaturas' + caminho, corpo === undefined ? null : corpo)
+      .then(function (j) { return j ? j.data : undefined; });
   }
   function el(tag, cls, texto) {
     var e = document.createElement(tag);
@@ -42,28 +36,23 @@
   }
 
   function baixarPdf(id, nome) {
-    return fetch('/api/assinaturas/' + encodeURIComponent(id) + '/pdf').then(function (r) {
-      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'Não consegui baixar o PDF.'); });
-      return r.blob();
-    }).then(function (blob) {
+    return Http.baixar('/api/assinaturas/' + encodeURIComponent(id) + '/pdf').then(function (arq) {
       var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(arq.blob);
       a.download = (nome || 'documento') + '-assinado.pdf';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-    });
+    }, function (e) { throw new Error((e && e.message) || 'Não consegui baixar o PDF.'); });
   }
 
   function abrirContrato(id) {
     var aba = window.open('', '_blank');
-    return fetch('/api/assinaturas/' + encodeURIComponent(id) + '/contrato').then(function (r) {
-      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'Não consegui abrir o contrato.'); });
-      return r.blob();
-    }).then(function (blob) {
-      var url = URL.createObjectURL(blob);
+    return Http.baixar('/api/assinaturas/' + encodeURIComponent(id) + '/contrato').then(function (arq) {
+      var url = URL.createObjectURL(arq.blob);
       if (aba) aba.location.href = url; else window.open(url, '_blank');
       setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-    }).catch(function (e) { if (aba) aba.close(); throw e; });
+    }, function (e) { throw new Error((e && e.message) || 'Não consegui abrir o contrato.'); })
+      .catch(function (e) { if (aba) aba.close(); throw e; });
   }
 
   function abrir(id, opcoes) {
@@ -209,5 +198,5 @@
     carregar();
   }
 
-  window.AssinaturaPopup = { abrir: abrir, api: api, baixarPdf: baixarPdf, dataBR: dataBR };
+  window.AssinaturaPopup = { abrir: abrir, api: api, baixarPdf: baixarPdf, abrirContrato: abrirContrato, dataBR: dataBR };
 })();

@@ -26,11 +26,11 @@
     if (!document.querySelector('link[href$="assinatura.css"]')) {
       var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = css; document.head.appendChild(l);
     }
-    return window.AssinaturaPopup ? Promise.resolve() : carregarJs(base + 'assinatura-popup.js');
+    return window.AssinaturaPopup ? Promise.resolve() : carregarJs(base + 'assinatura-popup.js?v=20261230');
   }
   function pendentes() {
-    return fetch('/api/assinaturas/pendentes', { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.ok ? r.json() : null; })
+    if (typeof Http === 'undefined') return Promise.resolve([]);
+    return Http.get('/api/assinaturas/pendentes')
       .then(function (j) { return (j && j.data) || []; })
       .catch(function () { return []; });
   }

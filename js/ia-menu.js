@@ -155,7 +155,7 @@
     }
     var este = document.querySelector('script[src*="ia-menu.js"]');
     var el = document.createElement('script');
-    el.src = (este ? este.src.replace(/ia-menu\.js.*$/, '') : '../js/') + 'assinatura-aviso.js';
+    el.src = (este ? este.src.replace(/ia-menu\.js.*$/, '') : '../js/') + 'assinatura-aviso.js?v=20261230';
     document.head.appendChild(el);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', colocar); else colocar();

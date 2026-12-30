@@ -89,10 +89,9 @@
     async function findPendingByTicketClient(ticketId, clientId) {
         try {
             const url = `${getApiBase()}/api/approvals?clientId=${encodeURIComponent(clientId)}&status=PENDING&limit=20`;
-            const res = await fetch(url, { headers: buildHeaders() });
-            if (!res.ok) return null;
-            const json = await res.json();
-            if (!json.success || !Array.isArray(json.data)) return null;
+            if (typeof Http === 'undefined') return null;
+            const json = await Http.get(url, { cabecalhos: buildHeaders() });
+            if (!json || !json.success || !Array.isArray(json.data)) return null;
             // Filtra por ticket_id (mais preciso) ou retorna o mais recente
             const matches = json.data.filter(a =>
                 (a.ticket_id === ticketId || a.client_id === clientId) &&
@@ -143,25 +142,13 @@
 
         // Cria na API
         try {
-            const res = await fetch(`${getApiBase()}/api/approvals`, {
-                method: 'POST',
-                headers: buildHeaders(),
-                body: JSON.stringify({
-                    ticketId,
-                    clientId,
-                    value: numValue,
-                    reason: reason || `Aprovação solicitada pelo sistema — Chamado ${ticketId || ''}`
-                })
-            });
-
-            if (!res.ok) {
-                const errText = await res.text().catch(() => '');
-                throw new Error(`HTTP ${res.status}: ${errText.substring(0, 200)}`);
-            }
-            const json = await res.json();
-            if (!json.success) {
-                throw new Error(json.error || 'Falha desconhecida');
-            }
+            if (typeof Http === 'undefined') throw new Error('Camada Http indisponível');
+            const json = await Http.post(`${getApiBase()}/api/approvals`, {
+                ticketId,
+                clientId,
+                value: numValue,
+                reason: reason || `Aprovação solicitada pelo sistema — Chamado ${ticketId || ''}`
+            }, { cabecalhos: buildHeaders() });
 
             return {
                 status: 'created',
