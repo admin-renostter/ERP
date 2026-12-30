@@ -177,3 +177,49 @@ T('estoque PG: devolver pendentes — chamado de outra empresa e perfil sem aces
     await assert.rejects(Estoque.devolverPendentes(db, { ...tec, tenantId: 'tnt_outra' }, 'ch_es2'), (e) => e.status === 404);
     await assert.rejects(Estoque.devolverPendentes(db, { ...tec, papel: 'cliente' }, 'ch_es2'), (e) => e.status === 403);
 });
+
+// ---- opcoes do servico usadas pelo app do tecnico (precoUnitario, extras, antesDeGravar) ----
+T('estoque PG: precoUnitario e extras entram no registro, mas o que e do servico nao se sobrescreve', async () => {
+    await criarPeca('pgapp1', 5, { costPrice: 10 });
+    const r = await Estoque.movimentar(db, tec, saida('pgapp1', {
+        quantidade: 2, precoUnitario: 45, motivo: 'Pelo app',
+        extras: { origem: 'app-tecnico', ticketNum: 9201, technicianId: 'u_es1', technicianName: 'Téc', id: 'sm_hack', quantity: 999, balanceAfter: 999, type: 'entrada', createdBy: 'outro' },
+    }));
+    const m = r.movimentacao;
+    assert.equal(m.unitPrice, 45); assert.equal(m.origem, 'app-tecnico'); assert.equal(m.ticketNum, 9201);
+    assert.equal(m.technicianId, 'u_es1'); assert.equal(m.technicianName, 'Téc'); assert.equal(m.notes, 'Pelo app');
+    assert.notEqual(m.id, 'sm_hack'); assert.equal(m.quantity, -2); assert.equal(m.balanceAfter, 3);
+    assert.equal(m.type, 'saida'); assert.equal(m.createdBy, 'u_es1');
+    assert.equal(await saldoDe('pgapp1'), 3);
+    // sem precoUnitario, a saida de chamado continua usando o custo da peca
+    const r2 = await Estoque.movimentar(db, tec, saida('pgapp1'));
+    assert.equal(r2.movimentacao.unitPrice, 10);
+});
+
+T('estoque PG: antesDeGravar roda dentro da transacao; se falhar nada fica gravado; pedido repetido nao roda de novo', async () => {
+    await criarPeca('pgapp2', 5);
+    await db.dbRun(`INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por) VALUES (?, 'purchase_orders', 'po_pgapp2', ?::jsonb, 't', 't')`,
+        [tenant, JSON.stringify({ id: 'po_pgapp2', recebido: 0 })]);
+    const marca = (v) => async (tx) => {
+        await tx.dbRun(`UPDATE erp_colecoes SET dados = jsonb_set(dados, '{recebido}', to_jsonb(?::int)) WHERE tenant_id = ? AND colecao = 'purchase_orders' AND id = 'po_pgapp2'`, [v, tenant]);
+    };
+    const recebido = async () => Number((await db.dbGet(
+        `SELECT dados->>'recebido' AS r FROM erp_colecoes WHERE tenant_id = ? AND colecao = 'purchase_orders' AND id = 'po_pgapp2'`, [tenant])).r);
+    const entrada = (extra = {}) => ({ produtoId: 'pgapp2', tipo: 'entrada', quantidade: 2, origem: { tipo: 'compra', id: 'po_pgapp2' }, uid: uid(), ...extra });
+
+    // 1) o gancho grava e depois falha: nem o pedido de compra, nem o saldo, nem o historico mudam
+    await assert.rejects(Estoque.movimentar(db, adm, entrada({ antesDeGravar: async (tx) => { await marca(7)(tx); throw new Error('gancho falhou'); } })), /gancho falhou/);
+    assert.equal(await saldoDe('pgapp2'), 5); assert.equal(await recebido(), 0); assert.equal(await contarMov('pgapp2'), 0);
+
+    // 2) gancho ok: pedido, saldo e historico entram juntos
+    const pedido = entrada({ antesDeGravar: marca(2) });
+    const r = await Estoque.movimentar(db, adm, pedido);
+    assert.equal(r.repetido, false);
+    assert.equal(await saldoDe('pgapp2'), 7); assert.equal(await recebido(), 2); assert.equal(await contarMov('pgapp2'), 1);
+
+    // 3) o mesmo pedido de novo: devolve o resultado anterior, nao mexe no saldo e nao roda o gancho
+    let rodou = 0;
+    const r2 = await Estoque.movimentar(db, adm, { ...pedido, antesDeGravar: async () => { rodou++; } });
+    assert.equal(r2.repetido, true); assert.equal(rodou, 0);
+    assert.equal(await saldoDe('pgapp2'), 7); assert.equal(await contarMov('pgapp2'), 1);
+});

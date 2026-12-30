@@ -68,12 +68,30 @@ function validar(p) {
     return { tipo, origemTipo, origemId, quantidade: arredondar(q), motivo };
 }
 
+// Campos que quem chama pode acrescentar ao registro (o app do tecnico, por exemplo). O resto do registro
+// (id, peca, tipo, quantidade, saldos, data e autor) e sempre do servico e nao se sobrescreve.
+const EXTRAS_PERMITIDOS = ['origem', 'ticketNum', 'technicianId', 'technicianName', 'supplierName', 'purchaseOrderId'];
+function extrasPermitidos(extras) {
+    const o = {};
+    if (extras && typeof extras === 'object') {
+        for (const k of EXTRAS_PERMITIDOS) if (extras[k] !== undefined) o[k] = extras[k];
+    }
+    return o;
+}
+
 const idDaMovimentacao = (tenant, usuarioId, uid) =>
     'sm_' + crypto.createHash('sha256').update(`${tenant}:${usuarioId}:${uid}`).digest('hex').slice(0, 24);
 
 /**
  * Movimenta o estoque de uma peca. `ctx` = { tenantId, usuarioId, nome, papel }.
  * Devolve { movimentacao, saldoAntes, saldoDepois, repetido }.
+ *
+ * Opcoes extras do pedido (todas opcionais):
+ *   - precoUnitario: preco gravado na saida de chamado (padrao: o custo da peca);
+ *   - extras: campos a mais no registro, so os de EXTRAS_PERMITIDOS;
+ *   - antesDeGravar(tx): roda DENTRO da transacao, depois das validacoes e antes de gravar o saldo. Serve para uma
+ *     regra de quem chama valer junto (ex.: dar baixa no pedido de compra). Se lancar erro, nada fica gravado; num
+ *     pedido repetido ela nao roda de novo.
  */
 async function movimentar(db, ctx, pedido) {
     if (!db || typeof db.transacao !== 'function') throw erro(503, 'O estoque no servidor exige o banco PostgreSQL.', 'SEM_TRANSACAO');
@@ -133,11 +151,16 @@ async function movimentar(db, ctx, pedido) {
             createdByName: ctx.nome || '',
         };
         if (v.origemTipo === 'chamado') { mov.ticketId = v.origemId; mov.status = 'pendente'; mov.unitPrice = Number(p.costPrice) || 0; }
+        if (v.origemTipo === 'chamado' && pedido.precoUnitario != null && Number.isFinite(Number(pedido.precoUnitario))) mov.unitPrice = Number(pedido.precoUnitario);
         if (v.tipo === 'entrada') {
             if (pedido.fornecedorId) mov.supplierId = String(pedido.fornecedorId).slice(0, 80);
             if (pedido.notaFiscal) mov.invoiceNumber = String(pedido.notaFiscal).slice(0, 60);
             if (Number.isFinite(Number(pedido.custoUnitario))) mov.unitCost = Number(pedido.custoUnitario);
         }
+        Object.assign(mov, extrasPermitidos(pedido.extras));
+
+        // 4b) regra de quem chama que precisa valer na mesma transacao (ex.: baixa no pedido de compra)
+        if (typeof pedido.antesDeGravar === 'function') await pedido.antesDeGravar(tx);
 
         // 5) grava saldo e historico na mesma transacao: ou os dois, ou nenhum
         await tx.dbRun(
@@ -250,4 +273,4 @@ async function historico(db, ctx, produtoId, { limite = 50 } = {}) {
     };
 }
 
-module.exports = { movimentar, historico, devolverPendentes, validar, exigirPapel, idDaMovimentacao, TIPOS };
+module.exports = { movimentar, historico, devolverPendentes, validar, exigirPapel, idDaMovimentacao, extrasPermitidos, TIPOS };

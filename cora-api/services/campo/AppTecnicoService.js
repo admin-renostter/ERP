@@ -14,6 +14,7 @@
  *  - ponto novo é idempotente por "uid"; pontos imprecisos (> 100 m) ou impossíveis (> 60 m/s) não somam quilômetros.
  */
 const crypto = require('crypto');
+const Estoque = require('../estoque');
 
 const erro = (msg, status, code) => Object.assign(new Error(msg), { status: status || 400 }, code ? { code } : {});
 const UID_RE = /^[A-Za-z0-9_-]{6,64}$/;
@@ -293,15 +294,15 @@ async function limparPontosAntigos(db, dias) {
 }
 
 // ── Estoque pelo app: baixa de peça no chamado e entrada por leitura de código ──────────────
-// O saldo mora em erp_colecoes (coleção "inventory", JSON). A baixa e o lançamento do movimento
-// acontecem num único comando SQL (CTE), então nunca fica saldo baixado sem movimento, nem o contrário.
+// O saldo mora em erp_colecoes (coleção "inventory", JSON). Quem baixa e lança o movimento é o serviço de estoque
+// (services/estoque.js): transação com a peça travada, pedido repetido sem baixar duas vezes e auditoria. Aqui ficam só
+// as regras do app (quantidade inteira, SKU/EAN, conferência do pedido de compra).
 const QTD_MAX = 1000;
 const quantidadeInteira = (v) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n <= 0 || n > QTD_MAX) throw erro(`Quantidade inválida (use um número inteiro de 1 a ${QTD_MAX}).`);
     return n;
 };
-const idMovimento = (ctx, uid) => 'sm_app_' + crypto.createHash('sha256').update(ctx.usuarioId + ':' + uid).digest('hex').slice(0, 16);
 const dadosDe = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 
 async function produtoPorId(db, ctx, id) {
@@ -316,32 +317,15 @@ async function produtoPorId(db, ctx, id) {
 async function baixarPeca(db, ctx, ch, a, em) {
     const qtd = quantidadeInteira(a.quantidade);
     const p = await produtoPorId(db, ctx, a.produtoId);
-    const saldo = Number(p.currentStock) || 0;
-    if (saldo < qtd) throw erro(`Saldo insuficiente de ${p.name || p.sku}: há ${saldo} e você pediu ${qtd}.`, 409);
-    const movId = idMovimento(ctx, a.uid);
     const preco = Number(p.salePrice || p.sellPrice) || 0;
-    const mov = {
-        id: movId, productId: p.id, productName: p.name || p.sku, productSku: p.sku || null,
-        type: 'saida', quantity: -qtd, status: 'pendente', unitPrice: preco,
-        ticketId: ch.id, ticketNum: ch.numero || null, technicianId: ctx.usuarioId, technicianName: ctx.nome || '',
-        notes: `Adicionado pelo app no chamado ${ch.numero || ch.id}`, origem: 'app-tecnico', createdAt: em, createdBy: ctx.usuarioId, createdByName: ctx.nome || '',
-    };
-    const quem = ctx.nome || ctx.usuarioId;
-    const rows = await db.dbAll(
-        `WITH baixa AS (
-            UPDATE erp_colecoes
-               SET dados = jsonb_set(dados, '{currentStock}', to_jsonb(COALESCE((dados->>'currentStock')::numeric, 0) - ?::numeric)),
-                   atualizado_por = ?, atualizado_em = NOW()
-             WHERE tenant_id = ? AND colecao = 'inventory' AND id = ? AND excluido_em IS NULL
-               AND COALESCE((dados->>'currentStock')::numeric, 0) >= ?::numeric
-         RETURNING dados)
-         INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por, criado_em, atualizado_em)
-         SELECT ?, 'stock_movements', ?, ?::jsonb || jsonb_build_object('balanceAfter', (baixa.dados->>'currentStock')::numeric), ?, ?, NOW(), NOW() FROM baixa
-         ON CONFLICT (tenant_id, colecao, id) DO NOTHING
-         RETURNING (dados->>'balanceAfter')::numeric AS saldo`,
-        [qtd, quem, ctx.tenantId, p.id, qtd, ctx.tenantId, movId, JSON.stringify(mov), quem, quem]);
-    if (!rows || !rows.length) throw erro(`Saldo insuficiente de ${p.name || p.sku}. Atualize o estoque e tente de novo.`, 409);
-    return { movimentoId: movId, produto: p.name || p.sku, sku: p.sku || null, quantidade: qtd, saldoApos: Number(rows[0].saldo) };
+    const r = await Estoque.movimentar(db, ctx, {
+        tipo: 'saida', produtoId: p.id, quantidade: qtd, uid: 'app-' + a.uid,
+        origem: { tipo: 'chamado', id: ch.id },
+        motivo: `Adicionado pelo app no chamado ${ch.numero || ch.id}`,
+        precoUnitario: preco,
+        extras: { origem: 'app-tecnico', ticketNum: ch.numero || null, technicianId: ctx.usuarioId, technicianName: ctx.nome || '' },
+    });
+    return { movimentoId: r.movimentacao.id, produto: p.name || p.sku, sku: p.sku || null, quantidade: qtd, saldoApos: r.saldoDepois };
 }
 
 /**
@@ -379,40 +363,32 @@ async function registrarEntrada(db, ctx, body) {
         if (qtd > falta) throw erro(`O pedido espera mais ${falta} un. de ${p.name || p.sku}; você leu ${qtd}.`, 409);
     }
 
-    const movId = idMovimento(ctx, uid);
-    const mov = {
-        id: movId, productId: p.id, productName: p.name || p.sku, productSku: p.sku || null, type: 'entrada', quantity: qtd,
-        supplierId: pedido ? pedido.supplierId || null : null, supplierName: pedido ? pedido.supplierName || null : null, invoiceNumber: nota,
-        unitCost: (indice >= 0 && Number(itens[indice].unitCost)) || Number(p.costPrice) || 0, ticketId: null, ticketNum: null,
-        technicianId: ctx.usuarioId, technicianName: quem, notes: pedido ? `Recebimento do pedido ${pedido.number} (app)` : 'Entrada conferida pelo app',
-        purchaseOrderId: pedido ? pedido.id : null, origem: 'app-tecnico', createdAt: em, createdBy: ctx.usuarioId, createdByName: quem,
-    };
-
-    // se o pedido mudou desde a leitura (outra pessoa recebeu ao mesmo tempo), nada é gravado
-    if (pedido) {
+    // O saldo e o movimento são gravados pelo serviço de estoque; a baixa no pedido de compra entra na MESMA transação:
+    // se uma das duas falhar, nada fica gravado (antes o pedido podia ficar recebido sem o saldo ter entrado).
+    const baixaNoPedido = pedido ? async (tx) => {
         itens[indice].recebido = (Number(itens[indice].recebido) || 0) + qtd;
         const tudo = itens.every((i) => (Number(i.recebido) || 0) >= (Number(i.qty) || 0));
         const novo = Object.assign({}, pedido, { items: itens, status: tudo ? 'recebido' : 'parcial', ultimoRecebimentoEm: em });
-        const r = await db.dbAll(
+        // se o pedido mudou desde a leitura (outra pessoa recebeu ao mesmo tempo), nada é gravado
+        const r = await tx.dbAll(
             `UPDATE erp_colecoes SET dados = ?::jsonb, atualizado_por = ?, atualizado_em = NOW()
               WHERE tenant_id = ? AND colecao = 'purchase_orders' AND id = ? AND dados = ?::jsonb RETURNING id`,
             [JSON.stringify(novo), quem, ctx.tenantId, pedido.id, JSON.stringify(antigo)]);
         if (!r || !r.length) throw erro('O pedido mudou enquanto você lia. Abra o pedido de novo e repita a leitura.', 409);
-    }
-    const rows = await db.dbAll(
-        `WITH entrada AS (
-            UPDATE erp_colecoes
-               SET dados = jsonb_set(dados, '{currentStock}', to_jsonb(COALESCE((dados->>'currentStock')::numeric, 0) + ?::numeric)),
-                   atualizado_por = ?, atualizado_em = NOW()
-             WHERE tenant_id = ? AND colecao = 'inventory' AND id = ? AND excluido_em IS NULL
-         RETURNING dados)
-         INSERT INTO erp_colecoes (tenant_id, colecao, id, dados, criado_por, atualizado_por, criado_em, atualizado_em)
-         SELECT ?, 'stock_movements', ?, ?::jsonb || jsonb_build_object('balanceAfter', (entrada.dados->>'currentStock')::numeric), ?, ?, NOW(), NOW() FROM entrada
-         ON CONFLICT (tenant_id, colecao, id) DO NOTHING
-         RETURNING (dados->>'balanceAfter')::numeric AS saldo`,
-        [qtd, quem, ctx.tenantId, p.id, ctx.tenantId, movId, JSON.stringify(mov), quem, quem]);
-    if (!rows || !rows.length) throw erro('Não foi possível dar entrada nessa peça agora.', 500);
-    const resultado = { ok: true, produto: p.name || p.sku, sku: p.sku || null, quantidade: qtd, saldoApos: Number(rows[0].saldo), pedido: pedido ? pedido.number || pedido.id : null };
+    } : undefined;
+    const custo = (indice >= 0 && Number(itens[indice].unitCost)) || Number(p.costPrice) || 0;
+    const r = await Estoque.movimentar(db, ctx, {
+        tipo: 'entrada', produtoId: p.id, quantidade: qtd, uid: 'app-' + uid,
+        origem: { tipo: 'compra', id: pedido ? pedido.id : '' },
+        motivo: pedido ? `Recebimento do pedido ${pedido.number} (app)` : 'Entrada conferida pelo app',
+        fornecedorId: pedido ? pedido.supplierId || null : null, notaFiscal: nota, custoUnitario: custo,
+        extras: {
+            origem: 'app-tecnico', supplierName: pedido ? pedido.supplierName || null : null, purchaseOrderId: pedido ? pedido.id : null,
+            technicianId: ctx.usuarioId, technicianName: quem,
+        },
+        antesDeGravar: baixaNoPedido,
+    });
+    const resultado = { ok: true, produto: p.name || p.sku, sku: p.sku || null, quantidade: qtd, saldoApos: r.saldoDepois, pedido: pedido ? pedido.number || pedido.id : null };
     await db.dbRun(`INSERT INTO campo_acoes (uid, tenant_id, usuario_id, tipo, chamado_id, resultado) VALUES (?, ?, ?, 'entrada', NULL, ?)`,
         [uid, ctx.tenantId, ctx.usuarioId, JSON.stringify(resultado)]).catch(() => {});
     return resultado;
