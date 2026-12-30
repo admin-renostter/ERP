@@ -207,8 +207,14 @@ router.post('/:id/ativar', requireRole('admin', 'superadmin', 'financeiro'), asy
         await require('./contratos-esteira').previsaoNoCaixa(p, tenant);
         return res.json({ success: true, id: req.params.id, status: p.contrato.status });
     }
-    const r = await contratoManager.ativar(req.params.id);
-    res.json({ success: true, ...r });
+    // Cancelado volta a Ativo pela esteira (com evento na linha do tempo); Ativo e qualquer outro estado dao 409.
+    try {
+        const r = await Esteira.reativarCancelado(db, req.tenantId || 'tnt_default', req.params.id, { id: req.auditInfo?.userId, nome: req.auditInfo?.userName });
+        res.json({ success: true, ...r });
+    } catch (e) {
+        if (e.status) return res.status(e.status).json({ success: false, error: e.message, code: e.code });
+        throw e;
+    }
 }));
 
 /**

@@ -196,3 +196,41 @@ T('Fase D: negócio ganho com proposta ACEITA no CRM: o rascunho nasce dos itens
         Propostas._usarFetch(null);
     }
 });
+
+T('reativarCancelado: so Cancelado volta a Ativo, com evento; Ativo e outros estados dao 409; so a empresa dona', async () => {
+    const r = await Esteira.criarRascunho(db, TN, {
+        cliente_id: 'cli_ok', tipo_contrato: 'pmoc', data_inicio: '2027-01-01',
+        itens: [{ servico: 'manutencao_preventiva', quantidade: 4, preco_unitario: 300 }],
+    }, ANA);
+    // fora de Cancelado nao reativa: rascunho e ativo
+    await assert.rejects(Esteira.reativarCancelado(db, TN, r.id, BIA), { code: 'ESTADO_INVALIDO', status: 409 });
+    await Esteira.submeter(db, TN, r.id, ANA);
+    await Esteira.ativarAssinadoEmPapel(db, TN, r.id, BIA);
+    await assert.rejects(Esteira.reativarCancelado(db, TN, r.id, BIA), { code: 'JA_ATIVO', status: 409, message: 'Contrato já ativo.' });
+
+    await db.dbRun(`UPDATE contratos SET status = 'Cancelado' WHERE id = ?`, [r.id]);
+    await assert.rejects(Esteira.reativarCancelado(db, 'outra_empresa', r.id, BIA), { code: 'NAO_ENCONTRADO', status: 404 });
+    assert.equal((await db.dbGet('SELECT status FROM contratos WHERE id = ?', [r.id])).status, 'Cancelado', 'outra empresa nao mexe');
+
+    const ok = await Esteira.reativarCancelado(db, TN, r.id, BIA);
+    assert.deepEqual(ok, { id: r.id, status: 'Ativo' });
+    assert.equal((await db.dbGet('SELECT status FROM contratos WHERE id = ?', [r.id])).status, 'Ativo');
+    const ev = await db.dbAll(`SELECT tipo, de_status, para_status, usuario_id, usuario_nome, nota FROM contrato_eventos WHERE contrato_id = ? AND tipo = 'reativado'`, [r.id]);
+    assert.equal(ev.length, 1);
+    assert.deepEqual([ev[0].de_status, ev[0].para_status, ev[0].usuario_id, ev[0].usuario_nome], ['Cancelado', 'Ativo', 'usr_bia', 'Bia']);
+});
+
+T('reativarCancelado: duas reativacoes ao mesmo tempo gravam um evento so', async () => {
+    const r = await Esteira.criarRascunho(db, TN, {
+        cliente_id: 'cli_ok', tipo_contrato: 'pmoc', data_inicio: '2027-01-01',
+        itens: [{ servico: 'manutencao_preventiva', quantidade: 2, preco_unitario: 300 }],
+    }, ANA);
+    await Esteira.submeter(db, TN, r.id, ANA);
+    await Esteira.ativarAssinadoEmPapel(db, TN, r.id, BIA);
+    await db.dbRun(`UPDATE contratos SET status = 'Cancelado' WHERE id = ?`, [r.id]);
+    const res = await Promise.allSettled([Esteira.reativarCancelado(db, TN, r.id, ANA), Esteira.reativarCancelado(db, TN, r.id, BIA)]);
+    assert.equal(res.filter((x) => x.status === 'fulfilled').length, 1, 'so uma passa');
+    assert.equal(res.filter((x) => x.status === 'rejected').length, 1);
+    const n = await db.dbGet(`SELECT COUNT(*) AS n FROM contrato_eventos WHERE contrato_id = ? AND tipo = 'reativado'`, [r.id]);
+    assert.equal(Number(n.n), 1);
+});
