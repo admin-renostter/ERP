@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { lerTelaTickets } = require('./_telaTickets');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
@@ -57,7 +58,7 @@ test('Fase 4: certificações, desempenho, equipe, painel do técnico e aviso de
     assert.match(ler('admin/rh-colaborador.html'), /id="modalCert"/);
     assert.match(ler('js/pages/admin__rh-colaboradores.js'), /\/api\/rh\/desempenho\/equipe/);
     assert.match(ler('js/pages/tech__dashboard.js'), /\/api\/rh\/minhas-certificacoes/);
-    const tickets = ler('js/pages/admin__tickets.js');
+    const tickets = lerTelaTickets();
     assert.equal((tickets.match(/await confirmarNrAntesDeAtribuir\(/g) || []).length, 3, 'os 3 pontos de atribuição pedem confirmação');
 });
 

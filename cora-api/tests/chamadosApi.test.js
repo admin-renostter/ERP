@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { lerTelaTickets } = require('./_telaTickets');
 const Api = require('../../js/chamados-api.js');
 require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
@@ -151,7 +152,7 @@ test('tela: o admin carrega o cliente antes da tela, marca a celula com o id e c
     const html = fs.readFileSync(path.join(raiz, 'admin', 'tickets.html'), 'utf8');
     const iApi = html.indexOf('../js/chamados-api.js'), iTela = html.indexOf('../js/pages/admin__tickets.js');
     assert.ok(iApi > 0 && iApi < iTela, 'chamados-api.js precisa vir antes de admin__tickets.js');
-    const js = fs.readFileSync(path.join(raiz, 'js', 'pages', 'admin__tickets.js'), 'utf8');
+    const js = lerTelaTickets();
     assert.match(js, /<td data-sla-id="\$\{esc\(t\.id\)\}">\$\{renderSLABar\(t\)\}<\/td>/, 'a barra local continua desenhada como reserva');
     assert.match(js, /if \(window\.ChamadosApi\) ChamadosApi\.aplicarNaLista\(document\.getElementById\('ticketsTable'\)\)/);
 });

@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { lerTelaTickets } = require('./_telaTickets');
 const Ui = require('../../js/espera-peca-ui.js');
 const Api = require('../../js/chamados-api.js');
 require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
@@ -343,7 +344,7 @@ test('montarCartao: se o servidor recusa a nova data, avisa com a mensagem dele 
 
 // ---------- tela do administrador: o changeStatus real ----------
 
-const fonteAdmin = ler('js/pages/admin__tickets.js');
+const fonteAdmin = lerTelaTickets();
 const iniA = fonteAdmin.indexOf('async function changeStatus()');
 const fimA = fonteAdmin.indexOf('function updatePartStatus(');
 const corpoAdmin = iniA >= 0 && fimA > iniA ? fonteAdmin.slice(iniA, fimA) : '';
@@ -435,7 +436,7 @@ test('travas: tela do tecnico, formularios de resposta, modo campo e paginas car
     assert.equal((tech.match(/EsperaPecaUi\.extraDoStatus\(/g) || []).length, 2, 'changeStatus e addComment do tecnico');
     assert.equal((tech.match(/ChamadosApi\.mudarStatus\(t\.id, 'Aguardando Peça', null, pedidoPeca\.extra\)/g) || []).length, 2);
     assert.match(tech, /EsperaPecaUi\.montarCartao\(document\.getElementById\('detailPeca'\), id/);
-    const admin = ler('js/pages/admin__tickets.js');
+    const admin = lerTelaTickets();
     assert.equal((admin.match(/EsperaPecaUi\.extraDoStatus\(/g) || []).length, 2, 'changeStatus e addComment do admin');
     assert.match(admin, /EsperaPecaUi\.montarCartao\(document\.getElementById\('detailPeca'\), id/);
     const campo = ler('js/pages/tech-campo.js');

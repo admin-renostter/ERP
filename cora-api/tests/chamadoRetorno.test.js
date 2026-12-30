@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { lerTelaTickets } = require('./_telaTickets');
 require('./_stubs');
 const Ciclo = require('../services/chamados/ciclo');
 const Api = require('../../js/chamados-api.js');
@@ -314,7 +315,7 @@ test('abrirRetorno: recusa do servidor (400, 403, 409 com codigo) bloqueia e lev
 
 // ---------- tela: o codigo real de js/pages/admin__tickets.js ----------
 
-const fonteTela = ler('js/pages/admin__tickets.js');
+const fonteTela = lerTelaTickets();
 const iniTela = fonteTela.indexOf('let abrindoRetorno = false;');
 const fimTela = fonteTela.indexOf('// ─── Transfer ───');
 const trecho = iniTela >= 0 && fimTela > iniTela ? fonteTela.slice(iniTela, fimTela) : '';
