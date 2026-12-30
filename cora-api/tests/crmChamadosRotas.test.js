@@ -10,20 +10,20 @@ const { stub, load } = require('./_stubs');
 
 let banco = null;
 const ordem = [];
-const garantias = [];
-const publicados = [];
+const mudancas = [];
+let recusar = null;
 const avisos = [];
 const delega = (nome) => (...a) => { if (!banco) throw new Error('banco nao definido'); return banco[nome](...a); };
 stub('database', { dbGet: delega('dbGet'), dbAll: delega('dbAll'), dbRun: delega('dbRun'), close: async () => {} });
 stub('middleware/authJWT', { requireRole: () => (req, res, next) => next() });
+// O ciclo (tabela de transicoes, data da peca, garantia, espera, auditoria e fato resolvido) tem testes proprios em
+// chamadosCiclo.test.js e chamadosCicloTela.test.js; aqui so se prova o que a ROTA entrega a ele.
 stub('services/chamados/ciclo', {
-    garantiaDaResolucao: async (db, agora) => {
-        garantias.push({ temDbGet: typeof db.dbGet === 'function', agora });
-        return { data_conclusao: 'CONCLUSAO', data_garantia_fim: 'FIM_GARANTIA', dias_garantia: 45 };
-    },
-    publicarResolvido: async (db, ctx, ch, meta) => {
-        ordem.push('publicar');
-        publicados.push({ temBanco: ['dbGet', 'dbAll', 'dbRun'].every((f) => typeof db[f] === 'function'), ctx, ch, meta });
+    mudarStatus: async (db, ctx, p) => {
+        ordem.push('mudarStatus');
+        mudancas.push({ temBanco: ['dbGet', 'dbAll', 'dbRun'].every((f) => typeof db[f] === 'function'), ctx, p });
+        if (recusar) throw recusar;
+        return { de: 'x', para: p.para };
     },
 });
 stub('services/PushService', {
@@ -70,7 +70,7 @@ async function chamar(metodo, caminho, corpo) {
     } finally { await new Promise((r) => srv.close(r)); }
 }
 
-test.beforeEach(() => { ordem.length = 0; garantias.length = 0; publicados.length = 0; avisos.length = 0; });
+test.beforeEach(() => { ordem.length = 0; mudancas.length = 0; recusar = null; avisos.length = 0; });
 test.afterEach(() => { banco = null; Provedor.restaurarBanco(); });
 
 // ───────────────────────── listar ─────────────────────────
@@ -152,25 +152,27 @@ test('PATCH /chamados/:id: chamado de outro tenant e 404 e nada e feito', async 
     assert.deepEqual(banco.chamadas, [{ via: 'dbGet', sql: 'SELECT * FROM chamados WHERE id = ? AND tenant_id = ?', p: ['ch_x', 't1'] }]);
 });
 
-test('PATCH /chamados/:id: muda so o campo enviado, audita a mudanca de status e nao mexe na garantia', async () => {
+test('PATCH /chamados/:id: o status vai para o ciclo (mesma regra da API e do app) e nao e gravado pela rota', async () => {
     banco = bancoDoPatch(atualPadrao());
     const r = await chamar('PATCH', '/chamados/ch_1', { status: 'Em Andamento' });
     assert.equal(r.status, 200);
     assert.deepEqual(r.corpo.data, { id: 'ch_1', final: true });
-    const up = banco.escritas(/^UPDATE chamados/);
-    assert.equal(up.length, 1);
-    assert.equal(up[0].sql, 'UPDATE chamados SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-    assert.deepEqual(up[0].p, ['Em Andamento', 'ch_1']);
-    assert.deepEqual(banco.auditorias(), [{ acao: 'status_chamado', entidade: 'chamado', entidadeId: 'ch_1', detalhes: { de: 'Aberto', para: 'Em Andamento' } }]);
-    assert.deepEqual(garantias, []);
-    assert.deepEqual(publicados, []);
+    assert.equal(mudancas.length, 1);
+    assert.equal(mudancas[0].temBanco, true);
+    assert.deepEqual(mudancas[0].ctx, { tenantId: 't1', usuarioId: 'u_adm', nome: 'Ana', papel: 'admin' });
+    assert.equal(mudancas[0].p.id, 'ch_1');
+    assert.equal(mudancas[0].p.para, 'Em Andamento');
+    assert.equal(mudancas[0].p.origem, 'tela');
+    assert.deepEqual(banco.escritas(/^UPDATE chamados/), [], 'sem outros campos, a rota nao faz UPDATE nenhum');
+    assert.deepEqual(banco.auditorias(), [], 'a auditoria do status e do ciclo');
 });
 
-test('PATCH /chamados/:id: mandar o mesmo status nao gera auditoria', async () => {
+test('PATCH /chamados/:id: mandar o mesmo status nao chama o ciclo nem audita', async () => {
     banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento' }));
     await chamar('PATCH', '/chamados/ch_1', { status: 'Em Andamento', descricao: 'nova' });
+    assert.deepEqual(mudancas, []);
     assert.deepEqual(banco.auditorias(), []);
-    assert.equal(banco.escritas(/^UPDATE chamados/)[0].sql, 'UPDATE chamados SET descricao = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    assert.equal(banco.escritas(/^UPDATE chamados/)[0].sql, 'UPDATE chamados SET descricao = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
 });
 
 test('PATCH /chamados/:id: titulo e cliente vazios sao ignorados e, sem outro campo, responde 400 sem UPDATE', async () => {
@@ -198,44 +200,40 @@ test('PATCH /chamados/:id: tirar o tecnico (null) grava null e nao avisa ninguem
     assert.deepEqual(avisos, []);
 });
 
-test('PATCH /chamados/:id: resolver pela primeira vez grava a garantia, atualiza antes de publicar e entrega o contexto certo', async () => {
-    banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento', tecnico_id: 'u_tec' }));
-    const r = await chamar('PATCH', '/chamados/ch_1', { status: 'Resolvido' });
+test('PATCH /chamados/:id: resolver entrega ao ciclo a data da peca, o motivo e a versao vista do status', async () => {
+    banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento' }));
+    const r = await chamar('PATCH', '/chamados/ch_1', { status: 'Aguardando Peça', retornoPrevisto: '2027-01-10', peca: 'Capacitor', motivoEspera: 'peca', statusVisto: 'Em Andamento' });
     assert.equal(r.status, 200);
-    const up = banco.escritas(/^UPDATE chamados/);
-    assert.equal(up.length, 1);
-    assert.equal(up[0].sql, 'UPDATE chamados SET status = ?, data_conclusao = ?, data_garantia_fim = ?, dias_garantia = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-    assert.deepEqual(up[0].p, ['Resolvido', 'CONCLUSAO', 'FIM_GARANTIA', 45, 'ch_1']);
-    assert.equal(garantias.length, 1);
-    assert.equal(garantias[0].temDbGet, true);
-    assert.equal(publicados.length, 1);
-    assert.equal(publicados[0].temBanco, true);
-    assert.deepEqual(publicados[0].ctx, { tenantId: 't1', usuarioId: 'u_adm' });
-    assert.deepEqual(publicados[0].ch, { id: 'ch_1', tenant_id: 't1', tecnico_id: 'u_tec' });
-    assert.equal(publicados[0].meta.origem, 'tela');
-    assert.match(publicados[0].meta.em, /^\d{4}-\d{2}-\d{2}T/);
-    assert.deepEqual(ordem, ['update', 'publicar'], 'o fato so sai depois do UPDATE');
+    assert.deepEqual(mudancas[0].p, {
+        id: 'ch_1', para: 'Aguardando Peça', statusVisto: 'Em Andamento', retornoPrevisto: '2027-01-10', peca: 'Capacitor', motivoEspera: 'peca', origem: 'tela',
+    });
+    assert.deepEqual(banco.escritas(/chamado_espera_peca/), [], 'a espera por peca e do ciclo, nao da rota');
 });
 
-test('PATCH /chamados/:id: se o tecnico foi trocado junto, o evento leva o tecnico novo', async () => {
+test('PATCH /chamados/:id: status e outros campos juntos: o ciclo primeiro, depois o UPDATE dos outros campos, e o aviso ao tecnico novo', async () => {
     banco = bancoDoPatch(atualPadrao({ tecnico_id: 'u_velho' }));
-    await chamar('PATCH', '/chamados/ch_1', { status: 'Resolvido', tecnico_id: 'u_novo' });
-    assert.equal(publicados[0].ch.tecnico_id, 'u_novo');
+    await chamar('PATCH', '/chamados/ch_1', { status: 'Em Andamento', tecnico_id: 'u_novo' });
+    assert.deepEqual(ordem, ['mudarStatus', 'update'], 'se o ciclo recusar, nada mais e salvo');
+    const up = banco.escritas(/^UPDATE chamados/)[0];
+    assert.equal(up.sql, 'UPDATE chamados SET tecnico_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    assert.equal(avisos.length, 1);
+    assert.equal(avisos[0].tecnicoId, 'u_novo');
 });
 
-test('PATCH /chamados/:id: chamado que ja tem data de conclusao nao recomeca a garantia, mas publica o fato', async () => {
-    banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento', data_conclusao: '2026-12-01T10:00:00Z' }));
-    await chamar('PATCH', '/chamados/ch_1', { status: 'Resolvido' });
-    assert.equal(banco.escritas(/^UPDATE chamados/)[0].sql, 'UPDATE chamados SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-    assert.deepEqual(garantias, []);
-    assert.equal(publicados.length, 1);
+test('PATCH /chamados/:id: se o ciclo recusar a troca de status, o erro sai com codigo e nada mais e gravado', async () => {
+    banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento', tecnico_id: 'u_velho' }));
+    recusar = Object.assign(new Error('Não é possível passar de "Em Andamento" para "Fechado".'), { status: 409, code: 'TRANSICAO_INVALIDA', statusAtual: 'Em Andamento' });
+    const r = await chamar('PATCH', '/chamados/ch_1', { status: 'Fechado', titulo: 'Outro', tecnico_id: 'u_novo' });
+    assert.equal(r.status, 409);
+    assert.deepEqual(r.corpo, { success: false, error: 'Não é possível passar de "Em Andamento" para "Fechado".', code: 'TRANSICAO_INVALIDA', statusAtual: 'Em Andamento' });
+    assert.deepEqual(banco.escritas(/UPDATE/), []);
+    assert.deepEqual(avisos, []);
 });
 
-test('PATCH /chamados/:id: Resolvido para Resolvido nao e resolver de novo (sem garantia, sem fato)', async () => {
+test('PATCH /chamados/:id: Resolvido para Resolvido nao chama o ciclo (sem garantia, sem fato)', async () => {
     banco = bancoDoPatch(atualPadrao({ status: 'Resolvido', data_conclusao: 'X' }));
     await chamar('PATCH', '/chamados/ch_1', { status: 'Resolvido', descricao: 'ajuste' });
-    assert.deepEqual(garantias, []);
-    assert.deepEqual(publicados, []);
+    assert.deepEqual(mudancas, []);
 });
 
 test('PATCH /chamados/:id: atribuir a outro tecnico avisa o novo; o mesmo tecnico nao avisa', async () => {
@@ -277,29 +275,24 @@ test('DELETE /chamados/:id: exclusao suave (deleted = 1) e auditoria com o titul
 test('routes/crm.js: usa ChamadosDados e nao tem mais SQL da tabela chamados', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'routes', 'crm.js'), 'utf8');
     assert.match(src, /require\('\.\.\/services\/chamados\/chamadosDados'\)/);
-    assert.match(src, /Ciclo\.garantiaDaResolucao\(db, agora\)/);
-    assert.match(src, /Ciclo\.publicarResolvido\(db, /);
+    assert.match(src, /Ciclo\.mudarStatus\(db, ctxDe\(req\), /);
     assert.match(src, /Push\.avisarSemErro\(db, /);
     const sql = src.split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).filter((l) => /FROM chamados|INTO chamados|UPDATE chamados/.test(l));
     assert.deepEqual(sql, []);
 });
 
-test('PATCH /chamados/:id: sair de "Aguardando Peça" por esta rota (telas antigas) encerra a espera por peça aberta', async () => {
+test('PATCH /chamados/:id: sair de "Aguardando Peça" por esta rota vai para o ciclo, que encerra a espera por peça aberta', async () => {
     banco = bancoDoPatch(atualPadrao({ status: 'Aguardando Peça' }));
     const r = await chamar('PATCH', '/chamados/ch_1', { status: 'Em Andamento' });
     assert.equal(r.status, 200);
-    const enc = banco.escritas(/^UPDATE chamado_espera_peca SET encerrada_em/);
-    assert.equal(enc.length, 1);
-    assert.equal(enc[0].p.length, 2);
-    assert.equal(enc[0].p[0], 'ch_1', 'a espera do proprio chamado');
-    assert.match(enc[0].sql, /WHERE chamado_id = \? AND tenant_id = \? AND encerrada_em IS NULL/);
+    assert.equal(mudancas.length, 1);
+    assert.equal(mudancas[0].p.para, 'Em Andamento');
+    assert.deepEqual(banco.escritas(/chamado_espera_peca/), [], 'a rota nao mexe na espera: quem encerra e o ciclo');
 });
 
-test('PATCH /chamados/:id: continuar em "Aguardando Peça" ou entrar nele por esta rota nao mexe na espera por peça', async () => {
+test('PATCH /chamados/:id: continuar em "Aguardando Peça" nao chama o ciclo nem mexe na espera por peça', async () => {
     banco = bancoDoPatch(atualPadrao({ status: 'Aguardando Peça' }));
     await chamar('PATCH', '/chamados/ch_1', { status: 'Aguardando Peça', descricao: 'nova' });
-    assert.deepEqual(banco.escritas(/chamado_espera_peca/), []);
-    banco = bancoDoPatch(atualPadrao({ status: 'Em Andamento' }));
-    await chamar('PATCH', '/chamados/ch_1', { status: 'Aguardando Peça' });
+    assert.deepEqual(mudancas, []);
     assert.deepEqual(banco.escritas(/chamado_espera_peca/), []);
 });
