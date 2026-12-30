@@ -16,6 +16,20 @@ const { dbAllTenant, dbGetTenant, dbRunTenant } = require('../../infra/tenantAwa
 const NotificationService = require('../../NotificationService');
 const Auditoria = require('../auditoria');
 const Config = require('../../config');
+const Eventos = require('../eventos');
+
+const NOME_DO_BANCO = { cora: 'Cora', itau: 'Itaú', asaas: 'Asaas' };
+const dia = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
+/**
+ * Pode a cobranca ir de `atual` para `novo`? Igual ao webhook do Asaas: cobranca paga nao volta a vencida nem
+ * cancelada por um aviso atrasado; cancelada nao vira vencida. Pagar vale sempre que ainda nao esta paga.
+ */
+function transicaoValida(atual, novo) {
+    if (novo === 'PAID') return atual !== 'PAID';
+    if (novo === 'CANCELLED') return atual !== 'PAID' && atual !== 'CANCELLED';
+    if (novo === 'OVERDUE') return atual !== 'PAID' && atual !== 'CANCELLED' && atual !== 'OVERDUE';
+    return false;
+}
 
 /**
  * Requisito 3: Formatação de Datas
@@ -343,21 +357,26 @@ class CobrancaManager {
             const newStatus = statusMap[event.eventType];
 
             if (newStatus) {
-                const updateFields = ['status = ?', 'updated_at = CURRENT_TIMESTAMP'];
-                const updateParams = [newStatus];
-
-                if (newStatus === 'PAID') {
-                    updateFields.push('data_pagamento = CURRENT_TIMESTAMP');
+                const provedor = require('../../db/provedor');
+                const cobs = await dbAll('SELECT id, status, contract_id, valor, data_vencimento FROM cobrancas WHERE gateway_charge_id = ?', [event.chargeId]);
+                for (const c of cobs) {
+                    // aviso repetido ou atrasado nao refaz a baixa nem desfaz um pagamento
+                    if (!transicaoValida(c.status, newStatus)) continue;
+                    const updateFields = ['status = ?', 'updated_at = CURRENT_TIMESTAMP'];
+                    if (newStatus === 'PAID') updateFields.push('data_pagamento = CURRENT_TIMESTAMP');
+                    // confere o status de que partiu: dois avisos ao mesmo tempo baixam uma vez so
+                    const r = await dbRun(`UPDATE cobrancas SET ${updateFields.join(', ')} WHERE id = ? AND status = ?`, [newStatus, c.id, c.status]);
+                    if (r && Number(r.changes ?? 1) === 0) continue;
+                    // Onda 2: baixa da cobrança → conta paga + entrada realizada no caixa
+                    await require('../financeiro/recebiveis').sincronizarCobranca(provedor, c.id);
+                    if (newStatus === 'PAID') {
+                        // o historico do contrato (pagamento_recebido) e de quem escuta pagamento.confirmado (services/ouvintes.js)
+                        await Eventos.publicar(provedor, 'pagamento.confirmado', {
+                            cobrancaId: c.id, contratoId: c.contract_id || null, valor: Number(c.valor), vencimento: dia(c.data_vencimento),
+                            forma: '', gateway: NOME_DO_BANCO[gateway.providerName] || gateway.providerName || 'Gateway', em: new Date().toISOString(),
+                        });
+                    }
                 }
-
-                updateParams.push(event.chargeId);
-                await dbRun(
-                    `UPDATE cobrancas SET ${updateFields.join(', ')} WHERE gateway_charge_id = ?`,
-                    updateParams
-                );
-                // Onda 2: baixa da cobrança → conta paga + entrada realizada no caixa
-                const cobs = await require('../../db/provedor').dbAll('SELECT id FROM cobrancas WHERE gateway_charge_id = ?', [event.chargeId]).catch(() => []);
-                for (const c of cobs) await require('../financeiro/recebiveis').sincronizarCobranca(require('../../db/provedor'), c.id);
             }
         }
 
