@@ -164,15 +164,21 @@ test('crm: violacao de chave estrangeira vira 400 e duplicidade (SQLite) vira 40
     assert.equal((await app.call('GET', '/api/crm/clientes', { role: 'admin' })).status, 409);
 });
 
-// BUG CONHECIDO (achado na Fase 0.2): no Postgres a mensagem de duplicidade e
-// "duplicate key value violates unique constraint ...". O fail() de routes/crm.js testa
-// /violates/ ANTES de "duplicate key", entao a duplicidade responde 400 com o texto de chave
-// estrangeira em vez de 409. Marcado como todo: vira verde quando a Fase 4 consertar a ordem.
-test('crm: duplicidade no Postgres deveria virar 409', { todo: 'fail() confunde duplicidade com chave estrangeira' }, async () => {
+// Corrigido (Fase 4): no Postgres a mensagem de duplicidade e "duplicate key value violates unique
+// constraint ...". fail() de routes/crm.js agora testa a duplicidade (e o SQLSTATE 23505) ANTES do ramo
+// da chave estrangeira, entao a duplicidade responde 409 e a chave estrangeira (23503) segue em 400.
+test('crm: duplicidade no Postgres (mensagem ou SQLSTATE 23505) vira 409; chave estrangeira (23503) segue 400', async () => {
     erroDoBanco = new Error('duplicate key value violates unique constraint "clientes_pkey"');
     assert.equal((await app.call('GET', '/api/crm/clientes', { role: 'admin' })).status, 409);
+    erroDoBanco = Object.assign(new Error('falha ao gravar'), { code: '23505' });
+    assert.equal((await app.call('GET', '/api/crm/clientes', { role: 'admin' })).status, 409);
+    erroDoBanco = Object.assign(new Error('falha ao gravar'), { code: '23503' });
+    const fk = await app.call('GET', '/api/crm/clientes', { role: 'admin' });
+    assert.equal(fk.status, 400);
+    assert.match(fk.body.error, /n.o existe/);
+    erroDoBanco = new Error('insert or update on table "chamados" violates foreign key constraint "fk_cliente"');
+    assert.equal((await app.call('GET', '/api/crm/clientes', { role: 'admin' })).status, 400);
 });
-
 // ---- colecoes (estoque e demais dados das telas) ---------------------------------------
 test('colecoes: GET repassa tenant, usuario e a lista de nomes ao servico', async () => {
     const r = await app.call('GET', '/api/colecoes?nomes=inventory,%20suppliers,,stock_movements', { role: 'tech' });
