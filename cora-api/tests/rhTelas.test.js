@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { lerTelaTickets } = require('./_telaTickets');
+const { lerTelaRhColaborador } = require('./_telaRhColaborador');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
@@ -18,7 +19,7 @@ const TELAS = [
 for (const [html, js] of TELAS) {
     test(`${html}: compatível com a CSP`, () => {
         const h = ler(html);
-        const j = ler(js);
+        const j = js === 'js/pages/admin__rh-colaborador.js' ? lerTelaRhColaborador() : ler(js);
         assert.doesNotMatch(h, /<script(?![^>]*\bsrc=)[^>]*>/i, 'sem <script> inline');
         assert.doesNotMatch(h, /\son[a-z]+\s*=/i, 'sem atributos on*=');
         assert.ok(h.includes(`../${js}`), 'carrega o JS da página');
@@ -48,12 +49,12 @@ test('Fase 3: menu Colaboradores e contratação pelo quadro', () => {
     const quadro = ler('js/pages/admin__rh-vaga.js');
     assert.match(quadro, /\/contratar/, 'quadro chama a rota de contratação');
     assert.match(ler('admin/rh-vaga.html'), /id="modalContratar"/);
-    const ficha = ler('js/pages/admin__rh-colaborador.js');
+    const ficha = lerTelaRhColaborador();
     for (const rota of ['/ativar', '/desligar', '/situacao', '/cpf', '/arquivos']) assert.ok(ficha.includes(rota), rota);
 });
 
 test('Fase 4: certificações, desempenho, equipe, painel do técnico e aviso de NR', () => {
-    const ficha = ler('js/pages/admin__rh-colaborador.js');
+    const ficha = lerTelaRhColaborador();
     for (const rota of ['/certificacoes', '/desempenho?periodo=', '/desempenho/chamados']) assert.ok(ficha.includes(rota), rota);
     assert.match(ler('admin/rh-colaborador.html'), /id="modalCert"/);
     assert.match(ler('js/pages/admin__rh-colaboradores.js'), /\/api\/rh\/desempenho\/equipe/);
@@ -70,7 +71,7 @@ test('Fase 5: menu Candidatos, rotas de LGPD e política de privacidade', () => 
 });
 
 test('Fase 3b: seção Contrato na ficha', () => {
-    const ficha = ler('js/pages/admin__rh-colaborador.js');
+    const ficha = lerTelaRhColaborador();
     for (const rota of ['/contrato`', '/gerar`', '/enviar`', '/cancelar`', '/reenviar`', '/verificar`']) assert.ok(ficha.includes(rota), rota);
     for (const rota of ['excluirFicha', "'DELETE'"]) assert.ok(ficha.includes(rota), rota);
     assert.match(ler('admin/rh-colaborador.html'), /id="cardContrato"/);
