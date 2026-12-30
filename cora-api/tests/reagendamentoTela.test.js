@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { lerTelaTickets, lerTelaTechTickets } = require('./_telaTickets');
+const { lerTelaPortal } = require('./_telaPortal');
 const Ui = require('../../js/reagendamento-ui.js');
 require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
@@ -523,12 +524,12 @@ test('montarCartao: sem visita ou com falha ao carregar, mostra o texto pedido p
 
 test('portal do cliente: carrega o modulo antes da pagina, tem o pop-up, libera os nomes da CSP e usa as rotas do portal', () => {
     const h = ler('portal/index.html');
-    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js"><\/script>/);
+    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js\?v=20261230"><\/script>/);
     assert.match(h, /<div class="modal-overlay" id="ticketReagendamentoModal">/);
     assert.match(h, /<div id="ticketReagendamentoBody">/);
     assert.match(h, /data-on-click="closeTicketReagendamento\(\)"/);
     assert.match(h, /\.rg-overlay, \.rg-cartao \{ --bg-surface: var\(--bg-card\); --text-primary: var\(--text\); --orange: var\(--primary\); \}/);
-    const js = ler('js/pages/portal__index.js');
+    const js = lerTelaPortal();
     for (const nome of ['openTicketReagendamento', 'closeTicketReagendamento']) {
         assert.ok(js.includes(`def('${nome}', function () { return typeof ${nome} !== 'undefined' ? ${nome} : undefined; }, function (v) { ${nome} = v; });`), 'CSP: ' + nome);
         assert.match(js, new RegExp('function ' + nome + '\\('));
