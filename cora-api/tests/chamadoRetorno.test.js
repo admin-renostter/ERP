@@ -8,6 +8,7 @@ const path = require('path');
 require('./_stubs');
 const Ciclo = require('../services/chamados/ciclo');
 const Api = require('../../js/chamados-api.js');
+require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
 const raiz = path.join(__dirname, '..', '..');
 const ler = (p) => fs.readFileSync(path.join(raiz, p), 'utf8');
@@ -267,7 +268,7 @@ const fetchOriginal = globalThis.fetch;
 const authOriginal = globalThis.auth;
 test.beforeEach(() => { Api._limparCache(); globalThis.auth = { authHeader: () => ({ Authorization: 'Bearer tk' }) }; });
 test.afterEach(() => { globalThis.fetch = fetchOriginal; globalThis.auth = authOriginal; });
-const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; } });
+const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; }, text: async () => (corpo === undefined ? '' : JSON.stringify(corpo)) });
 
 test('abrirRetorno: POST com token e so o motivo; id codificado; devolve o numero novo', async () => {
     let visto;

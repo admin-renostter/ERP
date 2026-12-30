@@ -107,9 +107,7 @@
 
     // ---------- cliente da API ----------
 
-    function cabecalhosStaff() {
-        try { return (root.auth && root.auth.authHeader && root.auth.authHeader()) || {}; } catch (_) { return {}; }
-    }
+
 
     /**
      * cfg: { chamadoUrl(id), pedidoUrl(pedidoId, acao), cabecalhos() }. Nunca lança. Cada chamada devolve
@@ -119,16 +117,22 @@
      */
     function criarApi(cfg) {
         function chamar(metodo, url, corpo) {
-            var cab = Object.assign({}, corpo === undefined ? {} : { 'Content-Type': 'application/json' }, cfg.cabecalhos ? cfg.cabecalhos() : {});
-            return root.fetch(url, { method: metodo, headers: cab, body: corpo === undefined ? undefined : JSON.stringify(corpo) })
-                .then(function (r) {
-                    return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
-                })
-                .then(function (x) {
-                    if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) return { ok: true, dados: x.j.data };
-                    var j = x.j || {};
-                    if (x.http >= 400 && x.http < 500 && x.http !== 401 && j.error) return { ok: false, bloqueado: true, codigo: j.code || null, mensagem: j.error };
-                    return { ok: false, bloqueado: false, motivo: x.http === 401 ? 'sem sessão' : 'HTTP ' + x.http };
+            if (!root.Http) return Promise.resolve({ ok: false, bloqueado: false, motivo: 'sem conexão' });
+            // Portal do cliente (e quem mais trouxer o proprio token): vai so com o cabecalho dele, sem tocar na sessao do
+            // escritorio. A equipe nao passa cabecalhos: o Http usa a sessao e leva ao login se ela venceu.
+            var proprio = cfg.cabecalhos ? cfg.cabecalhos() : null;
+            var op = proprio ? { cabecalhos: proprio, semSessao: true } : undefined;
+            var req = metodo === 'GET' ? root.Http.get(url, op) : root.Http.post(url, corpo === undefined ? {} : corpo, op);
+            return req
+                .then(function (j) {
+                    if (!j) return { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+                    return { ok: true, dados: j.data };
+                }, function (e) {
+                    var st = e && e.status;
+                    if (!st) return { ok: false, bloqueado: false, motivo: 'sem conexão' };
+                    var j = (e && e.corpo) || {};
+                    if (st >= 400 && st < 500 && st !== 401 && j.error) return { ok: false, bloqueado: true, codigo: j.code || null, mensagem: j.error };
+                    return { ok: false, bloqueado: false, motivo: st === 401 ? 'sem sessão' : 'HTTP ' + st };
                 })
                 .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
         }
@@ -145,8 +149,7 @@
     function apiStaff() {
         return criarApi({
             chamadoUrl: function (id) { return '/api/chamados/' + encodeURIComponent(id) + '/reagendamento'; },
-            pedidoUrl: function (pid, acao) { return '/api/chamados/reagendamentos/' + encodeURIComponent(pid) + '/' + acao; },
-            cabecalhos: cabecalhosStaff
+            pedidoUrl: function (pid, acao) { return '/api/chamados/reagendamentos/' + encodeURIComponent(pid) + '/' + acao; }
         });
     }
 
@@ -403,7 +406,7 @@
     }
 
     var api = {
-        montarCartao: montarCartao, cartaoHtml: cartaoHtml, criarApi: criarApi, pedirProposta: pedirProposta, pedirRecusa: pedirRecusa,
+        montarCartao: montarCartao, cartaoHtml: cartaoHtml, criarApi: criarApi, apiStaff: apiStaff, pedirProposta: pedirProposta, pedirRecusa: pedirRecusa,
         validarProposta: validarProposta, formatarDataHora: formatarDataHora, formatarJanela: formatarJanela, paraCampo: paraCampo, doCampo: doCampo
     };
     root.ReagendamentoUi = api;

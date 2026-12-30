@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const Ui = require('../../js/reagendamento-ui.js');
+require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
 const raiz = path.join(__dirname, '..', '..');
 const ler = (p) => fs.readFileSync(path.join(raiz, p), 'utf8');
@@ -66,7 +67,7 @@ test.beforeEach(() => { doc = novoDoc(); globalThis.document = doc; globalThis.a
 test.afterEach(() => { globalThis.document = docOriginal; globalThis.fetch = fetchOriginal; globalThis.auth = authOriginal; globalThis.toast = toastOriginal; });
 
 const AGORA = new Date('2026-12-29T15:00:00-03:00');
-const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; } });
+const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; }, text: async () => (corpo === undefined ? '' : JSON.stringify(corpo)) });
 
 // ---------- datas ----------
 
@@ -179,7 +180,7 @@ test('criarApi: urls, verbos, cabecalhos e o que devolve em cada situacao', asyn
     assert.equal(chamadas[0].url, '/x/a%2Fb/reag');
     assert.equal(chamadas[0].opc.method, 'GET');
     assert.equal(chamadas[0].opc.body, undefined);
-    assert.deepEqual(chamadas[0].opc.headers, { Authorization: 'Bearer tk' });
+    assert.deepEqual(chamadas[0].opc.headers, { Accept: 'application/json', Authorization: 'Bearer tk' });
 
     proxima = resp(200, { success: true, data: { id: 'p1' } });
     assert.deepEqual(await api.propor('ch1', { inicio: 'i', motivo: 'm' }), { ok: true, dados: { id: 'p1' } });
@@ -214,6 +215,39 @@ test('criarApi: urls, verbos, cabecalhos e o que devolve em cada situacao', asyn
     proxima = new Error('rede');
     assert.deepEqual(await api.propor('ch1', {}), { ok: false, bloqueado: false, motivo: 'sem conexão' });
     assert.deepEqual(await api.estado('ch1'), { ok: false });
+});
+
+test('criarApi: com token proprio (portal) nao mexe na sessao do escritorio; a equipe usa a sessao e sai se ela venceu', async () => {
+    const guardado = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    const expirarOriginal = Http.aoExpirar;
+    Object.defineProperty(globalThis, 'sessionStorage', { value: { getItem: () => '{"accessToken":"sessao"}', removeItem() {} }, configurable: true, writable: true });
+    let expirou = 0;
+    Http._reiniciar();
+    Http.aoExpirar = () => { expirou++; };
+    try {
+        const chamadas = [];
+        globalThis.fetch = async (url, opc) => { chamadas.push({ url, opc }); return resp(401, { success: false, error: 'Não autenticado' }); };
+
+        const portal = Ui.criarApi({
+            chamadoUrl: (id) => '/p/' + id, pedidoUrl: (pid, acao) => '/p/' + pid + '/' + acao,
+            cabecalhos: () => ({ Authorization: 'Bearer portal' })
+        });
+        assert.deepEqual(await portal.propor('c1', {}), { ok: false, bloqueado: false, motivo: 'sem sessão' });
+        assert.equal(chamadas[0].opc.headers.Authorization, 'Bearer portal');
+        assert.equal(expirou, 0, 'o 401 do portal nao pode derrubar a sessao do escritorio');
+
+        const equipe = Ui.apiStaff();
+        assert.deepEqual(await equipe.propor('a/b', {}), { ok: false, bloqueado: false, motivo: 'sem sessão' });
+        assert.equal(chamadas[1].url, '/api/chamados/a%2Fb/reagendamento');
+        assert.equal(chamadas[1].opc.headers.Authorization, 'Bearer tk');
+        assert.equal(expirou, 1, 'a equipe com sessao vencida volta ao login');
+        await equipe.cancelar('p 1', 'x');
+        assert.equal(chamadas[2].url, '/api/chamados/reagendamentos/p%201/cancelar');
+    } finally {
+        Http.aoExpirar = expirarOriginal;
+        Http._reiniciar();
+        if (guardado) Object.defineProperty(globalThis, 'sessionStorage', guardado); else delete globalThis.sessionStorage;
+    }
 });
 
 // ---------- pop-ups ----------
@@ -442,7 +476,7 @@ test('telas do escritorio e do tecnico: carregam o modulo, tem onde mostrar o ca
     for (const [html, pagina, papel] of [['admin/tickets.html', 'js/pages/admin__tickets.js', 'escritorio'], ['tech/tickets.html', 'js/pages/tech__tickets.js', 'tecnico']]) {
         const h = ler(html);
         assert.match(h, /<div id="detailPeca"><\/div>\s*<div id="detailReagendamento"><\/div>/, html);
-        assert.match(h, /<script src="\.\.\/js\/espera-peca-ui\.js"><\/script>\s*<script src="\.\.\/js\/reagendamento-ui\.js"><\/script>/, html);
+        assert.match(h, /<script src="\.\.\/js\/espera-peca-ui\.js"><\/script>\s*<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>/, html);
         const js = ler(pagina);
         const usos = js.match(new RegExp("ReagendamentoUi\\.montarCartao\\(document\\.getElementById\\('detailReagendamento'\\), \\w+(\\.id)?, \\{ papel: '" + papel + "' \\}\\)", 'g')) || [];
         assert.equal(usos.length, 2, `${pagina}: ao abrir o chamado e depois de mudar o status`);
@@ -488,7 +522,7 @@ test('montarCartao: sem visita ou com falha ao carregar, mostra o texto pedido p
 
 test('portal do cliente: carrega o modulo antes da pagina, tem o pop-up, libera os nomes da CSP e usa as rotas do portal', () => {
     const h = ler('portal/index.html');
-    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js"><\/script>/);
+    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js"><\/script>/);
     assert.match(h, /<div class="modal-overlay" id="ticketReagendamentoModal">/);
     assert.match(h, /<div id="ticketReagendamentoBody">/);
     assert.match(h, /data-on-click="closeTicketReagendamento\(\)"/);
@@ -513,4 +547,10 @@ test('portal do cliente: carrega o modulo antes da pagina, tem o pop-up, libera 
     assert.match(rotas, /router\.post\('\/tickets\/:id\/reagendamento'/);
     assert.match(rotas, /router\.post\('\/reagendamentos\/:pid\/responder'/);
     assert.match(rotas, /router\.post\('\/reagendamentos\/:pid\/cancelar'/);
+});
+
+test('criarApi: recusa 4xx sem codigo leva codigo null e a mensagem do servidor', async () => {
+    const api = Ui.criarApi({ chamadoUrl: (id) => '/x/' + id, pedidoUrl: (p, a) => '/x/' + p + '/' + a, cabecalhos: () => ({}) });
+    globalThis.fetch = async () => resp(422, { success: false, error: 'Data no passado.' });
+    assert.deepEqual(await api.propor('c1', {}), { ok: false, bloqueado: true, codigo: null, mensagem: 'Data no passado.' });
 });

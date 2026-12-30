@@ -5,13 +5,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const Api = require('../../js/chamados-api.js');
+require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
 const fetchOriginal = globalThis.fetch;
 const authOriginal = globalThis.auth;
 test.beforeEach(() => { Api._limparCache(); globalThis.auth = { authHeader: () => ({ Authorization: 'Bearer tk' }) }; });
 test.afterEach(() => { globalThis.fetch = fetchOriginal; globalThis.auth = authOriginal; });
 
-const ok = (data) => ({ ok: true, json: async () => ({ success: true, data }) });
+const ok = (data) => ({ ok: true, status: 200, json: async () => ({ success: true, data }), text: async () => JSON.stringify({ success: true, data }) });
 const situacao = (estado, pct, extra = {}) => ({ aplica: true, calculado: true, solucao: { estado, pct, ate: '2026-12-08T14:00:00.000Z', feito_em: null, pausado: false, ...extra } });
 
 test('slaDe: pede em lotes de 100, com o token, e junta as respostas', async () => {
@@ -44,11 +45,11 @@ test('slaDe: repetidos viram um so pedido e a segunda chamada vem do cache', asy
 test('slaDe: falha de rede, resposta de erro ou corpo estranho nao lancam e deixam a linha como esta', async () => {
     globalThis.fetch = async () => { throw new Error('sem rede'); };
     assert.deepEqual(await Api.slaDe(['ch_a']), {});
-    globalThis.fetch = async () => ({ ok: false, status: 403, json: async () => ({ success: false }) });
+    globalThis.fetch = async () => ({ ok: false, status: 403, json: async () => ({ success: false }), text: async () => JSON.stringify({ success: false }) });
     assert.deepEqual(await Api.slaDe(['ch_b']), {});
-    globalThis.fetch = async () => ({ ok: true, json: async () => null });
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => null, text: async () => '' });
     assert.deepEqual(await Api.slaDe(['ch_c']), {});
-    globalThis.fetch = async () => ({ ok: true, json: async () => { throw new Error('nao e json'); } });
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => { throw new Error('nao e json'); }, text: async () => 'nao e json' });
     assert.deepEqual(await Api.slaDe(['ch_d']), {});
     assert.deepEqual(await Api.slaDe([]), {});
 });
@@ -71,7 +72,7 @@ test('slaDe: funciona sem o objeto auth (pagina sem login carregado)', async () 
     let cab;
     globalThis.fetch = async (url, opts) => { cab = opts.headers; return ok({}); };
     await Api.slaDe(['ch_a']);
-    assert.deepEqual(cab, {});
+    assert.equal(cab.Authorization, undefined); // sem login carregado, nenhum token vai junto
 });
 
 test('barraSla: rotulo, cor e largura de cada estado, com o mesmo HTML da barra local', () => {
