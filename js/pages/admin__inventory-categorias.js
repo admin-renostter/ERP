@@ -1,4 +1,4 @@
-/* Estoque: categorias, exportacao CSV e o disparo ao carregar a pagina. Parte 5 de 5; precisa ser a ultima. */
+/* Estoque: categorias, exportacao CSV e o disparo ao carregar a pagina. Parte 7 de 7; carregado depois da anterior, no mesmo escopo global. Precisa ser a ultima. */
         // ─── Category Management ───
         function openCategoriesModal() {
             renderCategoriesList();
