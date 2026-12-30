@@ -13,10 +13,10 @@
     "sqlNosServicos": 1450,
     "linhasDoDatabaseJs": 42,
     "migracoesVersionadas": 4,
-    "arquivosDeTeste": 218,
-    "telasTotal": 96,
+    "arquivosDeTeste": 219,
+    "telasTotal": 98,
     "telasQueUsamHttp": 60
   },
   "medidoEm": "2026-12-30",
-  "commit": "51bd3f3"
+  "commit": "456603e"
 }

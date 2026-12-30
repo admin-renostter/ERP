@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { lerTelaTickets } = require('./_telaTickets');
+const { lerTelaTickets, lerTelaTechTickets } = require('./_telaTickets');
 const Ui = require('../../js/espera-peca-ui.js');
 const Api = require('../../js/chamados-api.js');
 require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
@@ -432,7 +432,7 @@ test('tela admin: mudar para outro status nao abre pop-up nem manda extras', asy
 // ---------- travas no codigo das outras telas ----------
 
 test('travas: tela do tecnico, formularios de resposta, modo campo e paginas carregam e usam o pop-up', () => {
-    const tech = ler('js/pages/tech__tickets.js');
+    const tech = lerTelaTechTickets();
     assert.equal((tech.match(/EsperaPecaUi\.extraDoStatus\(/g) || []).length, 2, 'changeStatus e addComment do tecnico');
     assert.equal((tech.match(/ChamadosApi\.mudarStatus\(t\.id, 'Aguardando Peça', null, pedidoPeca\.extra\)/g) || []).length, 2);
     assert.match(tech, /EsperaPecaUi\.montarCartao\(document\.getElementById\('detailPeca'\), id/);
