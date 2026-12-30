@@ -65,6 +65,9 @@ const MIGRADAS = {
     'admin__leads.js': [/return Http\.requisitar\(metodo \|\| 'GET', url, corpo\);/, /await api\(`\/api\/leads\/\$\{id\}`, 'PATCH', body\);/, /await api\('\/api\/leads', 'POST', body\);/, /await api\(`\/api\/leads\/\$\{id\}`, 'DELETE'\);/, /await api\(`\/api\/leads\/\$\{id\}\/convert`, 'POST', \{ clienteId: clienteId \|\| null \}\);/],
     'admin__rh-colaboradores.js': [/const d = await Http\.get\('\/api\/rh\/colaboradores' \+ \(sit \? '\?situacao=' \+ encodeURIComponent\(sit\) : ''\)\);\s+todos = d\.data \|\| \[\];/, /const d = await Http\.get\('\/api\/rh\/desempenho\/equipe\?periodo=' \+ document\.getElementById\('periodoEquipe'\)\.value\);/],
     'admin__rh-vagas.js': [/return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, /const data = await Http\.get\('\/api\/rh\/equipe'\);/],
+    // 5.17 (lote 10): ficha do cliente e PMOC
+    'admin__cliente.js': [/return Http\.get\(url\)\.then\(function \(j\) \{ return j\.data; \}\);/, /Http\.post\('\/api\/ficha\/implantacao\/' \+ encodeURIComponent\(b\.getAttribute\('data-passo'\)\), \{ acao: acao, nota: nota \}\)/],
+    'admin__pmoc.js': [/return Http\.requisitar\(opts\.method \|\| 'GET', url, opts\.body\);/, /const m = await Http\.get\(`\/api\/pmoc\/manutencoes\/\$\{id\}`\);/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
@@ -80,6 +83,8 @@ const PARCIAIS = {
     // 5.16 (lote 9): ficha do colaborador e da vaga; o download do documento e um blob, entao esse fetch fica
     'admin__rh-colaborador.js': { http: /return await Http\.requisitar\(method, '\/api\/rh' \+ url, body\);\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, fetchRestante: 1 },
     'admin__rh-vaga.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;[\s\S]*?const d = await Http\.get\('\/api\/rh\/equipe'\);/, fetchRestante: 1 },
+    // 5.17 (lote 10): o PDF da alteracao e um arquivo, entao esse fetch fica
+    'contrato-alteracoes.js': { http: /return Http\.requisitar\(metodo \|\| 'GET', url, corpo\)\.then\(function \(j\) \{ return j\.data; \}\);/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {
