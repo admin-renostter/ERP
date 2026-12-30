@@ -27,8 +27,7 @@
     return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
   function api(url) {
-    return fetch(url, { headers: { Accept: 'application/json' } })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; throw e; } return j.data; }); });
+    return Http.get(url).then(function (j) { return j.data; });
   }
   function msg(t, tipo) { var m = el('fcMsg'); m.textContent = t || ''; m.className = 'fc-msg' + (tipo ? ' ' + tipo : ''); }
 
@@ -131,8 +130,7 @@
     if (acao === 'dispensar') { nota = window.prompt('Por que este passo não se aplica a este cliente?') || ''; if (!nota.trim()) return; }
     if (acao === 'reabrir') { nota = window.prompt('Motivo para reabrir (opcional):') || ''; }
     b.disabled = true;
-    fetch('/api/ficha/implantacao/' + encodeURIComponent(b.getAttribute('data-passo')), { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ acao: acao, nota: nota }) })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || ('Erro ' + r.status)); return j; }); })
+    Http.post('/api/ficha/implantacao/' + encodeURIComponent(b.getAttribute('data-passo')), { acao: acao, nota: nota })
       .then(function () { abrir(atual.cliente.id); })
       .catch(function (e) { b.disabled = false; msg(e.message, 'erro'); });
   });

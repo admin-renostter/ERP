@@ -21,8 +21,7 @@
   function somaMeses(iso, m) { var p = iso.split('-').map(Number); var d = new Date(Date.UTC(p[0], p[1] - 1 + m, p[2])); return d.toISOString().slice(0, 10); }
   function hoje() { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); }
   function api(url, metodo, corpo) {
-    return fetch(url, { method: metodo || 'GET', headers: { 'Content-Type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) { var e = new Error(j.error || ('Erro ' + r.status)); e.code = j.code; throw e; } return j.data; }); });
+    return Http.requisitar(metodo || 'GET', url, corpo).then(function (j) { return j.data; });
   }
   function toast(t, erro) {
     var el = document.getElementById('toast');

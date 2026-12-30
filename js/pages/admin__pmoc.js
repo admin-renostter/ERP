@@ -58,10 +58,7 @@ function switchTab(tab) {
 
 // ─── API helpers ───
 async function api(url, opts = {}) {
-  const r = await fetch(url, opts);
-  const j = await r.json();
-  if (!r.ok && !j.success) throw new Error(j.error || 'Erro na requisição');
-  return j;
+  return Http.requisitar(opts.method || 'GET', url, opts.body);
 }
 
 // ─── KPIs ───
@@ -483,7 +480,7 @@ async function executarManutencao() {
 
   // Better approach: load manut fresh and build from items
   try {
-    const m = await (await fetch(`/api/pmoc/manutencoes/${id}`)).json();
+    const m = await Http.get(`/api/pmoc/manutencoes/${id}`);
     const manutItens = (m.data?.itens || []);
 
     const execItens = [];
