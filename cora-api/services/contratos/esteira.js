@@ -374,6 +374,26 @@ async function ativarAssinadoEmPapel(db, tenant, id, usuario = {}, nota = null) 
     return painel(db, tenant, id);
 }
 
+/**
+ * Reativa um contrato CANCELADO fora da esteira (o antigo POST /:id/ativar). Os unicos estados que existem sao
+ * Rascunho, Aguardando, Pronto, Enviado, Em assinatura, Ativo e Cancelado: os da esteira tem os proprios caminhos,
+ * entao so o Cancelado volta a Ativo por aqui. Fica na linha do tempo do contrato (evento 'reativado', com quem fez).
+ * O UPDATE confere o status, entao duas reativacoes ao mesmo tempo gravam um evento so.
+ */
+async function reativarCancelado(db, tenant, id, usuario = {}, nota = null) {
+    const c = await db.dbGet('SELECT status FROM contratos WHERE id = ? AND COALESCE(tenant_id, ?) = ?', [id, tenant, tenant]);
+    if (!c) throw erro('NAO_ENCONTRADO', 'Contrato não encontrado', 404);
+    if (c.status === ESTADOS.ATIVO) throw erro('JA_ATIVO', 'Contrato já ativo.', 409);
+    if (c.status !== ESTADOS.CANCELADO) throw erro('ESTADO_INVALIDO', 'Só contrato cancelado é reativado por aqui.', 409);
+    const r = await db.dbRun(
+        `UPDATE contratos SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`,
+        [ESTADOS.ATIVO, id, ESTADOS.CANCELADO],
+    );
+    if (r && Number(r.changes ?? r.rowCount ?? 1) === 0) throw erro('ESTADO_INVALIDO', 'O contrato mudou enquanto você lia. Recarregue a tela.', 409);
+    await registrarEvento(db, tenant, id, 'reativado', { de: ESTADOS.CANCELADO, para: ESTADOS.ATIVO, usuario, nota: nota || 'Reativado manualmente.' });
+    return { id, status: ESTADOS.ATIVO };
+}
+
 /* ---------- entradas automaticas ---------- */
 
 const PALAVRAS_TIPO = [
@@ -443,6 +463,6 @@ async function rascunhoDaCotacao(db, tenant, cotacaoId, usuario = {}) {
 module.exports = {
     ESTADOS, EM_ESTEIRA,
     cpfValido, cnpjValido, documentoValido, hojeSP, fimDaVigencia, normalizarItens, somaItens, validar, podeAprovar,
-    painel, criarRascunho, salvarRascunho, submeter, aprovar, devolver, ativarAssinadoEmPapel,
+    painel, criarRascunho, salvarRascunho, submeter, aprovar, devolver, ativarAssinadoEmPapel, reativarCancelado,
     rascunhoDoCrm, rascunhoDaCotacao, proximoNumero, registrarEvento,
 };

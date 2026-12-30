@@ -147,11 +147,6 @@ class ContratoManager {
         return { success: true };
     }
 
-    async ativar(id) {
-        await dbRun('UPDATE contratos SET status = ? WHERE id = ?', ['Ativo', id]);
-        return { success: true };
-    }
-
     // ═══════════════════════════════════════
     // 2. RMR Analytics
     // ═══════════════════════════════════════
