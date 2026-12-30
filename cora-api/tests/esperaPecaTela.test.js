@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const Ui = require('../../js/espera-peca-ui.js');
 const Api = require('../../js/chamados-api.js');
+require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 const { validarRetorno } = require('../services/chamados/esperaPeca');
 
 const raiz = path.join(__dirname, '..', '..');
@@ -58,7 +59,7 @@ test.afterEach(() => {
 });
 
 const AGORA = new Date('2026-12-29T15:00:00-03:00');
-const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; } });
+const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; }, text: async () => (corpo === undefined ? '' : JSON.stringify(corpo)) });
 
 // ---------- regras de data: iguais as do servidor ----------
 

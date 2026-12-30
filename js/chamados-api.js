@@ -18,8 +18,25 @@
     var ROTULOS = { no_prazo: 'No prazo', em_risco: 'Em risco', estourado: 'Estourado', cumprido: 'Cumprido', pausado: 'Pausado' };
     var CLASSES = { no_prazo: 'ok', em_risco: 'warning', estourado: 'danger', cumprido: 'ok', pausado: 'warning' };
 
-    function cabecalhos() {
-        try { return (root.auth && root.auth.authHeader && root.auth.authHeader()) || {}; } catch (_) { return {}; }
+    // Toda chamada passa pelo Http (js/http.js): token da sessao, tempo limite e leitura do corpo. Sem ele a funcao
+    // rejeita e cada chamada abaixo devolve "sem conexao", como antes quando a rede falhava.
+    function chamar(metodo, url, corpo) {
+        if (!root.Http) return Promise.reject(new Error('Http indisponivel'));
+        return metodo === 'GET' ? root.Http.get(url) : root.Http.post(url, corpo);
+    }
+
+    // Traduz o erro do Http no formato de resposta desta API. O codigo do servidor fica em e.corpo.code (o Http troca o
+    // e.code por SESSAO no 401). Sem status = nem chegou ao servidor.
+    function recusa(e, mensagemPadrao, comStatusAtual) {
+        var st = e && e.status;
+        if (!st) return { ok: false, bloqueado: false, motivo: 'sem conexão' };
+        var j = (e && e.corpo) || {};
+        if ([400, 403, 409].indexOf(st) >= 0 && j.code) {
+            var r = { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || mensagemPadrao };
+            if (comStatusAtual) r.statusAtual = j.statusAtual || null;
+            return r;
+        }
+        return { ok: false, bloqueado: false, motivo: 'HTTP ' + st };
     }
 
     /** SLA do servidor para uma lista de ids: { [id]: situacao }. Nunca lanca; o que falhar fica de fora. */
@@ -38,8 +55,7 @@
         for (var i = 0; i < pedir.length; i += LOTE) fatias.push(pedir.slice(i, i + LOTE));
         return fatias.reduce(function (cadeia, fatia) {
             return cadeia.then(function () {
-                return root.fetch('/api/sla/chamados?ids=' + encodeURIComponent(fatia.join(',')), { headers: cabecalhos() })
-                    .then(function (r) { return r.ok ? r.json() : null; })
+                return chamar('GET', '/api/sla/chamados?ids=' + encodeURIComponent(fatia.join(',')))
                     .then(function (j) {
                         var dados = (j && j.data) || {};
                         fatia.forEach(function (id) {
@@ -113,22 +129,15 @@
         if (extra && extra.retornoPrevisto) corpo.retornoPrevisto = extra.retornoPrevisto;
         if (extra && extra.peca) corpo.peca = extra.peca;
         if (extra && extra.motivoEspera) corpo.motivoEspera = extra.motivoEspera; // aprovacao de orcamento/pecas: sem data de peca
-        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
-        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/status', { method: 'POST', headers: cab, body: JSON.stringify(corpo) })
-            .then(function (r) {
-                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
-            })
-            .then(function (x) {
+        return chamar('POST', '/api/chamados/' + encodeURIComponent(id) + '/status', corpo)
+            .then(function (j) {
                 delete cache[String(id)]; // o SLA do chamado muda junto com o status
-                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) {
-                    var d = x.j.data || {};
-                    return { ok: true, semMudanca: !!d.semMudanca, dados: d };
-                }
-                var j = x.j || {};
-                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
-                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou a mudança de status.', statusAtual: j.statusAtual || null };
-                }
-                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
+                if (!j) return { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+                var d = j.data || {};
+                return { ok: true, semMudanca: !!d.semMudanca, dados: d };
+            }, function (e) {
+                if (e && e.status) delete cache[String(id)];
+                return recusa(e, 'O servidor recusou a mudança de status.', true);
             })
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
@@ -140,19 +149,11 @@
      *   { ok: false, bloqueado: false, motivo }               sem rede, sem sessao ou erro do servidor: nada foi criado
      */
     function abrirRetorno(id, motivo) {
-        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
-        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/retorno', { method: 'POST', headers: cab, body: JSON.stringify({ motivo: motivo }) })
-            .then(function (r) {
-                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
-            })
-            .then(function (x) {
-                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) return { ok: true, dados: x.j.data || {} };
-                var j = x.j || {};
-                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
-                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou o retorno.' };
-                }
-                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
-            })
+        return chamar('POST', '/api/chamados/' + encodeURIComponent(id) + '/retorno', { motivo: motivo })
+            .then(function (j) {
+                if (!j) return { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+                return { ok: true, dados: j.data || {} };
+            }, function (e) { return recusa(e, 'O servidor recusou o retorno.', false); })
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
 
@@ -165,19 +166,11 @@
      *                                                         nada foi devolvido por ele, a tela segue pelo caminho antigo
      */
     function devolverPecasPendentes(id, motivo) {
-        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
-        return root.fetch('/api/estoque/chamados/' + encodeURIComponent(id) + '/devolver-pendentes', { method: 'POST', headers: cab, body: JSON.stringify({ motivo: motivo }) })
-            .then(function (r) {
-                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
-            })
-            .then(function (x) {
-                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) return { ok: true, dados: x.j.data || {} };
-                var j = x.j || {};
-                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
-                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou a devolução das peças ao estoque.' };
-                }
-                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
-            })
+        return chamar('POST', '/api/estoque/chamados/' + encodeURIComponent(id) + '/devolver-pendentes', { motivo: motivo })
+            .then(function (j) {
+                if (!j) return { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+                return { ok: true, dados: j.data || {} };
+            }, function (e) { return recusa(e, 'O servidor recusou a devolução das peças ao estoque.', false); })
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
 
@@ -187,8 +180,7 @@
      *   { ok: false }                     sem rede, sem permissao ou erro: a tela simplesmente nao mostra o cartao
      */
     function esperaPeca(id) {
-        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/peca', { headers: cabecalhos() })
-            .then(function (r) { return r.ok ? r.json() : null; })
+        return chamar('GET', '/api/chamados/' + encodeURIComponent(id) + '/peca')
             .then(function (j) {
                 if (!j || j.success === false || !j.data) return { ok: false };
                 return { ok: true, aberta: j.data.aberta || null, historico: j.data.historico || [] };
@@ -205,19 +197,11 @@
     function trocarRetornoPeca(id, retornoPrevisto, peca) {
         var corpo = { retornoPrevisto: retornoPrevisto };
         if (peca) corpo.peca = peca;
-        var cab = Object.assign({ 'Content-Type': 'application/json' }, cabecalhos());
-        return root.fetch('/api/chamados/' + encodeURIComponent(id) + '/peca', { method: 'POST', headers: cab, body: JSON.stringify(corpo) })
-            .then(function (r) {
-                return r.json().catch(function () { return null; }).then(function (j) { return { http: r.status, j: j }; });
-            })
-            .then(function (x) {
-                if (x.http >= 200 && x.http < 300 && x.j && x.j.success !== false) return { ok: true, espera: (x.j.data || {}).espera || null };
-                var j = x.j || {};
-                if ([400, 403, 409].indexOf(x.http) >= 0 && j.code) {
-                    return { ok: false, bloqueado: true, codigo: j.code, mensagem: j.error || 'O servidor recusou a nova data.', statusAtual: j.statusAtual || null };
-                }
-                return { ok: false, bloqueado: false, motivo: 'HTTP ' + x.http };
-            })
+        return chamar('POST', '/api/chamados/' + encodeURIComponent(id) + '/peca', corpo)
+            .then(function (j) {
+                if (!j) return { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+                return { ok: true, espera: (j.data || {}).espera || null };
+            }, function (e) { return recusa(e, 'O servidor recusou a nova data.', true); })
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
 

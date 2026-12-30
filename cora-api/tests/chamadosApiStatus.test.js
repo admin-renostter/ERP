@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const Api = require('../../js/chamados-api.js');
+require('../../js/http.js'); // o cliente passa pelo Http de verdade; so o fetch e falso
 
 const raiz = path.join(__dirname, '..', '..');
 const ler = (p) => fs.readFileSync(path.join(raiz, p), 'utf8');
@@ -15,7 +16,7 @@ const authOriginal = globalThis.auth;
 test.beforeEach(() => { Api._limparCache(); globalThis.auth = { authHeader: () => ({ Authorization: 'Bearer tk' }) }; });
 test.afterEach(() => { globalThis.fetch = fetchOriginal; globalThis.auth = authOriginal; });
 
-const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; } });
+const resp = (http, corpo) => ({ ok: http >= 200 && http < 300, status: http, json: async () => { if (corpo === undefined) throw new Error('sem corpo'); return corpo; }, text: async () => (corpo === undefined ? '' : JSON.stringify(corpo)) });
 
 // ---------- cliente: mudarStatus ----------
 
@@ -320,4 +321,28 @@ test('telas: a tela do tecnico carrega o cliente da API (chamados-api.js) depois
     assert.ok(a > 0 && b > a && c > b, 'ordem dos scripts: ' + [a, b, c].join(','));
     const adm = ler('admin/tickets.html');
     assert.ok(adm.indexOf('js/chamados-api.js') > 0 && adm.indexOf('js/estoque-chamado.js') > 0);
+});
+
+test('200 sem corpo legivel nunca conta como sucesso, em nenhuma chamada de escrita', async () => {
+    globalThis.fetch = async () => resp(200);
+    const esperado = { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+    assert.deepEqual(await Api.mudarStatus('ch1', 'Resolvido', null), esperado);
+    assert.deepEqual(await Api.abrirRetorno('ch1', 'motivo'), esperado);
+    assert.deepEqual(await Api.devolverPecasPendentes('ch1', 'motivo'), esperado);
+    assert.deepEqual(await Api.trocarRetornoPeca('ch1', '2027-01-10', 'peca'), esperado);
+});
+
+test('recusa do servidor sem texto: cada chamada cai na sua mensagem padrao', async () => {
+    globalThis.fetch = async () => resp(409, { success: false, code: 'X' });
+    assert.equal((await Api.mudarStatus('ch1', 'Resolvido', null)).mensagem, 'O servidor recusou a mudança de status.');
+    assert.equal((await Api.abrirRetorno('ch1', 'm')).mensagem, 'O servidor recusou o retorno.');
+    assert.equal((await Api.devolverPecasPendentes('ch1', 'm')).mensagem, 'O servidor recusou a devolução das peças ao estoque.');
+    assert.equal((await Api.trocarRetornoPeca('ch1', '2027-01-10')).mensagem, 'O servidor recusou a nova data.');
+});
+
+test('esperaPeca: resposta sem historico devolve lista vazia, com ou sem espera em aberto', async () => {
+    globalThis.fetch = async () => resp(200, { success: true, data: { aberta: { id: 'e1' } } });
+    assert.deepEqual(await Api.esperaPeca('ch1'), { ok: true, aberta: { id: 'e1' }, historico: [] });
+    globalThis.fetch = async () => resp(200, { success: true, data: {} });
+    assert.deepEqual(await Api.esperaPeca('ch1'), { ok: true, aberta: null, historico: [] });
 });
