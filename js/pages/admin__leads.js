@@ -54,11 +54,8 @@ function switchTab(tab) {
   if (tab === 'score') renderScore();
 }
 
-async function api(url, opts = {}) {
-  const r = await fetch(url, opts);
-  const j = await r.json();
-  if (!r.ok && !j.success) throw new Error(j.error || 'Erro');
-  return j;
+async function api(url, metodo, corpo) {
+  return Http.requisitar(metodo || 'GET', url, corpo);
 }
 
 async function loadStats() {
@@ -266,10 +263,10 @@ async function saveLead() {
   btn.disabled = true; btn.textContent = 'Salvando…';
   try {
     if (id) {
-      await api(`/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      await api(`/api/leads/${id}`, 'PATCH', body);
       toast('success', 'Lead atualizado!');
     } else {
-      await api('/api/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      await api('/api/leads', 'POST', body);
       toast('success', 'Lead capturado!');
     }
     closeModal('modalLead');
@@ -282,7 +279,7 @@ async function saveLead() {
 async function deleteLead(id) {
   if (!confirm('Excluir este lead?')) return;
   try {
-    await api(`/api/leads/${id}`, { method: 'DELETE' });
+    await api(`/api/leads/${id}`, 'DELETE');
     toast('success', 'Lead excluído.');
     loadStats();
     loadLeads();
@@ -292,11 +289,7 @@ async function deleteLead(id) {
 async function convertLead(id) {
   const clienteId = prompt('Informe o ID do cliente criado para este lead (deixe vazio se ainda não criou):');
   try {
-    await api(`/api/leads/${id}/convert`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clienteId: clienteId || null })
-    });
+    await api(`/api/leads/${id}/convert`, 'POST', { clienteId: clienteId || null });
     toast('success', 'Lead convertido em cliente!');
     loadStats();
     loadLeads();

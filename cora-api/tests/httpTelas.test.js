@@ -61,6 +61,10 @@ const MIGRADAS = {
     'tech__dashboard.js': [/const lista = \(await Http\.get\('\/api\/rh\/minhas-certificacoes'\)\)\.data \|\| \[\];/],
     'admin__etiquetas-equipamentos.js': [/Http\.requisitar\(metodo \|\| 'GET', BASE \+ caminho, corpo\);\s+return j\.data;/, /chamar\('\/equipamentos\/etiquetas', 'POST', \{ ids: ids \}\)/],
     'admin__bancos.js': [/return await Http\.requisitar\(method, `\$\{API_URL\}\$\{path\}`, body \|\| undefined\);/, /catch \(e\) \{\r?\n\s+console\.error\(`\[API Error\] \$\{method\} \$\{path\}:`, e\.message\);\r?\n\s+throw e;/],
+    // 5.15 (lote 8): leads e RH (colaboradores, vagas)
+    'admin__leads.js': [/return Http\.requisitar\(metodo \|\| 'GET', url, corpo\);/, /await api\(`\/api\/leads\/\$\{id\}`, 'PATCH', body\);/, /await api\('\/api\/leads', 'POST', body\);/, /await api\(`\/api\/leads\/\$\{id\}`, 'DELETE'\);/, /await api\(`\/api\/leads\/\$\{id\}\/convert`, 'POST', \{ clienteId: clienteId \|\| null \}\);/],
+    'admin__rh-colaboradores.js': [/const d = await Http\.get\('\/api\/rh\/colaboradores' \+ \(sit \? '\?situacao=' \+ encodeURIComponent\(sit\) : ''\)\);\s+todos = d\.data \|\| \[\];/, /const d = await Http\.get\('\/api\/rh\/desempenho\/equipe\?periodo=' \+ document\.getElementById\('periodoEquipe'\)\.value\);/],
+    'admin__rh-vagas.js': [/return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, /const data = await Http\.get\('\/api\/rh\/equipe'\);/],
 };
 
 // Telas que migraram o helper de JSON mas guardam um fetch por motivo proprio (blob de CSV, arquivo estatico).
@@ -71,6 +75,8 @@ const PARCIAIS = {
     // 5.12 (lote 5): o PDF do relatorio PMOC e blob, entao esse fetch fica
     'contrato-pmoc.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
     'pmoc-visita.js': { http: /var u = '\/api\/pmoc-visitas' \+ url;\r?\n\s+return \(corpo \? Http\.post\(u, corpo\) : Http\.get\(u\)\)\.then\(function \(j\) \{ return j\.data; \}\)/, fetchRestante: 1 },
+    // 5.15 (lote 8): o export dos dados do candidato (LGPD) e um blob, entao esse fetch fica
+    'admin__rh-candidatos.js': { http: /return \(await Http\.requisitar\(method, '\/api\/rh' \+ url, body\)\)\.data;\s+\} catch \(e\) \{\s+if \(e\.status === 401\) throw new Error\('401'\);[^\n]*\s+throw e;/, fetchRestante: 1 },
 };
 
 test('http telas: as telas migradas usam Http e nao chamam fetch direto', () => {

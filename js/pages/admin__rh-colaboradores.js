@@ -29,10 +29,7 @@ function fmtData(d) {
 async function carregar() {
     const sit = document.getElementById('filtroSituacao').value;
     try {
-        const res = await fetch('/api/rh/colaboradores' + (sit ? '?situacao=' + encodeURIComponent(sit) : ''), { headers: auth.authHeader() });
-        const d = await res.json().catch(() => ({}));
-        if (res.status === 401) return toast('Sessão expirada', 'Entre de novo.', 'error');
-        if (!res.ok) throw new Error(d.error || ('Erro ' + res.status));
+        const d = await Http.get('/api/rh/colaboradores' + (sit ? '?situacao=' + encodeURIComponent(sit) : ''));
         todos = d.data || [];
         filtrar();
     } catch (e) {
@@ -69,9 +66,7 @@ function filtrar() {
 async function carregarEquipe() {
     const tb = document.getElementById('equipe');
     try {
-        const res = await fetch('/api/rh/desempenho/equipe?periodo=' + document.getElementById('periodoEquipe').value, { headers: auth.authHeader() });
-        const d = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(d.error || ('Erro ' + res.status));
+        const d = await Http.get('/api/rh/desempenho/equipe?periodo=' + document.getElementById('periodoEquipe').value);
         const v = (x, suf = '') => (x === null || x === undefined ? '—' : x + suf);
         tb.innerHTML = (d.data || []).length ? d.data.map((c) => `<tr style="cursor:pointer" data-on-click="abrirFicha('${c.colaborador_id}')">
             <td><strong>${esc(c.nome)}</strong>${c.cargo ? ` <span class="td-muted">· ${esc(c.cargo)}</span>` : ''}</td>

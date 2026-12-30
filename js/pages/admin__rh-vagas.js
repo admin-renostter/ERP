@@ -38,15 +38,12 @@ let vagas = [];
 let motivoPendente = null;
 
 async function api(method, url, body) {
-    const res = await fetch('/api/rh' + url, {
-        method,
-        headers: Object.assign({ 'Content-Type': 'application/json' }, auth.authHeader()),
-        body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) { toast('Sessão expirada', 'Entre de novo.', 'error'); throw new Error('401'); }
-    if (!res.ok || data.success === false) throw new Error(data.error || ('Erro ' + res.status));
-    return data.data;
+    try {
+        return (await Http.requisitar(method, '/api/rh' + url, body)).data;
+    } catch (e) {
+        if (e.status === 401) throw new Error('401'); // o Http ja mandou para o login; as telas ignoram este erro
+        throw e;
+    }
 }
 
 function fmtData(d) {
@@ -129,8 +126,7 @@ function renderVagas() {
 async function carregarGestores(selecionado) {
     const sel = document.getElementById('vGestor');
     try {
-        const res = await fetch('/api/rh/equipe', { headers: auth.authHeader() });
-        const data = await res.json();
+        const data = await Http.get('/api/rh/equipe');
         const equipe = (data.data || []).filter((u) => u.role !== 'cliente');
         sel.innerHTML = '<option value="">— Sem gestor —</option>' +
             equipe.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
