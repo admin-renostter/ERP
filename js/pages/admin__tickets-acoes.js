@@ -91,8 +91,8 @@
             }
             if (fechando && window.EstoqueChamado) EstoqueChamado.registrarConsumo(db, db.find('tickets', t.id), session);
             toast('Status atualizado', TICKET_STATUS[newStatus]?.label, 'success');
-            if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), t.id, { podeAlterar: true });
-            if (window.ReagendamentoUi) ReagendamentoUi.montarCartao(document.getElementById('detailReagendamento'), t.id, { papel: 'escritorio' });
+            // relê o detalhe inteiro: selo de status, "última atualização", espera de peça, reagendamento e histórico
+            viewTicket(t.id);
             loadKpis(); renderTable();
             if (window.updateTicketBadge) window.updateTicketBadge();
         }

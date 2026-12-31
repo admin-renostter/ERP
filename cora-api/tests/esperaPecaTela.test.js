@@ -353,7 +353,7 @@ const corpoAdmin = iniA >= 0 && fimA > iniA ? fonteAdmin.slice(iniA, fimA) : '';
 const mapaStatus = new Function('return ' + (ler('js/db-remote.js').match(/var STATUS_UI_DB = (\{[\s\S]*?\});/) || [])[1])();
 
 function montarAdmin({ ticket, escolhido, pedido, mudarStatus }) {
-    const reg = { ordem: [], mudancas: [], toasts: [], cartoes: [], seletor: { value: escolhido }, pedidos: [] };
+    const reg = { ordem: [], mudancas: [], toasts: [], cartoes: [], detalhes: [], seletor: { value: escolhido }, pedidos: [] };
     const t = Object.assign({ id: 'ch_1', num: '1001', title: 'Ar sem gelar', clientId: 'cli_1' }, ticket);
     const db = {
         find: (col, id) => (col === 'tickets' && id === t.id ? t : null), get: () => [], insert: () => ({}),
@@ -369,9 +369,10 @@ function montarAdmin({ ticket, escolhido, pedido, mudarStatus }) {
     };
     const dom = { getElementById: (id) => (id === 'detailStatusSelect' ? reg.seletor : id === 'detailPeca' ? { id } : null) };
     const fabrica = new Function('db', 'session', 'toast', 'confirm', 'document', 'window', 'ChamadosApi', 'EstoqueChamado', 'loadKpis', 'renderTable',
-        'TICKET_STATUS', 'logAudit', 'currentDetailId', 'EsperaPecaUi', corpoAdmin + '\nreturn changeStatus;');
+        'TICKET_STATUS', 'logAudit', 'currentDetailId', 'EsperaPecaUi', 'viewTicket', corpoAdmin + '\nreturn changeStatus;');
     const fn = fabrica(db, { name: 'Ana' }, (a, b, c) => reg.toasts.push([a, b, c]), () => true, dom, janela, janela.ChamadosApi, undefined,
-        () => {}, () => {}, { aguardando: { label: 'Aguardando' }, andamento: { label: 'Em Andamento' }, aguardando_aprovacao: { label: 'Aprovação Orçamento' } }, () => {}, t.id, janela.EsperaPecaUi);
+        () => {}, () => {}, { aguardando: { label: 'Aguardando' }, andamento: { label: 'Em Andamento' }, aguardando_aprovacao: { label: 'Aprovação Orçamento' } }, () => {}, t.id, janela.EsperaPecaUi,
+        (id) => { reg.ordem.push('detalhe'); reg.detalhes.push(id); }); // viewTicket: redesenha o detalhe, com o cartão da peça
     return { rodar: () => fn(), reg, t };
 }
 
@@ -383,11 +384,11 @@ test('tela admin: extrai o changeStatus real (se isto falhar, os testes abaixo n
 test('tela admin: entrar em "Aguardando" abre o pop-up antes do servidor e manda a data e a peca', async () => {
     const m = montarAdmin({ ticket: { status: 'andamento' }, escolhido: 'aguardando', pedido: { cancelado: false, extra: { retornoPrevisto: '2027-01-05', peca: 'Placa' } }, mudarStatus: async () => ({ ok: true }) });
     await m.rodar();
-    assert.deepEqual(m.reg.ordem, ['popup', 'servidor', 'update', 'cartao']);
+    assert.deepEqual(m.reg.ordem, ['popup', 'servidor', 'update', 'detalhe']);
     assert.deepEqual(m.reg.pedidos, [['aguardando', 'andamento']]);
     assert.deepEqual(m.reg.mudancas[0], ['ch_1', 'Aguardando Peça', null, { retornoPrevisto: '2027-01-05', peca: 'Placa' }]);
     assert.equal(m.t.status, 'aguardando');
-    assert.deepEqual(m.reg.cartoes[0], ['ch_1', { podeAlterar: true }], 'o cartao da data e redesenhado');
+    assert.deepEqual(m.reg.detalhes, ['ch_1'], 'o detalhe inteiro (selo de status e cartao da data) e redesenhado');
 });
 
 test('tela admin: cancelar o pop-up nao grava nada e o seletor volta', async () => {

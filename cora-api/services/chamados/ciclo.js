@@ -155,6 +155,12 @@ async function mudarStatus(db, ctx, p) {
         await EsperaPeca.encerrar(db, tenantDe(ctx), ch.id);
     }
 
+    // o relógio da solução para (ou volta) na hora: sem isso o prazo só mudava na rotina de 15 min e a tela mostrava prazo corrido
+    try {
+        const fresco = await db.dbGet('SELECT * FROM chamados WHERE id = ? AND tenant_id = ?', [ch.id, tenantDe(ctx)]);
+        if (fresco) await require('./sla').ajustarPausa(db, fresco, agora);
+    } catch (e) { console.error('[sla] pausa na hora da mudança de status', ch.id, e && e.message); }
+
     const origem = (p && p.origem) || 'api';
     await Auditoria.registrar(db, {
         acao: 'status_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',

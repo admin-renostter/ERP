@@ -483,8 +483,8 @@ test('telas do escritorio e do tecnico: carregam o modulo, tem onde mostrar o ca
         assert.match(h, /<script src="\.\.\/js\/espera-peca-ui\.js"><\/script>\s*<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>/, html);
         const js = pagina === 'js/pages/admin__tickets.js' ? lerTelaTickets() : lerTelaTechTickets();
         const usos = js.match(new RegExp("ReagendamentoUi\\.montarCartao\\(document\\.getElementById\\('detailReagendamento'\\), \\w+(\\.id)?, \\{ papel: '" + papel + "' \\}\\)", 'g')) || [];
-        assert.equal(usos.length, 2, `${pagina}: ao abrir o chamado e depois de mudar o status`);
-        assert.equal((js.match(/EsperaPecaUi\.montarCartao/g) || []).length, 2, `${pagina}: o cartao da peca continua nos mesmos lugares`);
+        assert.equal(usos.length, 1, `${pagina}: ao abrir o chamado (depois de mudar o status, viewTicket reabre o detalhe inteiro)`);
+        assert.equal((js.match(/EsperaPecaUi\.montarCartao/g) || []).length, 1, `${pagina}: o cartao da peca e montado ao abrir o chamado`);
     }
 });
 
