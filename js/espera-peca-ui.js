@@ -137,7 +137,6 @@
             }
             btnOk.addEventListener('click', confirmar);
             btnCancelar.addEventListener('click', function () { fechar(null); });
-            overlay.addEventListener('click', function (e) { if (e.target === overlay) fechar(null); });
             overlay.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape') { e.preventDefault(); fechar(null); }
                 else if (e.key === 'Enter') { e.preventDefault(); confirmar(); }

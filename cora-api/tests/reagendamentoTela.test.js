@@ -283,7 +283,7 @@ test('pedirProposta: limites nos campos, erro explicado no proprio pop-up, confi
     assert.equal(doc.activeElement, ativo, 'foco volta para onde estava');
 });
 
-test('pedirProposta: Cancelar, Esc e clique fora devolvem null; Enter confirma', async () => {
+test('pedirProposta: Cancelar e Esc devolvem null; clique fora nao fecha; Enter confirma', async () => {
     let p = Ui.pedirProposta({ agora: AGORA });
     botao(doc.body, 'Cancelar').emit('click');
     assert.equal(await p, null);
@@ -294,7 +294,9 @@ test('pedirProposta: Cancelar, Esc e clique fora devolvem null; Enter confirma',
     const overlay = achar(doc.body, (e) => e.className === 'rg-overlay');
     overlay.emit('click', { target: porId(doc.body, 'rg_inicio') });
     assert.ok(achar(doc.body, (e) => e.className === 'rg-overlay'), 'clique dentro nao fecha');
-    overlay.emit('click');
+    overlay.emit('click'); // clique fora tambem nao fecha: so Cancelar e Esc
+    assert.ok(achar(doc.body, (e) => e.className === 'rg-overlay'), 'clique fora nao fecha');
+    overlay.emit('keydown', { key: 'Escape' });
     assert.equal(await p, null);
     p = Ui.pedirProposta({ agora: AGORA });
     preencher({ inicio: '2026-12-31T10:00', fim: '2026-12-31T12:30', motivo: 'Viagem' });

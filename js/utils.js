@@ -99,13 +99,11 @@ function toast(title, msg = '', type = 'info') {
     setTimeout(() => { el.classList.add('removing'); setTimeout(() => el.remove(), 300); }, type === 'error' ? 6000 : 3500);
 }
 
-/* ─── Modal helpers ─── */
+/* ─── Modal helpers ───
+   A janela so fecha em Cancelar/X (e Esc): clicar fora dela NAO fecha, para nao perder o que foi digitado. */
 function openModal(id) { const m = document.getElementById(id); if (m) { m.classList.add('open'); document.body.style.overflow = 'hidden'; } }
 function closeModal(id) { const m = document.getElementById(id); if (m) { m.classList.remove('open'); document.body.style.overflow = ''; } }
 
-document.addEventListener('click', e => {
-    if (e.target.classList.contains('modal-overlay')) { e.target.classList.remove('open'); document.body.style.overflow = ''; }
-});
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.open').forEach(m => { m.classList.remove('open'); document.body.style.overflow = ''; });
 });

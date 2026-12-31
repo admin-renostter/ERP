@@ -126,11 +126,6 @@ function toast(type, msg) {
   t._timer = setTimeout(() => t.classList.add('hidden'), 4000);
 }
 
-// Close modal on backdrop click
-document.querySelectorAll('.modal-overlay').forEach(el => {
-  el.addEventListener('click', e => { if (e.target === el) el.classList.add('hidden'); });
-});
-
 // Hamburger toggle
 document.getElementById('hamburger')?.addEventListener('click', () => {
   document.getElementById('sidebar')?.classList.toggle('collapsed');

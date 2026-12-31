@@ -406,7 +406,6 @@ function showModal({ title = '', body = '', actions = [] }) {
       try { (new Function('return (' + a.onclick + ')()'))(); } catch (e) { console.error('modal action:', e); }
     };
   });
-  overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
 }
 function closeModal() {
   const m = document.getElementById('modalOverlay');

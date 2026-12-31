@@ -138,7 +138,7 @@ test('pedir: sem data, no passado ou longe demais mostra o erro no proprio pop-u
     assert.equal((await p).retornoPrevisto, '2026-12-29');
 });
 
-test('pedir: Cancelar, Esc e clique fora devolvem null; Enter confirma', async () => {
+test('pedir: Cancelar e Esc devolvem null; clique fora nao fecha; Enter confirma', async () => {
     let p = Ui.pedir({ agora: AGORA });
     botao(doc.body.children[0], 'Cancelar').emit('click');
     assert.equal(await p, null);
@@ -150,7 +150,9 @@ test('pedir: Cancelar, Esc e clique fora devolvem null; Enter confirma', async (
     const ov = doc.body.children[0];
     ov.emit('click', { target: porId(ov, 'epData') }); // clique dentro nao fecha
     assert.equal(doc.body.children.length, 1);
-    ov.emit('click', { target: ov });
+    ov.emit('click', { target: ov }); // clique fora tambem nao fecha: so Cancelar e Esc
+    assert.equal(doc.body.children.length, 1);
+    ov.emit('keydown', { key: 'Escape' });
     assert.equal(await p, null);
     p = Ui.pedir({ agora: AGORA });
     const ov2 = doc.body.children[0];
