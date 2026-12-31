@@ -139,6 +139,19 @@ test('testes de navegador (smoke do CI e fluxo financeiro): quem digita e-mail e
     verifica('tests-e2e/financial-flow.spec.js');
 });
 
+test('Dockerfile: toda pagina HTML solta na raiz do repositorio e copiada para a imagem (senao da 404 em producao)', () => {
+    const docker = ler('Dockerfile');
+    const linhaCopia = docker.split('\n').find((l) => /^COPY .* index\.html /.test(l));
+    assert.ok(linhaCopia, 'linha de COPY das paginas soltas nao encontrada');
+    const copiados = linhaCopia.trim().split(/\s+/).filter((x) => /\.html$/.test(x));
+    const naRaiz = fs.readdirSync(RAIZ).filter((n) => /\.html$/.test(n));
+    assert.ok(naRaiz.includes('login-admin.html') && naRaiz.includes('login-tecnico.html'), 'as paginas novas existem na raiz');
+    const faltando = naRaiz.filter((n) => !copiados.includes(n));
+    assert.deepEqual(faltando, [], `paginas da raiz fora do Dockerfile: ${faltando.join(', ')}`);
+    const sobrando = copiados.filter((n) => !naRaiz.includes(n));
+    assert.deepEqual(sobrando, [], `Dockerfile copia pagina que nao existe: ${sobrando.join(', ')}`);
+});
+
 test('as paginas novas entram na verificacao de paginas publicas e nos testes de navegador', () => {
     assert.match(ler('tests-e2e/smoke/smoke.js'), /PUBLICAS = \[[^\]]*'login-admin\.html'[^\]]*'login-tecnico\.html'/);
     const fluxo = ler('tests-e2e/financial-flow.spec.js');

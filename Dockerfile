@@ -66,7 +66,7 @@ COPY --from=deps --chown=renostter:nodejs /app/cora-api/node_modules ./node_modu
 COPY --chown=renostter:nodejs cora-api/ ./
 
 # Telas soltas na raiz: login, NPS (avaliar.html), conferência de documento assinado (verificar.html) e app offline do técnico (service worker + manifesto)
-COPY --chown=renostter:nodejs index.html 404.html forgot-password.html trocar-senha.html privacidade.html avaliar.html verificar.html sw-tecnico.js manifest-tecnico.webmanifest ./public/
+COPY --chown=renostter:nodejs index.html login-admin.html login-tecnico.html 404.html forgot-password.html trocar-senha.html privacidade.html avaliar.html verificar.html sw-tecnico.js manifest-tecnico.webmanifest ./public/
 COPY --chown=renostter:nodejs admin/ ./public/admin/
 COPY --chown=renostter:nodejs assets/ ./public/assets/
 COPY --chown=renostter:nodejs css/ ./public/css/
