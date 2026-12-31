@@ -158,6 +158,22 @@
     }
 
     /**
+     * Troca o cliente do chamado (so o escritorio; o servidor confere). Nunca lanca. Devolve:
+     *   { ok: true, dados: { chamado, de, para, contratoRemovido, pedidoCancelado } }
+     *   { ok: false, bloqueado: true, codigo, mensagem }      o servidor recusou (motivo, cliente, chamado encerrado, conflito)
+     *   { ok: false, bloqueado: false, motivo }               sem rede, sem sessao ou erro do servidor: nada mudou
+     */
+    function trocarCliente(id, clienteId, motivo) {
+        return chamar('POST', '/api/chamados/' + encodeURIComponent(id) + '/cliente', { clienteId: clienteId, motivo: motivo })
+            .then(function (j) {
+                delete cache[String(id)]; // sem contrato novo o prazo do SLA e recalculado pelo servidor
+                if (!j) return { ok: false, bloqueado: false, motivo: 'HTTP 200' };
+                return { ok: true, dados: j.data || {} };
+            }, function (e) { return recusa(e, 'O servidor recusou a troca de cliente.', false); })
+            .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
+    }
+
+    /**
      * Ao fechar um chamado com pecas sem aprovacao, pede ao servidor para devolver o saldo delas ao estoque (PR 3.5).
      * Uma transacao so no servidor; repetir e inofensivo. Nunca lanca. Devolve:
      *   { ok: true, dados: { chamadoId, devolvidas, total } }
@@ -207,7 +223,7 @@
 
     function _limparCache() { cache = Object.create(null); }
 
-    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
+    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, trocarCliente: trocarCliente, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
     root.ChamadosApi = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

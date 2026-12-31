@@ -425,3 +425,39 @@
             } finally { abrindoRetorno = false; }
         }
 
+        // ─── Troca de cliente do chamado ───
+        // So o escritorio, com motivo; o servidor tira o contrato do cliente anterior, recalcula o SLA e cancela pedido de reagendamento pendente.
+        let trocandoCliente = false;
+        function openTrocarClienteModal() {
+            const t = db.find('tickets', currentDetailId); if (!t) return;
+            document.getElementById('trocarClienteLabel').textContent = `Chamado ${t.num} — ${t.title}. Cliente atual: ${t.clientName || '—'}`;
+            const sel = document.getElementById('trocarClienteSelect');
+            const nomeDe = (c) => c.fantasia || c.razaoSocial || c.id;
+            const lista = db.get('clients').filter(c => c.id !== t.clientId).sort((a, b) => nomeDe(a).localeCompare(nomeDe(b), 'pt-BR'));
+            sel.innerHTML = '<option value="">— Selecione o novo cliente —</option>' + lista.map(c => `<option value="${esc(c.id)}">${esc(nomeDe(c))}${c.doc ? ' (' + esc(c.doc) + ')' : ''}</option>`).join('');
+            document.getElementById('trocarClienteMotivo').value = '';
+            openModal('modalTrocarCliente');
+        }
+
+        async function confirmTrocarCliente() {
+            if (trocandoCliente) return;
+            const t = db.find('tickets', currentDetailId); if (!t) return;
+            const clienteId = document.getElementById('trocarClienteSelect').value;
+            const motivo = document.getElementById('trocarClienteMotivo').value.trim();
+            if (!clienteId) return toast('Cliente obrigatório', 'Escolha o novo cliente do chamado.', 'warning');
+            if (motivo.length < 3) return toast('Motivo obrigatório', 'Informe por que o cliente está sendo trocado.', 'warning');
+            trocandoCliente = true;
+            try {
+                const r = await ChamadosApi.trocarCliente(t.id, clienteId, motivo);
+                if (!r.ok) {
+                    return toast('Cliente não trocado', r.bloqueado ? r.mensagem : 'Não foi possível falar com o servidor. Tente de novo.', 'error');
+                }
+                if (window.dbRemote && window.dbRemote.recarregar) window.dbRemote.recarregar();
+                closeModal('modalTrocarCliente');
+                closeModal('modalDetail');
+                loadKpis(); renderTable();
+                const para = (r.dados.para && r.dados.para.nome) || 'o novo cliente';
+                toast('Cliente trocado', `${t.num} agora é de ${para}.`, 'success');
+            } finally { trocandoCliente = false; }
+        }
+

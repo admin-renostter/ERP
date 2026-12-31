@@ -6,6 +6,7 @@
  *   POST /api/chamados/:id/peca          { retornoPrevisto, peca? } troca a data prevista de retorno da peca (chamado aguardando peca)
  *   GET  /api/chamados/:id/peca                             espera por peca em aberto e historico das esperas
  *   POST /api/chamados/:id/transferir    { tecnicoId, motivo }      passa o chamado a outro tecnico
+ *   POST /api/chamados/:id/cliente       { clienteId, motivo }      troca o cliente do chamado (so o escritorio, chamado ativo)
  *   POST /api/chamados/:id/retorno       { motivo }                 abre um chamado novo ligado a um resolvido/fechado (so o escritorio)
  *   GET  /api/chamados/:id/historico                                 linha do tempo do chamado
  *   GET  /api/chamados/:id/reagendamento                             visita, pedido pendente e historico de reagendamentos
@@ -53,6 +54,10 @@ router.get('/:id/peca', LER, rota((req, ctx) => Ciclo.esperaDoChamado(db, ctx, r
 router.post('/:id/transferir', ESCREVER, rota((req, ctx) => {
     const b = req.body || {};
     return Ciclo.transferir(db, ctx, { id: req.params.id, paraTecnicoId: b.tecnicoId, motivo: b.motivo });
+}));
+router.post('/:id/cliente', requireRole('admin', 'superadmin'), rota((req, ctx) => {
+    const b = req.body || {};
+    return Ciclo.trocarCliente(db, ctx, { id: req.params.id, clienteId: b.clienteId, motivo: b.motivo });
 }));
 router.post('/:id/retorno', requireRole('admin', 'superadmin'), rota((req, ctx) => {
     const b = req.body || {};
