@@ -97,6 +97,31 @@ async function avisarEquipe(linhas) {
     catch (e) { console.warn('[sla] e-mail falhou:', e.message); return { mode: 'falhou' }; }
 }
 
+/**
+ * Liga ou desliga a pausa do relógio da solução conforme o status do chamado `ch` (linha de chamados já com o status novo).
+ * Usada na hora da mudança de status e pela rotina de 15 min. `marco` é o instante em que o status mudou.
+ * Devolve 'pausou', 'retomou' ou null (nada a fazer).
+ */
+async function ajustarPausa(db, ch, marco) {
+    const corridoCh = critico(ch.prioridade);
+    if (PAUSA.includes(ch.status) && !ch.sla_pausado_desde) {
+        ch.sla_pausado_desde = marco;
+        await db.dbRun('UPDATE chamados SET sla_pausado_desde = ? WHERE id = ?', [marco, ch.id]);
+        return 'pausou';
+    } else if (!PAUSA.includes(ch.status) && ch.sla_pausado_desde) {
+        const desde = quando(ch.sla_pausado_desde);
+        const parado = desde ? Relogio.horasEntre(desde, marco, { corrido: corridoCh }) : 0;
+        const total = (Number(ch.sla_pausa_horas) || 0) + parado;
+        const novoAte = ch.sla_solucao_ate ? Relogio.somarHoras(quando(ch.sla_solucao_ate), parado, { corrido: corridoCh }) : null;
+        const flags = String(ch.sla_alertas || '').split(',').filter((f) => f && f !== 's80' && f !== 'p');
+        await db.dbRun('UPDATE chamados SET sla_pausado_desde = NULL, sla_pausa_horas = ?, sla_solucao_ate = ?, sla_alertas = ? WHERE id = ?',
+            [Math.round(total * 100) / 100, novoAte, flags.join(','), ch.id]);
+        ch.sla_pausado_desde = null; ch.sla_pausa_horas = total; ch.sla_solucao_ate = novoAte; ch.sla_alertas = flags.join(',');
+        return 'retomou';
+    }
+    return null;
+}
+
 async function rotina(db, { agora = new Date() } = {}) {
     const out = { prazos: 0, respondidos: 0, resolvidos: 0, alertas: 0 };
     const alertas = [];
@@ -118,23 +143,10 @@ async function rotina(db, { agora = new Date() } = {}) {
         }
         const mudou = quando(ch.updated_at);
         const marco = mudou && mudou >= abertura && mudou <= agora ? mudou : agora;
-        // Onda 2: pausa do relógio da solução em "Aguardando Peça"
-        const corridoCh = critico(ch.prioridade);
-        if (PAUSA.includes(ch.status) && !ch.sla_pausado_desde) {
-            ch.sla_pausado_desde = marco;
-            await db.dbRun('UPDATE chamados SET sla_pausado_desde = ? WHERE id = ?', [marco, ch.id]);
-            out.pausados = (out.pausados || 0) + 1;
-        } else if (!PAUSA.includes(ch.status) && ch.sla_pausado_desde) {
-            const desde = quando(ch.sla_pausado_desde);
-            const parado = desde ? Relogio.horasEntre(desde, marco, { corrido: corridoCh }) : 0;
-            const total = (Number(ch.sla_pausa_horas) || 0) + parado;
-            const novoAte = ch.sla_solucao_ate ? Relogio.somarHoras(quando(ch.sla_solucao_ate), parado, { corrido: corridoCh }) : null;
-            const flags = String(ch.sla_alertas || '').split(',').filter((f) => f && f !== 's80' && f !== 'p');
-            await db.dbRun('UPDATE chamados SET sla_pausado_desde = NULL, sla_pausa_horas = ?, sla_solucao_ate = ?, sla_alertas = ? WHERE id = ?',
-                [Math.round(total * 100) / 100, novoAte, flags.join(','), ch.id]);
-            ch.sla_pausado_desde = null; ch.sla_pausa_horas = total; ch.sla_solucao_ate = novoAte; ch.sla_alertas = flags.join(',');
-            out.retomados = (out.retomados || 0) + 1;
-        }
+        // Onda 2: pausa do relógio da solução em "Aguardando Peça" (a mudança de status já aplica na hora; aqui fica o que escapou)
+        const pausaAcao = await ajustarPausa(db, ch, marco);
+        if (pausaAcao === 'pausou') out.pausados = (out.pausados || 0) + 1;
+        else if (pausaAcao === 'retomou') out.retomados = (out.retomados || 0) + 1;
         if (!ch.sla_respondido_em && (ch.tecnico_id || !['Aberto', 'Reaberto'].includes(ch.status))) {
             ch.sla_respondido_em = marco;
             await db.dbRun('UPDATE chamados SET sla_respondido_em = ? WHERE id = ?', [marco, ch.id]);
@@ -257,4 +269,4 @@ async function dosChamados(db, tenant, ids, { agora = new Date() } = {}) {
     return out;
 }
 
-module.exports = { rotina, resumo, doChamado, dosChamados, situacaoAgora, regraDoChamado, tolerancia, _usarMailer };
+module.exports = { rotina, ajustarPausa, resumo, doChamado, dosChamados, situacaoAgora, regraDoChamado, tolerancia, _usarMailer };

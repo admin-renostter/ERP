@@ -61,6 +61,8 @@ const MIGRADOS = {
 };
 // carregado por outro script (js/ia-menu.js), nao por tag nas paginas
 const SEM_TAG = new Set(['js/assinatura-aviso.js']);
+// versao da tag (?v=) que as paginas devem usar; quem mudou depois do lote usa a sua (o navegador nao pode servir o arquivo velho)
+const VERSAO_DA_TAG = { 'js/chamados-api.js': '20261231' };
 // passam o token na mao de proposito: a tela trata a sessao vencida (semSessao), entao o Http nao leva ao login
 const COM_TOKEN_EXPLICITO = new Set(['js/api.js', 'js/utils.js']);
 
@@ -86,7 +88,8 @@ for (const [rel, travas] of Object.entries(MIGRADOS)) {
         for (const p of comHelper) {
             const html = fs.readFileSync(p, 'utf8');
             assert.ok(/js\/http\.js/.test(html), `${path.relative(RAIZ, p)} carrega ${nome} mas nao js/http.js`);
-            assert.ok(new RegExp('js/' + nome.replace('.', '\\.') + '\\?v=20261230"').test(html), `${path.relative(RAIZ, p)}: a tag de ${nome} precisa de ?v=20261230 (cache do navegador)`);
+            const v = VERSAO_DA_TAG[rel] || '20261230';
+            assert.ok(new RegExp('js/' + nome.replace('.', '\\.') + '\\?v=' + v + '"').test(html), `${path.relative(RAIZ, p)}: a tag de ${nome} precisa de ?v=${v} (cache do navegador)`);
         }
     });
 }

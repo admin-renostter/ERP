@@ -417,5 +417,6 @@
             openModal('modalDetail');
             if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), id, { podeAlterar: true });
             if (window.ReagendamentoUi) ReagendamentoUi.montarCartao(document.getElementById('detailReagendamento'), id, { papel: 'escritorio' });
+            if (window.HistoricoChamadoUi) HistoricoChamadoUi.montar(document.getElementById('detailHistorico'), id);
         }
 

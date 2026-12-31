@@ -12,8 +12,9 @@ const { PARTES, lerTelaTickets, RAIZ } = require('./_telaTickets');
 
 // sha256 do conjunto das 4 partes (fim de linha LF). Nasceu igual ao admin__tickets.js original de 1224 linhas, antes
 // da divisao. Muda de proposito a cada alteracao da tela: quem mexe nas partes atualiza o valor no mesmo commit.
-// Historico: bba4fcf4... (divisao, sem mudar linha) -> fa654eb2... (botao e pop-up "Trocar cliente").
-const SHA_ORIGINAL = 'fa654eb2f1d7ec290af66150c5350f6c7bcb7100cd653631281ff0ba283daeaf';
+// Historico: bba4fcf4... (divisao, sem mudar linha) -> fa654eb2... (botao e pop-up "Trocar cliente") -> d72f99fb...
+// (status atualiza o detalhe inteiro e o cartao "Historico do chamado").
+const SHA_ORIGINAL = 'd72f99fb5b01e35764223253cea18e40012a6544a97acaa63640fe9a920c75ba';
 
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8').replace(/\r\n/g, '\n');
 

@@ -221,9 +221,23 @@
             .catch(function () { return { ok: false, bloqueado: false, motivo: 'sem conexão' }; });
     }
 
+    /**
+     * Linha do tempo do chamado (auditoria do servidor), do passo mais antigo para o mais novo. Nunca lanca. Devolve:
+     *   { ok: true, linhas }   linhas pode vir vazia
+     *   { ok: false }          sem rede, sem permissao ou erro: a tela simplesmente nao mostra o historico
+     */
+    function historico(id) {
+        return chamar('GET', '/api/chamados/' + encodeURIComponent(id) + '/historico')
+            .then(function (j) {
+                if (!j || j.success === false || !Array.isArray(j.data)) return { ok: false };
+                return { ok: true, linhas: j.data };
+            })
+            .catch(function () { return { ok: false }; });
+    }
+
     function _limparCache() { cache = Object.create(null); }
 
-    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, trocarCliente: trocarCliente, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
+    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, historico: historico, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, trocarCliente: trocarCliente, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
     root.ChamadosApi = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

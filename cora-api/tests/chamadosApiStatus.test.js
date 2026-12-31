@@ -109,7 +109,7 @@ const STATUS_UI_DB = literalMapa ? new Function('return ' + literalMapa)() : {};
 
 /** Monta a tela falsa: devolve { rodar, reg } onde reg registra tudo o que a funcao fez, na ordem. */
 function montar({ ticket, escolhido, mudarStatus, aoFechar = () => true, comEstoque = true, semApi = false, falharGravacao = false }) {
-    const reg = { ordem: [], toasts: [], inseridos: [], atualizados: [], mudancas: [], recarregou: 0, seletor: { value: escolhido } };
+    const reg = { ordem: [], toasts: [], inseridos: [], atualizados: [], mudancas: [], recarregou: 0, detalhes: [], seletor: { value: escolhido } };
     const t = Object.assign({ id: 'ch_1', num: '1001', title: 'Ar sem gelar', clientId: 'cli_1' }, ticket);
     const db = {
         find: (col, id) => (col === 'tickets' && id === t.id ? t : null),
@@ -132,11 +132,11 @@ function montar({ ticket, escolhido, mudarStatus, aoFechar = () => true, comEsto
     };
     const dom = { getElementById: (id) => (id === 'detailStatusSelect' ? reg.seletor : null) };
     const fabrica = new Function('db', 'session', 'toast', 'confirm', 'document', 'window', 'ChamadosApi', 'EstoqueChamado', 'loadKpis', 'renderTable',
-        'TICKET_STATUS', 'logAudit', 'currentDetailId', corpoChangeStatus + '\nreturn changeStatus;');
+        'TICKET_STATUS', 'logAudit', 'currentDetailId', 'viewTicket', corpoChangeStatus + '\nreturn changeStatus;');
     const fn = fabrica(db, { name: 'Ana' }, (a, b, c) => { reg.toasts.push([a, b, c]); }, () => true, dom, janela, ChamadosApi, janela.EstoqueChamado,
         () => { reg.ordem.push('kpis'); }, () => { reg.ordem.push('tabela'); },
         { aberto: { label: 'Aberto' }, andamento: { label: 'Em Andamento' }, resolvido: { label: 'Resolvido' }, fechado: { label: 'Fechado' }, aguardando: { label: 'Aguardando' } },
-        () => {}, t.id);
+        () => {}, t.id, (id) => { reg.detalhes.push(id); }); // viewTicket: relê o detalhe depois de mudar o status
     return { rodar: () => fn(), reg, t };
 }
 
