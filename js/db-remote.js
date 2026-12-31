@@ -104,10 +104,10 @@
     t.assignedName = r.tecnico_id ? ((equipe[r.tecnico_id] && equipe[r.tecnico_id].name) || d.assignedName || '') : null;
     t.createdAt = d.createdAt || iso(r.data_abertura);
     t.updatedAt = iso(r.updated_at) || d.updatedAt;
-    if (!t.clientName) {
-      var cl = db.find('clients', r.cliente_id);
-      t.clientName = cl ? (cl.fantasia || cl.razaoSocial) : r.cliente_id;
-    }
+    // o nome vem do cadastro do cliente: a copia guardada no chamado fica velha quando o cliente e trocado
+    var cl = db.find('clients', r.cliente_id);
+    var nomeCad = cl ? (cl.fantasia || cl.razaoSocial) : '';
+    t.clientName = nomeCad || t.clientName || r.cliente_id;
     if (!t.slaRefDate && typeof calculateSlaDeadlines === 'function') {
       Object.assign(t, calculateSlaDeadlines(t.priority, t.category, new Date(t.createdAt || Date.now())));
     }

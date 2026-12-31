@@ -200,3 +200,26 @@ test('html: botao e pop-up da troca de cliente ligados aos nomes que a tela usa'
     assert.match(html, /data-on-click="closeModal\('modalTrocarCliente'\)"/);
     assert.match(html, /id="btnTrocarCliente"[\s\S]{0,160}style="display:none"/);
 });
+
+// ---------- nome do cliente na lista ----------
+
+// Executa o trecho real do db-remote que decide o nome do cliente do chamado.
+function nomeDoCliente(clientes, linha, copia) {
+    const trecho = (ler('js/db-remote.js').match(/(var cl = db\.find\('clients', r\.cliente_id\);[\s\S]*?r\.cliente_id;)/) || [])[1];
+    assert.ok(trecho, 'trecho do nome do cliente precisa existir no db-remote');
+    const db = { find: (col, id) => (col === 'clients' ? clientes.find((c) => c.id === id) : null) };
+    const t = copia === undefined ? {} : { clientName: copia };
+    new Function('db', 'r', 't', trecho)(db, linha, t);
+    return t.clientName;
+}
+
+test('nome: depois da troca a lista mostra o cliente do cadastro, nao a copia velha guardada no chamado', () => {
+    const clientes = [{ id: 'cli_novo', fantasia: 'Rebbeca Martins (TESTE)', razaoSocial: 'Rebbeca Martins' }, { id: 'cli_velho', fantasia: 'joao paulo', razaoSocial: 'joao paulo' }];
+    assert.equal(nomeDoCliente(clientes, { cliente_id: 'cli_novo' }, 'joao paulo'), 'Rebbeca Martins (TESTE)');
+});
+
+test('nome: sem fantasia usa a razao social; sem cadastro carregado mantem a copia do chamado; sem nada mostra o id', () => {
+    assert.equal(nomeDoCliente([{ id: 'c1', razaoSocial: 'Empresa Ltda' }], { cliente_id: 'c1' }, 'copia'), 'Empresa Ltda');
+    assert.equal(nomeDoCliente([], { cliente_id: 'c9' }, 'copia guardada'), 'copia guardada');
+    assert.equal(nomeDoCliente([], { cliente_id: 'c9' }), 'c9');
+});

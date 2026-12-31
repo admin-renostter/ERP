@@ -23,7 +23,7 @@ async function criarChamado({ status = 'Em Andamento', cliente = 'cli_tc1', cont
     await db.dbRun(
         `INSERT INTO chamados (id, cliente_id, tecnico_id, titulo, status, numero, dados_json, tenant_id, sla_contrato_id, sla_resposta_horas, sla_solucao_horas, sla_resposta_ate, sla_solucao_ate, sla_tolerancia_horas)
          VALUES (?, ?, 'u_tc1', 'Split sem gelar', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, cliente, status, '#' + n, JSON.stringify(contrato ? { contractId: 'ct_1', contractType: 'pmoc', outro: 'fica' } : { outro: 'fica' }), tenant,
+        [id, cliente, status, '#' + n, JSON.stringify(contrato ? { contractId: 'ct_1', contractType: 'pmoc', outro: 'fica', clientName: 'Cliente Um' } : { outro: 'fica', clientName: 'Cliente Um' }), tenant,
             contrato ? 'ct_1' : null, contrato ? 4 : null, contrato ? 24 : null, contrato ? em(4) : null, contrato ? em(24) : null, contrato ? 0 : null]);
     return id;
 }
@@ -74,7 +74,7 @@ T('troca PG: muda o cliente, tira o contrato e o SLA do anterior, cancela o pedi
     assert.equal(c.cliente_id, 'cli_tc2');
     assert.equal(c.status, 'Em Andamento');
     assert.equal(c.tecnico_id, 'u_tc1');
-    assert.deepEqual(lerJson(c.dados_json), { outro: 'fica' });
+    assert.deepEqual(lerJson(c.dados_json), { outro: 'fica', clientName: 'Cliente Dois' });
     for (const k of ['sla_contrato_id', 'sla_resposta_horas', 'sla_solucao_horas', 'sla_resposta_ate', 'sla_solucao_ate', 'sla_tolerancia_horas']) assert.equal(c[k], null, k);
 
     const visita = await db.dbGet(`SELECT status, inicio FROM agenda_tecnico WHERE id = ?`, ['ag_' + id]);
@@ -108,7 +108,7 @@ T('troca PG: chamado sem contrato nao mexe no SLA e o pedido pendente inexistent
     assert.equal(r.pedidoCancelado, false);
     const c = await linha(id);
     assert.equal(c.cliente_id, 'cli_tc2');
-    assert.deepEqual(lerJson(c.dados_json), { outro: 'fica' });
+    assert.deepEqual(lerJson(c.dados_json), { outro: 'fica', clientName: 'Cliente Dois' });
 });
 
 T('troca PG: so o escritorio troca, e so com motivo, cliente valido e chamado ativo; nada muda nas recusas', async () => {

@@ -259,6 +259,8 @@ async function trocarCliente(db, ctx, p) {
     const dados = json(ch.dados_json);
     const tinhaContrato = !!(dados.contractId || dados.contractType || ch.sla_contrato_id);
     delete dados.contractId; delete dados.contractType;
+    // o chamado guarda uma copia do nome do cliente; sem atualizar, a lista continua mostrando o nome do cliente anterior
+    dados.clientName = nomeDe(alvo, novoId);
     const sets = ['cliente_id = ?', 'dados_json = ?', 'updated_at = CURRENT_TIMESTAMP'];
     const params = [novoId, JSON.stringify(dados)];
     if (tinhaContrato) {
