@@ -11,7 +11,8 @@
  *   - o inicio da garantia na primeira resolucao;
  *   - a publicacao de `chamado.resolvido` depois de gravar;
  *   - a transferencia entre tecnicos, com comentario interno no chamado;
- *   - o historico do chamado (status, transferencias, reabertura), lido da auditoria. *   - o chamado de retorno: um chamado novo ligado a um resolvido/fechado, sem mexer no original.
+ *   - o historico do chamado (status, transferencias, reabertura), lido da auditoria. *   - a troca de cliente do chamado (so o escritorio, com motivo);
+ *   - o chamado de retorno: um chamado novo ligado a um resolvido/fechado, sem mexer no original.
  *
  * O servico recebe o banco como argumento e nao conhece Express. A troca de status usa um UPDATE condicionado ao status
  * visto (se outra pessoa mexeu antes, volta 409 em vez de sobrescrever).
@@ -38,7 +39,7 @@ const SO_ADMIN = new Set(['Resolvido>Reaberto', 'Fechado>Reaberto', 'Cancelado>A
 const ADMINS = ['superadmin', 'admin'];
 const EQUIPE = [...ADMINS, 'financeiro', 'tech'];
 const ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
-const ACOES_HISTORICO = ['criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'retorno_chamado', 'excluir_chamado', 'retorno_peca_chamado'];
+const ACOES_HISTORICO = ['trocar_cliente_chamado', 'criar_chamado', 'status_chamado', 'transferir_chamado', 'reabrir_garantia', 'retorno_chamado', 'excluir_chamado', 'retorno_peca_chamado'];
 const RETORNAVEL = ['Resolvido', 'Fechado'];
 const ESPERA = 'Aguardando Peça';
 // A tela mapeia "Aprovação de orçamento" e "Aprovação de peças" para o mesmo status do banco; nelas não há peça a esperar.
@@ -232,6 +233,61 @@ async function transferir(db, ctx, p) {
     return { chamado: await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]), de, para: paraId, paraNome: nomeAlvo };
 }
 
+/**
+ * Passa o chamado para outro cliente (cadastro errado na abertura). So o escritorio, com motivo, e so enquanto o chamado
+ * esta ativo (Fechado e Cancelado nao mudam). p = { id, clienteId, motivo }.
+ * O contrato do cliente anterior nao vale para o novo: sai do chamado e o prazo de SLA e recalculado pela regra do novo
+ * cliente. O pedido de reagendamento pendente foi feito para o cliente antigo, entao e cancelado. A visita, o tecnico e o
+ * restante do chamado ficam como estao. O UPDATE confere o cliente visto: se outra pessoa trocou antes, volta 409.
+ */
+async function trocarCliente(db, ctx, p) {
+    if (!ehAdmin(ctx)) throw erro(403, 'Só o escritório troca o cliente do chamado.', 'SEM_PERMISSAO');
+    const novoId = String((p && p.clienteId) || '');
+    if (!ID_RE.test(novoId)) throw erro(400, 'Informe o novo cliente.', 'CLIENTE_INVALIDO');
+    const motivo = String((p && p.motivo) || '').trim().slice(0, 500);
+    if (motivo.length < 3) throw erro(400, 'Informe o motivo da troca de cliente.', 'MOTIVO_OBRIGATORIO');
+    const ch = await carregar(db, ctx, p.id);
+    if (FINAIS.includes(ch.status)) throw erro(409, `Chamado ${ch.status.toLowerCase()} não pode mudar de cliente.`, 'CHAMADO_ENCERRADO');
+    if (ch.cliente_id === novoId) throw erro(400, 'O chamado já é desse cliente.', 'MESMO_CLIENTE');
+
+    const tenant = tenantDe(ctx);
+    const alvo = await db.dbGet(`SELECT id, nome, fantasia FROM clientes WHERE id = ? AND COALESCE(tenant_id, 'tnt_default') = ?`, [novoId, tenant]);
+    if (!alvo) throw erro(404, 'Cliente não encontrado.', 'CLIENTE_NAO_ENCONTRADO');
+    const antigo = await db.dbGet(`SELECT id, nome, fantasia FROM clientes WHERE id = ?`, [ch.cliente_id]);
+    const nomeDe = (c, id) => (c && (c.fantasia || c.nome)) || id;
+
+    const dados = json(ch.dados_json);
+    const tinhaContrato = !!(dados.contractId || dados.contractType || ch.sla_contrato_id);
+    delete dados.contractId; delete dados.contractType;
+    const sets = ['cliente_id = ?', 'dados_json = ?', 'updated_at = CURRENT_TIMESTAMP'];
+    const params = [novoId, JSON.stringify(dados)];
+    if (tinhaContrato) {
+        sets.push('sla_contrato_id = NULL', 'sla_resposta_horas = NULL', 'sla_solucao_horas = NULL', 'sla_resposta_ate = NULL', 'sla_solucao_ate = NULL', 'sla_tolerancia_horas = NULL');
+    }
+    const r = await db.dbRun(`UPDATE chamados SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ? AND cliente_id = ?`,
+        [...params, ch.id, tenant, ch.cliente_id]);
+    if (!r || !r.changes) throw erro(409, 'O chamado foi alterado por outra pessoa. Atualize a tela e tente de novo.', 'CONFLITO');
+
+    let pedidoCancelado = false;
+    try {
+        const c = await db.dbRun(
+            `UPDATE chamado_reagendamentos SET status = 'cancelado', resposta_motivo = ?, atualizado_em = ? WHERE chamado_id = ? AND status = 'pendente'`,
+            ['O cliente do chamado foi trocado.', new Date(), ch.id]);
+        pedidoCancelado = !!(c && c.changes);
+    } catch (e) { console.error('[chamados-troca-cliente] pedido de reagendamento', e && e.message); }
+
+    const de = { id: ch.cliente_id, nome: nomeDe(antigo, ch.cliente_id) };
+    const para = { id: novoId, nome: nomeDe(alvo, novoId) };
+    try {
+        await comentarInterno(db, ctx, ch.id, `Cliente trocado de ${de.nome} para ${para.nome}. Motivo: ${motivo}`, { tipo: 'troca_cliente', de: de.id, para: para.id });
+    } catch (e) { console.error('[chamados-troca-cliente] comentario', e && e.message); }
+    await Auditoria.registrar(db, {
+        acao: 'trocar_cliente_chamado', usuarioId: ctx.usuarioId, usuarioNome: ctx.nome || '',
+        entidade: 'chamado', entidadeId: ch.id, detalhes: { de: de.id, deNome: de.nome, para: para.id, paraNome: para.nome, motivo, contratoRemovido: tinhaContrato, pedidoCancelado },
+    });
+    return { chamado: await db.dbGet(`SELECT * FROM chamados WHERE id = ?`, [ch.id]), de, para, contratoRemovido: tinhaContrato, pedidoCancelado };
+}
+
 /** Proximo numero no formato da tela (#00001): o maior do tenant mais um. A tela gera o numero no navegador; o retorno nasce aqui. */
 async function proximoNumero(db, tenantId) {
     const linhas = await db.dbAll(`SELECT numero FROM chamados WHERE tenant_id = ? AND numero IS NOT NULL`, [tenantId]);
@@ -314,4 +370,4 @@ async function historico(db, ctx, id) {
     return linhas.map((l) => ({ em: l.created_at, acao: l.acao, usuarioId: l.user_id, usuarioNome: l.user_name, detalhes: json(l.detalhes_json) }));
 }
 
-module.exports = { MOTIVO_APROVACAO, mudarStatus, atualizarRetornoPeca, esperaDoChamado, transferir, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };
+module.exports = { MOTIVO_APROVACAO, mudarStatus, atualizarRetornoPeca, esperaDoChamado, transferir, trocarCliente, abrirRetorno, historico, garantiaDaResolucao, publicarResolvido, slaDe, STATUS, TRANSICOES, FINAIS, SO_ADMIN };

@@ -31,6 +31,8 @@
   def('openNewTicket', function () { return typeof openNewTicket !== 'undefined' ? openNewTicket : undefined; }, function (v) { openNewTicket = v; });
   def('openRetornoModal', function () { return typeof openRetornoModal !== 'undefined' ? openRetornoModal : undefined; }, function (v) { openRetornoModal = v; });
   def('confirmRetorno', function () { return typeof confirmRetorno !== 'undefined' ? confirmRetorno : undefined; }, function (v) { confirmRetorno = v; });
+  def('openTrocarClienteModal', function () { return typeof openTrocarClienteModal !== 'undefined' ? openTrocarClienteModal : undefined; }, function (v) { openTrocarClienteModal = v; });
+  def('confirmTrocarCliente', function () { return typeof confirmTrocarCliente !== 'undefined' ? confirmTrocarCliente : undefined; }, function (v) { confirmTrocarCliente = v; });
   def('openSwapPart', function () { return typeof openSwapPart !== 'undefined' ? openSwapPart : undefined; }, function (v) { openSwapPart = v; });
   def('openTimeLogModal', function () { return typeof openTimeLogModal !== 'undefined' ? openTimeLogModal : undefined; }, function (v) { openTimeLogModal = v; });
   def('openTransferModal', function () { return typeof openTransferModal !== 'undefined' ? openTransferModal : undefined; }, function (v) { openTransferModal = v; });
@@ -193,6 +195,8 @@
             document.getElementById('btnTransfer').style.display = ['admin', 'superadmin', 'tecnico'].includes(session.role) ? '' : 'none';
             // Retorno: so o escritorio, e so em chamado resolvido ou fechado (o servidor confere de novo)
             document.getElementById('btnRetorno').style.display = (['admin', 'superadmin'].includes(session.role) && ['resolvido', 'fechado'].includes(t.status)) ? '' : 'none';
+        // Trocar cliente: so o escritorio, e so em chamado ativo (o servidor confere de novo)
+        document.getElementById('btnTrocarCliente').style.display = (['admin', 'superadmin'].includes(session.role) && !['fechado', 'cancelado'].includes(t.status)) ? '' : 'none';
 
             const comments = db.findBy('comments', 'ticketId', id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
             const transfers = db.findBy('transfers', 'ticketId', id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));

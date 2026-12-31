@@ -603,6 +603,8 @@
                         style="display:none">🔄 Transferir</button>
                     <button class="btn btn-ghost btn-sm" id="btnRetorno" data-on-click="openRetornoModal()"
                         style="display:none" title="Abre um chamado novo ligado a este, sem mexer neste">↩️ Abrir retorno</button>
+                <button class="btn btn-ghost btn-sm" id="btnTrocarCliente" data-on-click="openTrocarClienteModal()"
+                    style="display:none" title="Passa este chamado para outro cliente">👤 Trocar cliente</button>
                     <button class="modal-close" data-on-click="closeModal('modalDetail')">✕</button>
                 </div>
             </div>
@@ -657,6 +659,33 @@
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalRetorno')">Cancelar</button>
                 <button class="btn btn-primary" data-on-click="confirmRetorno()">✅ Abrir retorno</button>
+            </div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="modalTrocarCliente">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title">👤 Trocar cliente do chamado</h3>
+                <button class="modal-close" data-on-click="closeModal('modalTrocarCliente')">✕</button>
+            </div>
+            <div class="modal-body">
+                <p id="trocarClienteLabel" style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:16px"></p>
+                <div class="form-grid" style="gap:14px">
+                    <div class="form-group">
+                        <label class="form-label" for="trocarClienteSelect">Novo cliente <span class="form-required">*</span></label>
+                        <select class="form-input" id="trocarClienteSelect"></select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="trocarClienteMotivo">Motivo da troca <span class="form-required">*</span></label>
+                        <textarea class="form-textarea" id="trocarClienteMotivo" rows="3"
+                            placeholder="Ex: chamado aberto no cadastro errado..."></textarea>
+                        <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">O contrato do cliente anterior sai do chamado e o prazo de SLA é recalculado. Um pedido de reagendamento pendente é cancelado. Técnico e visita continuam como estão.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="closeModal('modalTrocarCliente')">Cancelar</button>
+                <button class="btn btn-primary" data-on-click="confirmTrocarCliente()">✅ Trocar cliente</button>
             </div>
         </div>
     </div>
