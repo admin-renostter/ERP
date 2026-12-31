@@ -36,6 +36,7 @@
                 db.insert('users', { name: d.name, email: d.email, role: d.role, twofa: d.twofa, clientId: d.clientId, novoCliente: novoCliente || undefined, deactivated: false, photo: d.photo, pendingFirstAccess: true, createdAt: new Date().toISOString() });
             } catch (e) { return false; } // db-remote ja mostrou o erro do servidor
             avisoConvite('Usuário criado!', d.name, d.email, (db.ultimaResposta || {}).conviteEmail);
+            avisoPortal(d.name, d.email, db.ultimaResposta || {});
             return true;
         }
 
@@ -173,6 +174,21 @@
         }
 
         // Aviso ao admin conforme o resultado do e-mail de acesso
+        // Perfil Cliente: o portal tem cadastro proprio; o servidor cria o acesso junto e diz o que aconteceu.
+        function avisoPortal(nome, email, r) {
+            if (!r.portal || r.portal === 'nao_se_aplica') return;
+            if (r.portal === 'criado' || r.portal === 'convite_reenviado') {
+                if (r.portalEmailEnviado) toast('Acesso ao portal criado', `${nome} recebeu em ${email} o link para criar a senha do Portal do Cliente.`, 'success');
+                else toast('Acesso ao portal criado (e-mail não enviado)', `${nome} pode usar "Esqueci minha senha" em /crm/portal/ para criar a senha.`, 'warning');
+            } else if (r.portal === 'ja_existia') {
+                toast('Portal: acesso já existia', `${nome} já entra no portal com ${email}.`, 'info');
+            } else if (r.portal === 'email_em_uso') {
+                toast('Portal: e-mail em uso', `${email} já dá acesso ao portal de outro cliente. Crie o acesso em Clientes com outro e-mail.`, 'warning');
+            } else {
+                toast('Acesso ao portal não criado', 'Crie em Clientes, no detalhe do cliente, em Acesso ao Portal do Cliente.', 'warning');
+            }
+        }
+
         function avisoConvite(titulo, nome, email, modo) {
             if (modo === 'smtp') {
                 toast(titulo, `E-mail de acesso enviado para ${email}. ${nome} cria a própria senha pelo link (válido por 72h).`, 'success');

@@ -26,6 +26,7 @@ const ComentariosDados = require('../services/chamados/comentariosDados');
 const ChamadosDados = require('../services/chamados/chamadosDados');
 const UsuariosDados = require('../services/usuarios/usuariosDados');
 const UsuarioCliente = require('../services/usuarios/usuarioCliente');
+const UsuarioPortal = require('../services/usuarios/usuarioPortal');
 
 const router = express.Router();
 
@@ -160,9 +161,13 @@ router.post('/equipe', ADMIN, async (req, res) => {
             })
             : await UsuarioService.criarComConvite({ name, email, role, id, tenantId, criadoPor, clientId: str(b.clientId, 64) });
         const convite = { mode: conviteEmail };
-        await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode, ...(cliente ? { clienteCriado: cliente.id } : {}) });
+        // Perfil Cliente: o portal tem cadastro proprio, entao o acesso nasce junto (com link por e-mail para criar a senha).
+        const portal = await UsuarioPortal.garantirParaUsuario(db, { usuario: u, clienteId: u.client_id || (cliente && cliente.id) })
+            .catch((e) => { console.error('[crm] acesso ao portal', e && e.message); return { portal: 'falhou' }; });
+        const dePortal = portal.portal !== 'nao_se_aplica' ? { portal: portal.portal, portalEmailEnviado: !!portal.emailEnviado } : {};
+        await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode, ...dePortal, ...(cliente ? { clienteCriado: cliente.id } : {}) });
         if (cliente) await audit(req, 'criar_cliente', 'cliente', cliente.id, { nome: cliente.nome, viaUsuario: id });
-        res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode, ...(cliente ? { cliente } : {}) }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
+        res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode, ...dePortal, ...(cliente ? { cliente } : {}) }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
     } catch (e) { fail(res, e); }
 });
 

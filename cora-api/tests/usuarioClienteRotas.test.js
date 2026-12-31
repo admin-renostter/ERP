@@ -31,6 +31,11 @@ stub('services/usuarios/usuarioCliente', {
     planejarDoCliente: async (db, tenantId, id, corpo) => { chamadas.push(['planejarDoCliente', tenantId, id, corpo]); if (planejarErro) throw planejarErro; return planoRetorno; },
     aplicarDoCliente: async (db, plano) => { chamadas.push(['aplicarDoCliente', plano]); return plano ? { sentido: 'cliente->usuario', clienteId: plano.clienteId, usuarioId: plano.usuarioId, campos: plano.campos } : null; },
 });
+let portalRetorno = { portal: 'nao_se_aplica' };
+let portalErro = null;
+stub('services/usuarios/usuarioPortal', {
+    garantirParaUsuario: async (db, p) => { chamadas.push(['portal', p]); if (portalErro) throw portalErro; return portalRetorno; },
+});
 
 const express = require('express');
 const Provedor = require('../db/provedor');
@@ -65,7 +70,7 @@ async function chamar(metodo, caminho, corpo) {
 }
 const nomes = () => chamadas.map((c) => c[0]);
 
-test.beforeEach(() => { chamadas.length = 0; planoRetorno = null; planejarErro = null; banco = bancoPadrao(); });
+test.beforeEach(() => { chamadas.length = 0; planoRetorno = null; planejarErro = null; portalRetorno = { portal: 'nao_se_aplica' }; portalErro = null; banco = bancoPadrao(); });
 test.afterEach(() => { banco = null; Provedor.restaurarBanco(); });
 
 const NOVO = { id: 'u_novo', name: 'Rebeca', email: 'rebeca@x.com', role: 'cliente', cliente: { nome: 'Padaria Teste', cnpj_cpf: '11.222.333/0001-81' } };
@@ -135,4 +140,44 @@ test('PATCH /clientes/:id: e-mail de outro usuario (409 do plano) recusa antes d
     assert.equal(r.corpo.code, 'EMAIL_EM_USO');
     assert.ok(!chamadas.some((c) => c[0] === 'dbRun' && /UPDATE clientes/.test(c[1])), 'o cliente nao foi gravado');
     assert.ok(!nomes().includes('aplicarDoCliente'));
+});
+
+// ---------- acesso ao Portal do Cliente ----------
+
+test('POST /equipe com cliente novo: pede o acesso ao portal para o usuario e o cliente recem-ligados e devolve o resultado', async () => {
+    portalRetorno = { portal: 'criado', emailEnviado: true };
+    const r = await chamar('POST', '/equipe', NOVO);
+    assert.equal(r.status, 201);
+    const [, p] = chamadas.find((c) => c[0] === 'portal');
+    assert.equal(p.usuario.email, 'rebeca@x.com');
+    assert.equal(p.usuario.role, 'cliente');
+    assert.equal(p.clienteId, 'cli_novo');
+    assert.equal(r.corpo.data.portal, 'criado');
+    assert.equal(r.corpo.data.portalEmailEnviado, true);
+    assert.ok(nomes().indexOf('portal') > nomes().indexOf('criarComConvite'), 'o portal vem depois do usuario criado');
+});
+
+test('POST /equipe com cliente existente: o portal e pedido para o cliente escolhido', async () => {
+    portalRetorno = { portal: 'convite_reenviado', emailEnviado: false };
+    const r = await chamar('POST', '/equipe', { id: 'u_n3', name: 'Caio', email: 'caio@x.com', role: 'cliente', clientId: 'cli_9' });
+    assert.equal(r.status, 201);
+    assert.equal(chamadas.find((c) => c[0] === 'portal')[1].clienteId, 'cli_9');
+    assert.equal(r.corpo.data.portal, 'convite_reenviado');
+    assert.equal(r.corpo.data.portalEmailEnviado, false);
+});
+
+test('POST /equipe: se o portal falhar o usuario continua criado e a resposta avisa', async () => {
+    portalErro = new Error('banco fora');
+    const r = await chamar('POST', '/equipe', NOVO);
+    assert.equal(r.status, 201);
+    assert.equal(r.corpo.data.portal, 'falhou');
+    assert.equal(r.corpo.data.portalEmailEnviado, false);
+    assert.equal(r.corpo.data.clientId, 'cli_novo');
+});
+
+test('POST /equipe de outro perfil: a resposta nao ganha campos de portal', async () => {
+    const r = await chamar('POST', '/equipe', { id: 'u_adm2', name: 'Bia', email: 'bia@x.com', role: 'admin' });
+    assert.equal(r.status, 201);
+    assert.equal(r.corpo.data.portal, undefined);
+    assert.equal(r.corpo.data.portalEmailEnviado, undefined);
 });

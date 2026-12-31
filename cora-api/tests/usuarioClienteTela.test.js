@@ -10,7 +10,7 @@ const RAIZ = path.join(__dirname, '..', '..');
 const ler = (...p) => fs.readFileSync(path.join(RAIZ, ...p), 'utf8');
 const FONTE = ler('js', 'pages', 'admin__users-edicao.js');
 
-function montar({ role = 'cliente', clientId = '', nome = 'Rebbeca Martins', email = 'Rebbeca@Exemplo.com', usuarios = [], falhaInsert = false } = {}) {
+function montar({ role = 'cliente', clientId = '', nome = 'Rebbeca Martins', email = 'Rebbeca@Exemplo.com', usuarios = [], falhaInsert = false, resposta = { conviteEmail: 'log' } } = {}) {
     const el = {};
     const campo = (id, v = '') => { el[id] = { value: v, checked: false, textContent: '', style: {}, innerHTML: '' }; };
     for (const id of ['newName', 'newEmail', 'newRole', 'newClientId', 'ncNome', 'ncFantasia', 'ncDoc', 'ncTelefone', 'ncCelular', 'ncCidade', 'ncUf', 'ncResumo', 'clientFieldGroup']) campo(id);
@@ -25,7 +25,7 @@ function montar({ role = 'cliente', clientId = '', nome = 'Rebbeca Martins', ema
         db: {
             get: (c) => (c === 'users' ? usuarios : []),
             insert: (c, d) => { if (falhaInsert) throw new Error('servidor recusou'); inseridos.push([c, d]); return d; },
-            ultimaResposta: { conviteEmail: 'log' },
+            ultimaResposta: resposta,
         },
         toast: (t, m, tipo) => avisos.push([t, m, tipo]),
         session: { role: 'admin' },
@@ -39,7 +39,7 @@ function montar({ role = 'cliente', clientId = '', nome = 'Rebbeca Martins', ema
         window: { dbRemote: { recarregar: () => { recarregou++; } } },
     };
     const nomes = Object.keys(g);
-    const fabrica = new Function(...nomes, FONTE + '\nreturn { createUser, abrirNovoCliente, confirmNewClient, voltarNovoUsuario };');
+    const fabrica = new Function(...nomes, FONTE + '\nreturn { createUser, abrirNovoCliente, confirmNewClient, voltarNovoUsuario, avisoPortal };');
     const fns = fabrica(...nomes.map((n) => g[n]));
     return { fns, el, abertos, avisos, inseridos, recarregou: () => recarregou };
 }
@@ -146,4 +146,41 @@ test('db-remote manda o cliente junto no POST do usuario so quando ha cadastro n
     const base = { id: 'u1', name: 'A', email: 'a@x.com', role: 'cliente', clientId: null, deactivated: false };
     assert.equal(toUsuario(base).cliente, undefined);
     assert.deepEqual(toUsuario({ ...base, novoCliente: { nome: 'X' } }).cliente, { nome: 'X' });
+});
+
+// ---------- aviso do acesso ao portal ----------
+
+test('portal: o aviso diz o que o servidor fez (criado com e-mail, sem e-mail, ja existia, e-mail em uso, falhou)', () => {
+    const { fns, avisos } = montar();
+    fns.avisoPortal('Rebbeca', 'r@x.com', { portal: 'criado', portalEmailEnviado: true });
+    fns.avisoPortal('Rebbeca', 'r@x.com', { portal: 'criado', portalEmailEnviado: false });
+    fns.avisoPortal('Rebbeca', 'r@x.com', { portal: 'ja_existia' });
+    fns.avisoPortal('Rebbeca', 'r@x.com', { portal: 'email_em_uso' });
+    fns.avisoPortal('Rebbeca', 'r@x.com', { portal: 'falhou' });
+    assert.deepEqual(avisos.map((a) => [a[0], a[2]]), [
+        ['Acesso ao portal criado', 'success'],
+        ['Acesso ao portal criado (e-mail não enviado)', 'warning'],
+        ['Portal: acesso já existia', 'info'],
+        ['Portal: e-mail em uso', 'warning'],
+        ['Acesso ao portal não criado', 'warning'],
+    ]);
+    assert.match(avisos[0][1], /r@x\.com/);
+    assert.match(avisos[4][1], /Acesso ao Portal do Cliente/);
+});
+
+test('portal: sem resposta de portal (outros perfis) nao aparece aviso nenhum', () => {
+    const { fns, avisos } = montar();
+    fns.avisoPortal('Bia', 'b@x.com', {});
+    fns.avisoPortal('Bia', 'b@x.com', { portal: 'nao_se_aplica' });
+    assert.equal(avisos.length, 0);
+});
+
+test('portal: ao criar o usuario Cliente a tela mostra o aviso do portal depois do aviso do convite', () => {
+    const { fns, avisos, el } = montar({ clientId: 'cli_9', resposta: { conviteEmail: 'smtp', portal: 'criado', portalEmailEnviado: true } });
+    el.newClientId.value = 'cli_9';
+    fns.createUser();
+    const titulos = avisos.map((a) => a[0]);
+    assert.ok(titulos.includes('Usuário criado!'), 'aviso do convite: ' + titulos.join(' | '));
+    assert.ok(titulos.includes('Acesso ao portal criado'), 'aviso do portal: ' + titulos.join(' | '));
+    assert.ok(titulos.indexOf('Usuário criado!') < titulos.indexOf('Acesso ao portal criado'));
 });
