@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const { PARTES, lerTelaContratos, RAIZ } = require('./_telaContratos');
 
 // sha256 do admin__contracts.js original (797 linhas, fim de linha LF), antes da divisao
-const SHA_ORIGINAL = '395c42b596e0b0d2c641323a94ae262367704a667742e5fe4554d99303a7017d';
+const SHA_ORIGINAL = 'a2af83e79e02156465dadeda40669405ebad5f1fc6062f195f6c67b9fc5f7f8a';
 
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8').replace(/\r\n/g, '\n');
 
@@ -52,7 +52,7 @@ test('contratos divididos: bloco do CSP, estado, api() e DOMContentLoaded na par
     assert.ok(/^document\.addEventListener\('DOMContentLoaded'/m.test(p1), 'DOMContentLoaded saiu da primeira parte');
     assert.ok(/Http\.post\('\/api\/contratos', body, \{ tempoMs: 60000 \}\)/.test(ler(PARTES[1])), 'criar contrato saiu da parte 2');
     const ultima = ler(PARTES[2]).trimEnd().split('\n');
-    assert.match(ultima[ultima.length - 2], /^document\.querySelectorAll\('\.modal-overlay'\)/, 'ouvinte dos modais nao e o penultimo comando da ultima parte');
+    assert.ok(!/querySelectorAll\('\.modal-overlay'\)/.test(ler(PARTES[2])), 'pop-up nao pode fechar ao clicar fora: so em Cancelar, X ou Esc');
     assert.match(ultima[ultima.length - 1], /^document\.getElementById\('hamburger'\)/, 'ouvinte do menu nao e o ultimo comando da ultima parte');
     PARTES.forEach((p, i) => {
         const f = ler(p);

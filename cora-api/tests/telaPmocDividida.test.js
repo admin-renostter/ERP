@@ -10,7 +10,7 @@ const vm = require('vm');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const PARTES = ['admin__pmoc.js', 'admin__pmoc-agenda.js', 'admin__pmoc-config.js'];
-const SHA_ORIGINAL = 'e3090330aadc983261e820ccbd24c906028c3b12b7390b3182e869e37bbb5c12';
+const SHA_ORIGINAL = '73dd1bdfb333d6fe9051d40874ebb70d0b0ef67638411cce0f0f0d03e7093ee5';
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
 const html = () => fs.readFileSync(path.join(RAIZ, 'admin', 'pmoc.html'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -71,12 +71,12 @@ test('pmoc dividido: CSP, estado, api e equipamentos na parte 1; agenda e checkl
     assert.equal((p2.match(/Http\./g) || []).length, 1);
     assert.ok(!/Http\./.test(p3));
     // ouvintes finais: so na ultima parte, e sao os ultimos comandos
-    for (const n of ["querySelectorAll('.modal-overlay')", "getElementById('hamburger')"]) {
+    for (const n of ["getElementById('hamburger')"]) {
         assert.ok(p3.includes(n), `parte 3 sem ${n}`);
         assert.ok(!p1.includes(n) && !p2.includes(n), `${n} fora da parte 3`);
     }
-    assert.ok(p3.indexOf("querySelectorAll('.modal-overlay')") > p3.indexOf('function toast'), 'ouvinte dos modais deve vir depois dos utilitarios');
-    assert.ok(p3.indexOf("getElementById('hamburger')") > p3.indexOf("querySelectorAll('.modal-overlay')"), 'o menu e o ultimo ouvinte');
+    assert.ok(!/querySelectorAll\('\.modal-overlay'\)/.test(p1 + p2 + p3), 'pop-up nao pode fechar ao clicar fora: so em Cancelar, X ou Esc');
+    assert.ok(p3.indexOf("getElementById('hamburger')") > p3.indexOf('function toast'), 'o menu e o ultimo ouvinte, depois dos utilitarios');
     const ultimas = corpo(PARTES[2], 2).map((l) => l.trim()).filter(Boolean);
     assert.equal(ultimas[ultimas.length - 1], '});');
 });
