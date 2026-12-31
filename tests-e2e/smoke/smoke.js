@@ -12,7 +12,7 @@ const TELAS = [
     'admin/dispatch.html', 'admin/knowledge.html', 'admin/bi.html', 'admin/estoque.html', 'admin/sistema.html', 'admin/saude.html', 'admin/documentos.html', 'admin/pergunte.html',
     'tech/agenda.html', 'tech/pergunte.html', 'tech/seguranca.html',
 ];
-const PUBLICAS = ['', 'portal/', 'avaliar.html', 'forgot-password.html'];
+const PUBLICAS = ['', 'login-admin.html', 'login-tecnico.html', 'portal/', 'avaliar.html', 'forgot-password.html'];
 
 (async () => {
     const browser = await chromium.launch(process.env.SMOKE_CANAL ? { channel: process.env.SMOKE_CANAL } : {});
@@ -38,7 +38,7 @@ const PUBLICAS = ['', 'portal/', 'avaliar.html', 'forgot-password.html'];
 
     // Login pela tela de verdade
     atual = 'login';
-    await page.goto(`${BASE}/crm/`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/crm/login-admin.html`, { waitUntil: 'networkidle' });
     await page.fill('input[type=email], input[name=email], #email', process.env.SMOKE_EMAIL);
     await page.fill('input[type=password]', process.env.SMOKE_SENHA);
     await Promise.all([

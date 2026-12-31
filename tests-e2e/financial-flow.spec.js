@@ -14,11 +14,9 @@ test.describe('Renostter CRM - Financial Flow E2E', () => {
 
     techPage.on('console', msg => console.log('TECH PAGE LOG:', msg.text()));
 
-    await techPage.goto('http://127.0.0.1:8080/');
+    await techPage.goto('http://127.0.0.1:8080/login-tecnico.html');
     await techPage.waitForLoadState('networkidle');
 
-    // Select Technician Tab
-    await techPage.click('.portal-tab[data-role="tecnico"]');
     await techPage.fill('#loginEmail', 'tecnico@renostter.com');
     await techPage.fill('#loginPassword', 'tech123');
     await techPage.click('.btn-login');
@@ -60,8 +58,7 @@ test.describe('Renostter CRM - Financial Flow E2E', () => {
     });
     adminPage.on('console', msg => console.log('ADMIN PAGE LOG:', msg.text()));
     
-    await adminPage.goto('http://127.0.0.1:8080/');
-    await adminPage.click('.portal-tab[data-role="admin"]');
+    await adminPage.goto('http://127.0.0.1:8080/login-admin.html');
     await adminPage.fill('#loginEmail', 'admin@renostter.com');
     await adminPage.fill('#loginPassword', 'admin123');
     await adminPage.click('.btn-login');
