@@ -38,7 +38,7 @@ const PUBLICAS = ['', 'login-admin.html', 'login-tecnico.html', 'portal/', 'aval
 
     // Login pela tela de verdade
     atual = 'login';
-    await page.goto(`${BASE}/crm/`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/crm/login-admin.html`, { waitUntil: 'networkidle' });
     await page.fill('input[type=email], input[name=email], #email', process.env.SMOKE_EMAIL);
     await page.fill('input[type=password]', process.env.SMOKE_SENHA);
     await Promise.all([

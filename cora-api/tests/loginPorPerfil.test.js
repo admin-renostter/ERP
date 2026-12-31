@@ -122,6 +122,23 @@ test('o CSS tem o estilo dos links de escolha e do voltar', () => {
     for (const seletor of ['a.portal-tab', '.portal-tabs-escolha .portal-tab', '.voltar-escolha']) assert.ok(css.includes(seletor), seletor);
 });
 
+test('testes de navegador (smoke do CI e fluxo financeiro): quem digita e-mail e senha esta numa pagina de login, nunca na inicial', () => {
+    // Pega, para cada preenchimento de e-mail, a ultima navegacao anterior a ele.
+    const verifica = (rel) => {
+        const linhas = ler(rel).split('\n');
+        let achou = 0;
+        linhas.forEach((linha, i) => {
+            if (!/fill\([^)]*(loginEmail|input\[type=email\])/.test(linha)) return;
+            achou++;
+            const antes = linhas.slice(0, i).reverse().find((l) => /\.goto\(/.test(l)) || '';
+            assert.match(antes, /login-(admin|tecnico)\.html/, `${rel}:${i + 1} preenche o e-mail depois de: ${antes.trim()}`);
+        });
+        assert.ok(achou > 0, `${rel}: nenhum preenchimento de e-mail encontrado (o teste ficou cego)`);
+    };
+    verifica('tests-e2e/smoke/smoke.js');
+    verifica('tests-e2e/financial-flow.spec.js');
+});
+
 test('as paginas novas entram na verificacao de paginas publicas e nos testes de navegador', () => {
     assert.match(ler('tests-e2e/smoke/smoke.js'), /PUBLICAS = \[[^\]]*'login-admin\.html'[^\]]*'login-tecnico\.html'/);
     const fluxo = ler('tests-e2e/financial-flow.spec.js');
