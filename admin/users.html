@@ -361,6 +361,8 @@
                         <select class="form-input" id="newClientId">
                             <option value="">— Selecione —</option>
                         </select>
+                        <div class="upload-hint">Sem cliente escolhido, o cadastro do cliente abre em seguida. E-mail e responsável ficam iguais nos dois lados.</div>
+                        <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" data-on-click="abrirNovoCliente()">➕ Cadastrar novo cliente</button>
                     </div>
                     <div class="form-group">
                         <label class="form-label" style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -373,6 +375,53 @@
             <div class="modal-footer">
                 <button class="btn btn-ghost" data-on-click="closeModal('modalNewUser')">Cancelar</button>
                 <button class="btn btn-primary" data-on-click="createUser()">Criar Usuário</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Modal: Cadastrar cliente (perfil Cliente sem cliente escolhido) ── -->
+    <div class="modal-overlay" id="modalNewClient">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h3 class="modal-title">🏢 Cadastrar cliente</h3>
+                <button class="modal-close" data-on-click="voltarNovoUsuario()">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="upload-hint" id="ncResumo" style="margin-bottom:12px"></div>
+                <div class="form-grid" style="gap:14px">
+                    <div class="form-group">
+                        <label class="form-label">Nome ou razão social *</label>
+                        <input class="form-input" id="ncNome" type="text" maxlength="200" placeholder="Nome do cliente" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Nome fantasia</label>
+                        <input class="form-input" id="ncFantasia" type="text" maxlength="200" placeholder="Como o cliente é conhecido" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">CPF ou CNPJ *</label>
+                        <input class="form-input" id="ncDoc" type="text" maxlength="18" inputmode="numeric" placeholder="Somente números ou com pontuação" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Telefone</label>
+                        <input class="form-input" id="ncTelefone" type="text" maxlength="50" placeholder="(00) 0000-0000" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Celular</label>
+                        <input class="form-input" id="ncCelular" type="text" maxlength="50" placeholder="(00) 00000-0000" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Cidade</label>
+                        <input class="form-input" id="ncCidade" type="text" maxlength="100" />
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">UF</label>
+                        <input class="form-input" id="ncUf" type="text" maxlength="2" placeholder="SP" />
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost" data-on-click="voltarNovoUsuario()">Voltar</button>
+                <button class="btn btn-primary" data-on-click="confirmNewClient()">Cadastrar cliente e criar usuário</button>
             </div>
         </div>
     </div>

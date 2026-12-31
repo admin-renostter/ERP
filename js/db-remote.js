@@ -149,7 +149,10 @@
   // Usuarios: a tela admin/users.html grava no banco (POST/PATCH /api/crm/equipe).
   // Senha NUNCA vai daqui: o servidor cria com a senha inicial e exige a troca.
   function toUsuario(u) {
-    return { id: u.id, name: u.name, email: u.email, role: u.role === 'tecnico' ? 'tech' : u.role, clientId: u.clientId || null, ativo: !u.deactivated };
+    var o = { id: u.id, name: u.name, email: u.email, role: u.role === 'tecnico' ? 'tech' : u.role, clientId: u.clientId || null, ativo: !u.deactivated };
+    // Perfil Cliente cadastrado junto com o cliente (pop-up da tela Usuarios): o servidor cria os dois no mesmo pedido.
+    if (u.novoCliente) o.cliente = u.novoCliente;
+    return o;
   }
   function fromUsuario(u) {
     return { id: u.id, name: u.name, email: u.email, role: u.role === 'tech' ? 'tecnico' : u.role, clientId: u.clientId,

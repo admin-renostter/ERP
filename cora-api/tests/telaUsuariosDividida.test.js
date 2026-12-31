@@ -9,7 +9,7 @@ const path = require('path');
 const vm = require('vm');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const SHA_ORIGINAL = 'ecbd902deaa5988dcc3f6a763891066d3648543a2ca87d7771c03584c42ce3cf';
+const SHA_ORIGINAL = 'dba255d42756d61b7837594aa4b873c93156105f597f4ec215cc431c4cd58f4f';
 const PARTES = ['admin__users.js', 'admin__users-edicao.js', 'admin__users-lixeira.js'];
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
 const html = () => fs.readFileSync(path.join(RAIZ, 'admin', 'users.html'), 'utf8').replace(/\r\n/g, '\n');

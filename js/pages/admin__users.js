@@ -26,6 +26,9 @@
   def('renderTable', function () { return typeof renderTable !== 'undefined' ? renderTable : undefined; }, function (v) { renderTable = v; });
   def('saveEditUser', function () { return typeof saveEditUser !== 'undefined' ? saveEditUser : undefined; }, function (v) { saveEditUser = v; });
   def('toggleClientField', function () { return typeof toggleClientField !== 'undefined' ? toggleClientField : undefined; }, function (v) { toggleClientField = v; });
+  def('abrirNovoCliente', function () { return typeof abrirNovoCliente !== 'undefined' ? abrirNovoCliente : undefined; }, function (v) { abrirNovoCliente = v; });
+  def('confirmNewClient', function () { return typeof confirmNewClient !== 'undefined' ? confirmNewClient : undefined; }, function (v) { confirmNewClient = v; });
+  def('voltarNovoUsuario', function () { return typeof voltarNovoUsuario !== 'undefined' ? voltarNovoUsuario : undefined; }, function (v) { voltarNovoUsuario = v; });
 })();
 /* ── fim do bloco gerado ── */
 

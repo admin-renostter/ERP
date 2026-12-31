@@ -25,6 +25,7 @@ const ClientesDados = require('../services/clientes/clientesDados');
 const ComentariosDados = require('../services/chamados/comentariosDados');
 const ChamadosDados = require('../services/chamados/chamadosDados');
 const UsuariosDados = require('../services/usuarios/usuariosDados');
+const UsuarioCliente = require('../services/usuarios/usuarioCliente');
 
 const router = express.Router();
 
@@ -148,12 +149,20 @@ router.post('/equipe', ADMIN, async (req, res) => {
         if (!PAPEIS.has(role)) return res.status(400).json({ success: false, error: 'Perfil inválido.' });
         if (role === 'superadmin' && !ehSuper(req)) return res.status(403).json({ success: false, error: 'Só um Super Admin pode criar outro Super Admin.' });
 
-        const { usuario: u, conviteEmail } = await UsuarioService.criarComConvite({
-            name, email, role, id, tenantId: tenantOf(req), criadoPor: req.auditInfo.userId || null, clientId: str(b.clientId, 64),
-        });
+        const tenantId = tenantOf(req);
+        const criadoPor = req.auditInfo.userId || null;
+        // Perfil Cliente sem cliente escolhido: a tela manda o formulario do cliente junto e os dois nascem ligados.
+        if (b.cliente !== undefined && b.clientId) return res.status(400).json({ success: false, error: 'Escolha um cliente existente ou cadastre um novo, não os dois.' });
+        const { usuario: u, conviteEmail, cliente } = b.cliente !== undefined
+            ? await UsuarioCliente.criarComCliente(db, {
+                usuario: { name, email, role, id }, cliente: b.cliente, tenantId, criadoPor,
+                criarUsuario: UsuarioService.criarComConvite, novoId: () => newId('cli'),
+            })
+            : await UsuarioService.criarComConvite({ name, email, role, id, tenantId, criadoPor, clientId: str(b.clientId, 64) });
         const convite = { mode: conviteEmail };
-        await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode });
-        res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
+        await audit(req, 'USUARIO_CRIADO', 'usuarios', id, { email, role, conviteEmail: convite.mode, ...(cliente ? { clienteCriado: cliente.id } : {}) });
+        if (cliente) await audit(req, 'criar_cliente', 'cliente', cliente.id, { nome: cliente.nome, viaUsuario: id });
+        res.status(201).json({ success: true, data: { ...usuarioPublico(u), conviteEmail: convite.mode, ...(cliente ? { cliente } : {}) }, senhaInicial: PasswordPolicy.DEFAULT_PASSWORD });
     } catch (e) { fail(res, e); }
 });
 
@@ -186,8 +195,12 @@ router.patch('/equipe/:id', ADMIN, async (req, res) => {
             alteracoes.ativo = b.ativo ? 1 : 0;
         }
         if (b.clientId !== undefined) { alteracoes.client_id = str(b.clientId, 64); }
+        const antes = await UsuarioCliente.fotoDoUsuario(db, id);
         if (!(await UsuariosDados.atualizar(db, id, alteracoes))) return res.json({ success: true });
         await audit(req, 'USUARIO_ALTERADO', 'usuarios', id, { campos: Object.keys(b).filter(k => k !== 'password') });
+        // Usuario com perfil Cliente: e-mail e nome acompanham o cadastro do cliente ligado a ele.
+        const sinc = await UsuarioCliente.sincronizarDoUsuario(db, tenantOf(req), antes, alteracoes);
+        if (sinc) await audit(req, 'cliente_sincronizado', 'cliente', sinc.clienteId, { sentido: sinc.sentido, usuarioId: sinc.usuarioId, campos: sinc.campos });
         res.json({ success: true });
     } catch (e) { fail(res, e); }
 });
@@ -327,7 +340,11 @@ router.patch('/clientes/:id', ADMIN, async (req, res) => {
             if (req.body[k === 'dados_json' ? 'dados' : k] === undefined) continue;
             alteracoes[k] = v;
         }
+        // Cliente com usuario ligado: e-mail e responsavel acompanham o usuario (recusa antes de gravar se o e-mail for de outro usuario).
+        const plano = await UsuarioCliente.planejarDoCliente(db, tenantOf(req), id, req.body || {});
         if (!(await ClientesDados.atualizar(db, id, alteracoes))) return res.status(400).json({ success: false, error: 'Nada para atualizar' });
+        const sinc = await UsuarioCliente.aplicarDoCliente(db, plano);
+        if (sinc) await audit(req, 'usuario_sincronizado', 'usuarios', sinc.usuarioId, { sentido: sinc.sentido, clienteId: sinc.clienteId, campos: sinc.campos });
         res.json({ success: true, data: await ClientesDados.buscar(db, id) });
     } catch (e) { fail(res, e); }
 });

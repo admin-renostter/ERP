@@ -11,7 +11,8 @@
             }
         }
 
-        function createUser() {
+        // Le e valida o formulario de novo usuario. Devolve os dados ou null (o aviso ja foi dado).
+        function lerNovoUsuario() {
             const name = document.getElementById('newName').value.trim();
             const email = document.getElementById('newEmail').value.trim().toLowerCase();
             const role = document.getElementById('newRole').value;
@@ -20,25 +21,76 @@
             const photo = currentPhotos.new;
 
             if (role === 'superadmin' && session.role !== 'superadmin') {
-                return toast('Permissão Negada', 'Você não tem permissão para criar usuários do tipo superadmin', 'error');
+                toast('Permissão Negada', 'Você não tem permissão para criar usuários do tipo superadmin', 'error');
+                return null;
             }
-            if (!name || !email) return toast('Campo obrigatório', 'Preencha nome e e-mail.', 'warning');
-            if (!validateEmail(email)) return toast('E-mail inválido', '', 'warning');
-            if (db.get('users').find(u => u.email === email)) return toast('E-mail já cadastrado', email, 'error');
+            if (!name || !email) { toast('Campo obrigatório', 'Preencha nome e e-mail.', 'warning'); return null; }
+            if (!validateEmail(email)) { toast('E-mail inválido', '', 'warning'); return null; }
+            if (db.get('users').find(u => u.email === email)) { toast('E-mail já cadastrado', email, 'error'); return null; }
+            return { name, email, role, twofa, clientId, photo };
+        }
 
+        // Grava o usuario (e, se vier `novoCliente`, o cliente junto, no mesmo pedido ao servidor). Devolve false se o servidor recusou.
+        function inserirUsuario(d, novoCliente) {
             try {
-                db.insert('users', { name, email, role, twofa, clientId, deactivated: false, photo, pendingFirstAccess: true, createdAt: new Date().toISOString() });
-            } catch (e) { return; } // db-remote ja mostrou o erro do servidor
-            avisoConvite('Usuário criado!', name, email, (db.ultimaResposta || {}).conviteEmail);
-            closeModal('modalNewUser');
+                db.insert('users', { name: d.name, email: d.email, role: d.role, twofa: d.twofa, clientId: d.clientId, novoCliente: novoCliente || undefined, deactivated: false, photo: d.photo, pendingFirstAccess: true, createdAt: new Date().toISOString() });
+            } catch (e) { return false; } // db-remote ja mostrou o erro do servidor
+            avisoConvite('Usuário criado!', d.name, d.email, (db.ultimaResposta || {}).conviteEmail);
+            return true;
+        }
 
-            // Reset fields
+        function limparNovoUsuario() {
             document.getElementById('newName').value = '';
             document.getElementById('newRole').value = 'tecnico'; // volta ao perfil de menor acesso
             toggleClientField();
             document.getElementById('newEmail').value = '';
             removePhoto('new');
+        }
 
+        function createUser() {
+            const d = lerNovoUsuario();
+            if (!d) return;
+            // Perfil Cliente sem cliente escolhido: abre o cadastro do cliente, e os dois nascem ligados.
+            if (d.role === 'cliente' && !d.clientId) return abrirNovoCliente();
+            if (!inserirUsuario(d)) return;
+            closeModal('modalNewUser');
+            limparNovoUsuario();
+            renderTable();
+        }
+
+        /* ─── Cadastrar cliente junto com o usuario (perfil Cliente) ─── */
+        function abrirNovoCliente() {
+            const d = lerNovoUsuario();
+            if (!d) return;
+            if (d.role !== 'cliente') return toast('Perfil Cliente', 'O cadastro do cliente vale para o perfil Cliente.', 'warning');
+            if (d.clientId) return toast('Cliente já escolhido', 'Deixe "— Selecione —" para cadastrar um novo cliente.', 'warning');
+            const nome = document.getElementById('ncNome');
+            if (!nome.value.trim()) nome.value = d.name;
+            document.getElementById('ncResumo').textContent = 'Usuário: ' + d.name + ' (' + d.email + '). O e-mail e o responsável do cliente seguem o cadastro do usuário, e o contrário também.';
+            closeModal('modalNewUser');
+            openModal('modalNewClient');
+        }
+
+        function voltarNovoUsuario() {
+            closeModal('modalNewClient');
+            openModal('modalNewUser');
+        }
+
+        function confirmNewClient() {
+            const d = lerNovoUsuario();
+            if (!d) return voltarNovoUsuario();
+            const v = (id) => document.getElementById(id).value.trim();
+            const nome = v('ncNome');
+            const doc = v('ncDoc');
+            if (!nome) return toast('Campo obrigatório', 'Informe o nome ou a razão social do cliente.', 'warning');
+            const digitos = doc.replace(/\D/g, '');
+            if (digitos.length !== 11 && digitos.length !== 14) return toast('CPF/CNPJ inválido', 'Informe 11 dígitos (CPF) ou 14 (CNPJ).', 'warning');
+            const novoCliente = { nome, fantasia: v('ncFantasia'), cnpj_cpf: doc, telefone: v('ncTelefone'), celular: v('ncCelular'), cidade: v('ncCidade'), estado: v('ncUf') };
+            if (!inserirUsuario(d, novoCliente)) return; // o servidor valida o documento e recusa repetido; o pop-up fica aberto
+            closeModal('modalNewClient');
+            for (const id of ['ncNome', 'ncFantasia', 'ncDoc', 'ncTelefone', 'ncCelular', 'ncCidade', 'ncUf']) document.getElementById(id).value = '';
+            limparNovoUsuario();
+            if (window.dbRemote) window.dbRemote.recarregar(); // traz o cliente novo para a lista da tela
             renderTable();
         }
 

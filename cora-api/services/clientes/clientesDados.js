@@ -73,6 +73,21 @@ function marcarExcluido(db, id) {
     return db.dbRun("UPDATE clientes SET status = 'excluido', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
 }
 
+/** E-mail e dados_json do cliente do tenant: base da atualizacao automatica entre usuario e cliente. */
+function paraSincronia(db, id, tenantId) {
+    return db.dbGet('SELECT id, nome, email, dados_json FROM clientes WHERE id = ? AND tenant_id = ?', [id, tenantId]);
+}
+
+/** Cliente do tenant com este CPF/CNPJ (so os digitos contam; formatado ou nao), fora os excluidos. `digitos` ja vem limpo. */
+function porDocumento(db, tenantId, digitos) {
+    return db.dbGet(
+        `SELECT id, nome FROM clientes
+         WHERE tenant_id = ? AND COALESCE(status, 'ativo') <> 'excluido'
+           AND REGEXP_REPLACE(COALESCE(cnpj_cpf, ''), '[^0-9]', '', 'g') = ? LIMIT 1`,
+        [tenantId, digitos]
+    );
+}
+
 /**
  * Nome, endereco e contatos do cliente, para a IA montar o contexto de um chamado (Fase 4.31). Sem filtro de tenant:
  * quem chama ja confirmou que o chamado e do tenant e so pede o cliente que ele aponta.
@@ -105,4 +120,4 @@ function nomesParaBusca(db, tenant) {
     return db.dbAll(`SELECT nome, fantasia FROM clientes WHERE COALESCE(tenant_id, ?) = ? LIMIT 5000`, [tenant, tenant]);
 }
 
-module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, contatoParaIA, porNomeParaPergunta, nomesParaBusca };
+module.exports = { COLUNAS_EDITAVEIS, listar, buscar, existeNoTenant, resumoNoTenant, inserir, atualizar, marcarExcluido, paraSincronia, porDocumento, contatoParaIA, porNomeParaPergunta, nomesParaBusca };

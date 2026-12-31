@@ -41,6 +41,16 @@ function resumo(db, id) {
     return db.dbGet('SELECT id, role FROM usuarios WHERE id = ?', [id]);
 }
 
+// Usuario como esta agora (nome, e-mail, perfil e cliente ligado): a edicao compara com isto para saber o que mudou.
+function vinculo(db, id) {
+    return db.dbGet('SELECT id, role, client_id, name, nome, email FROM usuarios WHERE id = ?', [id]);
+}
+
+// Usuarios com perfil Cliente ligados a este cliente, fora da lixeira (base da atualizacao automatica 1 para 1).
+function doCliente(db, clientId) {
+    return db.dbAll("SELECT id, name, nome, email, ativo FROM usuarios WHERE client_id = ? AND role = 'cliente' AND excluido_em IS NULL", [clientId]);
+}
+
 // Outro usuario (id diferente) ja usa este e-mail? Devolve a linha ou undefined.
 function emailEmUso(db, email, idAtual) {
     return db.dbGet('SELECT id FROM usuarios WHERE LOWER(email) = ? AND id <> ? LIMIT 1', [email, idAtual]);
@@ -104,6 +114,6 @@ async function apagarDefinitivo(db, id) {
 }
 
 module.exports = {
-    COLUNAS_EDITAVEIS, listar, infoExclusao, resumo, emailEmUso, atualizar, paraReset, definirSenhaInicial,
+    COLUNAS_EDITAVEIS, listar, infoExclusao, resumo, vinculo, doCliente, emailEmUso, atualizar, paraReset, definirSenhaInicial,
     paraExclusao, outrosSuperAdminsAtivos, moverParaLixeira, restaurar, publicoPorId, apagarDefinitivo,
 };
