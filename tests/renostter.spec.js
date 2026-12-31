@@ -5,6 +5,8 @@ import { test, expect } from '@playwright/test';
 const API_BASE = process.env.E2E_BASE_URL || 'https://erp.renostter.com';
 const LOGIN_EMAIL = process.env.E2E_EMAIL || '';
 const LOGIN_PASSWORD = process.env.E2E_PASSWORD || '';
+// O formulario de e-mail e senha fica na pagina de cada perfil; a pagina inicial so escolhe o tipo de acesso.
+const PAGINA_LOGIN = '/login-admin.html';
 
 test.describe('Renostter ERP - Testes E2E', () => {
   
@@ -40,25 +42,25 @@ test.describe('Renostter ERP - Testes E2E', () => {
 
   test.describe('Autenticação', () => {
     test('Input de email deve estar visível', async ({ page }) => {
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const emailInput = page.locator('input[type="email"], input[name="email"]').first();
       await expect(emailInput).toBeVisible();
     });
 
     test('Input de senha deve estar visível', async ({ page }) => {
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const passwordInput = page.locator('input[type="password"], input[name="password"]').first();
       await expect(passwordInput).toBeVisible();
     });
 
     test('Botão de login deve estar presente', async ({ page }) => {
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const loginBtn = page.locator('button:has-text("login"), button:has-text("Login"), button:has-text("entrar"), button:has-text("Entrar")').first();
       await expect(loginBtn).toBeVisible();
     });
 
     test('Deve validar email inválido', async ({ page }) => {
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const emailInput = page.locator('input[type="email"], input[name="email"]').first();
       await emailInput.fill('email-invalido');
       const form = page.locator('form').first();
@@ -68,7 +70,7 @@ test.describe('Renostter ERP - Testes E2E', () => {
 
     test('Login com credenciais válidas deve retornar token', async ({ page }) => {
       test.skip(!LOGIN_EMAIL || !LOGIN_PASSWORD, 'defina E2E_EMAIL e E2E_PASSWORD para testar o login');
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       
       const emailInput = page.locator('input[type="email"], input[name="email"]').first();
       const passwordInput = page.locator('input[type="password"], input[name="password"]').first();
@@ -153,21 +155,21 @@ test.describe('Renostter ERP - Testes E2E', () => {
   test.describe('Responsividade', () => {
     test('Deve carregar em viewport mobile (375x667)', async ({ page }) => {
       page.setViewportSize({ width: 375, height: 667 });
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const loginBtn = page.locator('button').filter({ hasText: /login|entrar/i }).first();
       await expect(loginBtn).toBeVisible();
     });
 
     test('Deve carregar em viewport tablet (768x1024)', async ({ page }) => {
       page.setViewportSize({ width: 768, height: 1024 });
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const loginBtn = page.locator('button').filter({ hasText: /login|entrar/i }).first();
       await expect(loginBtn).toBeVisible();
     });
 
     test('Deve carregar em viewport desktop (1920x1080)', async ({ page }) => {
       page.setViewportSize({ width: 1920, height: 1080 });
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const loginBtn = page.locator('button').filter({ hasText: /login|entrar/i }).first();
       await expect(loginBtn).toBeVisible();
     });
@@ -175,7 +177,7 @@ test.describe('Renostter ERP - Testes E2E', () => {
 
   test.describe('Acessibilidade', () => {
     test('Inputs devem ter labels associadas', async ({ page }) => {
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       const emailInput = page.locator('input[type="email"], input[name="email"]').first();
       const hasLabel = await emailInput.evaluate((el) => {
         return !!document.querySelector(`label[for="${el.id}"]`);
@@ -184,7 +186,7 @@ test.describe('Renostter ERP - Testes E2E', () => {
     });
 
     test('Deve permitir navegação por teclado', async ({ page }) => {
-      await page.goto('/');
+      await page.goto(PAGINA_LOGIN);
       await page.keyboard.press('Tab');
       const focusedElement = await page.evaluate(() => document.activeElement?.tagName);
       expect(focusedElement).toBeTruthy();

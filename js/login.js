@@ -14,26 +14,12 @@
 const existing = auth.current();
 if (existing && existing.accessToken) redirectToDashboard(existing.role);
 
-let selectedRole = 'admin';
-
-function selectPortal(role, btn) {
-  selectedRole = role;
-  document.querySelectorAll('.portal-tab').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  const hints = { admin: 'admin@renostter.com', tecnico: 'tecnico@renostter.com', cliente: 'joao@techcorp.com' };
-  document.getElementById('loginEmail').placeholder = hints[role];
-}
-
-function fillCreds(email, pass, role) {
-  document.getElementById('loginEmail').value = email;
-  document.getElementById('loginPassword').value = pass;
-  // Select the right tab
-  document.querySelectorAll('.portal-tab').forEach(b => {
-    if (b.dataset.role === role) { selectPortal(role, b); b.classList.add('active'); }
-    else b.classList.remove('active');
-  });
-  selectedRole = role;
-}
+// O tipo de acesso (Admin, Tecnico, Cliente) e escolhido em index.html, que so tem os tres links:
+//   Admin   -> login-admin.html
+//   Tecnico -> login-tecnico.html
+//   Cliente -> portal/ (o Portal do Cliente tem login e cadastro proprios)
+// Esta pagina e as duas de login usam este mesmo script; quem decide para onde cada perfil vai depois de entrar
+// e o redirectToDashboard (js/auth.js), pelo perfil da conta, nao pela pagina.
 
 async function doLogin() {
   const email = document.getElementById('loginEmail').value.trim().toLowerCase();
@@ -134,10 +120,6 @@ async function verify2FA() {
 
 // ---- Ligacao dos eventos (antes feita via onclick="" inline no HTML,
 // bloqueado pelo CSP) ----
-document.querySelectorAll('.portal-tab').forEach(btn => {
-  btn.addEventListener('click', () => selectPortal(btn.dataset.role, btn));
-});
-
 const loginPasswordEl = document.getElementById('loginPassword');
 if (loginPasswordEl) {
   loginPasswordEl.addEventListener('keydown', e => {

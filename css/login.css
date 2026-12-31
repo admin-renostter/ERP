@@ -210,6 +210,45 @@
     opacity: 1;
 }
 
+/* Tela de escolha: os tres tipos de acesso sao links para a pagina de login de cada um */
+a.portal-tab {
+    text-decoration: none;
+}
+
+.portal-tabs-escolha .portal-tab {
+    padding: 22px 8px;
+    font-size: 0.9rem;
+}
+
+.portal-tabs-escolha .portal-tab:hover,
+.portal-tabs-escolha .portal-tab:focus-visible {
+    background: var(--bg-hover);
+    color: var(--blue);
+}
+
+.portal-tabs-escolha .portal-tab:hover svg,
+.portal-tabs-escolha .portal-tab:focus-visible svg {
+    opacity: 1;
+}
+
+.portal-tab:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+
+.voltar-escolha {
+    display: inline-block;
+    margin-bottom: 18px;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    text-decoration: none;
+}
+
+.voltar-escolha:hover,
+.voltar-escolha:focus-visible {
+    color: var(--text-primary);
+}
+
 /* Form */
 .login-form {
     display: flex;

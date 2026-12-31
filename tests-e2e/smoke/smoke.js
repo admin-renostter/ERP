@@ -12,7 +12,7 @@ const TELAS = [
     'admin/dispatch.html', 'admin/knowledge.html', 'admin/bi.html', 'admin/estoque.html', 'admin/sistema.html', 'admin/saude.html', 'admin/documentos.html', 'admin/pergunte.html',
     'tech/agenda.html', 'tech/pergunte.html', 'tech/seguranca.html',
 ];
-const PUBLICAS = ['', 'portal/', 'avaliar.html', 'forgot-password.html'];
+const PUBLICAS = ['', 'login-admin.html', 'login-tecnico.html', 'portal/', 'avaliar.html', 'forgot-password.html'];
 
 (async () => {
     const browser = await chromium.launch(process.env.SMOKE_CANAL ? { channel: process.env.SMOKE_CANAL } : {});
