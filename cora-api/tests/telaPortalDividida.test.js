@@ -10,7 +10,7 @@ const vm = require('vm');
 const { PARTES, lerTelaPortal } = require('./_telaPortal');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const SHA_ORIGINAL = 'f78630666c1f89faf13011e6aebd43f64300a658f4aea43172759db7f53daf71';
+const SHA_ORIGINAL = '90e44948d25136dd9a894391b8834fb70104bd28b332a09e0de6756df7d7ac6e';
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
 const html = () => fs.readFileSync(path.join(RAIZ, 'portal', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -75,7 +75,7 @@ test('portal dividido: CSP, estado e login na parte 1; painel e lista de contrat
         assert.ok(!p1.includes(n) && !p2.includes(n), `${n} fora da parte 3`);
     }
     // Http: o api() na parte 1, o PDF do contrato na parte 3, nenhuma na parte 2
-    assert.equal((p1.match(/Http\./g) || []).length, 1);
+    assert.equal((p1.match(/Http\./g) || []).length, 2); // api() e a renovacao da sessao (refresh)
     assert.ok(p1.includes("Http.requisitar(opts.method || 'GET', `${API}${path}`, opts.body, { semSessao: true, cabecalhos })"));
     assert.ok(!/Http\./.test(p2));
     assert.equal((p3.match(/Http\./g) || []).length, 1);

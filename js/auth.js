@@ -204,7 +204,8 @@ const auth = {
             window.location.href = rootPath() + 'index.html';
             return null;
         }
-        if (session.expiresAt && Date.now() > session.expiresAt) {
+        // Com refresh token a sessao se renova sozinha na primeira chamada (js/http.js); so sai daqui se nao houver como renovar.
+        if (session.expiresAt && Date.now() > session.expiresAt && !session.refreshToken) {
             sessionStorage.removeItem(this.SESSION_KEY);
             window.location.href = rootPath() + 'index.html';
             return null;

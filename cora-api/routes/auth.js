@@ -36,6 +36,7 @@ const {
     signRefreshToken,
     verifyToken,
     parseTTL,
+    ACCESS_TOKEN_TTL,
 } = require('../middleware/authJWT');
 const { validate, schemas } = require('../middleware/validate');
 const JWTBlacklist = require('../services/JWTBlacklistService');
@@ -191,7 +192,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
             accessToken,
             refreshToken,
             tokenType: 'Bearer',
-            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+            expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
             user: {
                 id: userId,
                 username: emailNorm,
@@ -278,7 +279,7 @@ async function buildSession(user, ip) {
         refreshToken,
         deviceToken: LoginGuard.issueDeviceToken(user.id), // dispositivo confiável (ver LoginGuard)
         tokenType: 'Bearer',
-        expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+        expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
         user: {
             id: user.id,
             username: user.username,
@@ -543,7 +544,7 @@ router.post('/refresh', validate(schemas.authRefresh), async (req, res) => {
             success: true,
             accessToken: newAccess,
             tokenType: 'Bearer',
-            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+            expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
         });
     } catch (err) {
         console.error('[Auth] Erro no refresh:', err);
@@ -735,7 +736,7 @@ router.post('/switch-tenant', async (req, res) => {
             success: true,
             accessToken: newAccess,
             tokenType: 'Bearer',
-            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+            expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
             tenantId,
             tenantRole,
         });

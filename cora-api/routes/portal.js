@@ -134,17 +134,14 @@ router.post('/auth/refresh', asyncHandler(async (req, res) => {
     if (payload.aud !== 'renostter-portal-refresh') {
         return res.status(401).json({ success: false, error: 'Token não é refresh', code: 'INVALID_REFRESH_TYPE' });
     }
-    // Revoga o refresh usado
+    // Refresh ja usado (ou sessao revogada no logout) nao vale de novo
+    if (await PortalService.isSessionRevoked(payload.jti)) {
+        return res.status(401).json({ success: false, error: 'Sessão revogada. Faça login novamente.', code: 'SESSION_REVOKED' });
+    }
+    // Revoga o refresh usado e devolve um par novo (o refresh gira a cada renovacao)
     await PortalService.revokeSession(payload.jti);
-    // Cria novo access token
-    const newJti = require('crypto').randomBytes(16).toString('hex');
-    const newAccess = signAccessToken({
-        portalUserId: payload.portalUserId,
-        jti: newJti,
-    });
-    await PortalService.createSession(payload.portalUserId, newJti, getClientIp(req), req.headers['user-agent'],
-        new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString());
-    return res.json({ success: true, accessToken: newAccess, expiresIn: '2h' });
+    const tokens = await generateTokensForPortal({ id: payload.portalUserId }, getClientIp(req), req.headers['user-agent']);
+    return res.json({ success: true, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresIn: '2h' });
 }));
 
 router.get('/me', portalAuthMiddleware, asyncHandler(async (req, res) => {
