@@ -184,8 +184,7 @@ document.getElementById('resetForm').addEventListener('submit', async (e) => {
   try {
     await api('/auth/reset', { method: 'POST', body: JSON.stringify({ token: tokenDoLink(), newPassword: s1 }) });
     history.replaceState(null, '', location.pathname + location.search);
-    showLogin();
-    showNotification('Senha criada. Entre com o seu e-mail e a nova senha.', 'success');
+    location.replace('../login-cliente.html?senha=criada');
   } catch (err) {
     showError('resetError', /expirad|inv[aá]lid/i.test(err.message) ? 'Este link venceu ou já foi usado. Use "Esqueci a senha" na tela de login para receber outro.' : err.message);
   } finally { btn.disabled = false; }

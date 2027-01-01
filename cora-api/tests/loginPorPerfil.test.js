@@ -11,8 +11,8 @@ const RAIZ = path.join(__dirname, '..', '..');
 const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const INDEX = ler('index.html');
-const PAGINAS = { 'login-admin.html': 'admin', 'login-tecnico.html': 'tecnico' };
-const LINKS = [['admin', 'login-admin.html'], ['tecnico', 'login-tecnico.html'], ['cliente', 'portal/']];
+const PAGINAS = { 'login-admin.html': 'admin', 'login-tecnico.html': 'tecnico', 'login-cliente.html': 'cliente' };
+const LINKS = [['admin', 'login-admin.html'], ['tecnico', 'login-tecnico.html'], ['cliente', 'login-cliente.html']];
 
 function linksDaEscolha(html) {
     return [...html.matchAll(/<a\s+class="portal-tab"\s+href="([^"]+)"\s+data-role="([^"]+)"/g)].map((m) => [m[2], m[1]]);
@@ -32,7 +32,7 @@ test('cada link de acesso aponta para uma pagina que existe', () => {
         const alvo = destino.endsWith('/') ? destino + 'index.html' : destino;
         assert.ok(fs.existsSync(path.join(RAIZ, alvo)), `${destino} nao existe`);
     }
-    assert.match(ler('portal/index.html'), /id="loginForm"/, 'o Cliente cai no login do Portal do Cliente');
+    assert.match(ler('js/pages/portal__index.js'), /login-cliente\.html/, 'o portal sem sessao volta para o login do /crm/');
 });
 
 for (const [arquivo, perfil] of Object.entries(PAGINAS)) {

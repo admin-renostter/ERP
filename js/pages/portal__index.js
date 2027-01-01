@@ -101,11 +101,9 @@ function boot() {
   }
 }
 
+// Login único: quem não tem sessão do portal entra pelo login do /crm/ (aba Clientes)
 function showLogin() {
-  document.getElementById('resetPage').style.display = 'none';
-  document.getElementById('loginPage').style.display = 'flex';
-  document.getElementById('forgotPage').style.display = 'none';
-  document.getElementById('appPage').classList.remove('active');
+  location.replace('../login-cliente.html');
 }
 function showReset() {
   document.getElementById('loginPage').style.display = 'none';
