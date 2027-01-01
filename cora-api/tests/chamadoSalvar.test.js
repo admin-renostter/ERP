@@ -139,3 +139,16 @@ test('prioridade e categoria têm modo silencioso e reassign devolve se gravou',
     assert.match(ACOES, /viewTicket\(ticketId\); return false; \}/);
     assert.match(ACOES, /toast\('T.cnico atualizado', '', 'success'\); renderTable\(\);\s*return true;/);
 });
+
+test('escritório: o botão Salvar fica no rodapé do chamado, depois do corpo, e não no cabeçalho', () => {
+    const modal = HTML.split('id="modalDetail"')[1].split('<!-- MODAL')[0];
+    const iCabecalho = modal.indexOf('class="modal-header"');
+    const iCorpo = modal.indexOf('class="modal-body"');
+    const iRodape = modal.indexOf('id="detailSalvarRodape"');
+    const iBotao = modal.indexOf('id="btnSalvarChamado"');
+    assert.ok(iCabecalho >= 0 && iCorpo > iCabecalho && iRodape > iCorpo, 'rodapé vem depois do corpo');
+    assert.ok(iBotao > iRodape, 'o botão está dentro do rodapé');
+    assert.equal(modal.slice(iCabecalho, iCorpo).includes('btnSalvarChamado'), false, 'o cabeçalho não tem mais o botão');
+    assert.match(modal.slice(iRodape, iRodape + 260), /position:sticky;bottom:0/, 'rodapé fixo no fim da janela');
+    assert.equal((modal.match(/id="btnSalvarChamado"/g) || []).length, 1, 'um único botão Salvar');
+});
