@@ -39,7 +39,9 @@ test('portal dividido: nenhuma parte voltou a ser gigante e todas tem sintaxe va
 test('portal dividido: a pagina carrega as 3 partes, em ordem, uma vez cada, com ?v, depois do http.js e do reagendamento-ui e antes dos modulos do portal', () => {
     const h = html();
     const posicoes = PARTES.map((arq) => {
-        const tag = `<script src="../js/pages/${arq}?v=20261230"></script>`;
+        // o portal__index.js subiu de versao na correcao da sessao (o cache servia o arquivo antigo); as outras partes seguem no lote anterior
+        const versao = arq === 'portal__index.js' ? '20270101' : '20261230';
+        const tag = `<script src="../js/pages/${arq}?v=${versao}"></script>`;
         assert.equal(h.split(tag).length, 2, `${arq}: tag deve aparecer uma vez, com ?v`);
         return h.indexOf(tag);
     });

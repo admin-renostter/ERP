@@ -526,7 +526,7 @@ test('montarCartao: sem visita ou com falha ao carregar, mostra o texto pedido p
 
 test('portal do cliente: carrega o modulo antes da pagina, tem o pop-up, libera os nomes da CSP e usa as rotas do portal', () => {
     const h = ler('portal/index.html');
-    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js\?v=20261230"><\/script>/);
+    assert.match(h, /<script src="\.\.\/js\/reagendamento-ui\.js\?v=20261230"><\/script>\s*<script src="\.\.\/js\/pages\/portal__index\.js\?v=20270101"><\/script>/);
     assert.match(h, /<div class="modal-overlay" id="ticketReagendamentoModal">/);
     assert.match(h, /<div id="ticketReagendamentoBody">/);
     assert.match(h, /data-on-click="closeTicketReagendamento\(\)"/);
