@@ -11,6 +11,8 @@
   def('auth', function () { return typeof auth !== 'undefined' ? auth : undefined; }, function (v) { auth = v; });
   def('changeCategory', function () { return typeof changeCategory !== 'undefined' ? changeCategory : undefined; }, function (v) { changeCategory = v; });
   def('changePriority', function () { return typeof changePriority !== 'undefined' ? changePriority : undefined; }, function (v) { changePriority = v; });
+  def('marcarAlterado', function () { return typeof marcarAlterado !== 'undefined' ? marcarAlterado : undefined; }, function (v) { marcarAlterado = v; });
+  def('salvarAlteracoes', function () { return typeof salvarAlteracoes !== 'undefined' ? salvarAlteracoes : undefined; }, function (v) { salvarAlteracoes = v; });
   def('changeStatus', function () { return typeof changeStatus !== 'undefined' ? changeStatus : undefined; }, function (v) { changeStatus = v; });
   def('clearAttachment', function () { return typeof clearAttachment !== 'undefined' ? clearAttachment : undefined; }, function (v) { clearAttachment = v; });
   def('closeModal', function () { return typeof closeModal !== 'undefined' ? closeModal : undefined; }, function (v) { closeModal = v; });
@@ -286,10 +288,10 @@
       <div style="margin-bottom:16px">
         <h4 style="font-size:.8rem;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Detalhes</h4>
         ${[['Abertura', fmt.datetime(t.createdAt)], ['Contrato', badgeContractType(t.contractType)]].map(([l, v]) => `<div class="meta-item"><span class="meta-label">${l}</span><span class="meta-value">${v}</span></div>`).join('')}
-        <div class="meta-item"><span class="meta-label">Prioridade</span><select id="detailPriority" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="changePriority(this.value)">
+        <div class="meta-item"><span class="meta-label">Prioridade</span><select id="detailPriority" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="marcarAlterado()">
             <option value="baixa" ${t.priority === 'baixa' ? 'selected' : ''}>🟢 Baixa</option><option value="media" ${t.priority === 'media' ? 'selected' : ''}>🔵 Média</option><option value="alta" ${t.priority === 'alta' ? 'selected' : ''}>🟡 Alta</option><option value="critica" ${t.priority === 'critica' ? 'selected' : ''}>🔴 Crítica</option>
           </select></div>
-        <div class="meta-item"><span class="meta-label">Categoria</span><select id="detailCategory" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="changeCategory(this.value)">
+        <div class="meta-item"><span class="meta-label">Categoria</span><select id="detailCategory" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="marcarAlterado()">
              <option value="corretiva" ${t.category === 'corretiva' ? 'selected' : ''}>Manutenção Corretiva</option><option value="preventiva" ${t.category === 'preventiva' ? 'selected' : ''}>Manutenção Preventiva</option><option value="instalacao" ${t.category === 'instalacao' ? 'selected' : ''}>Instalação</option><option value="higienizacao" ${t.category === 'higienizacao' ? 'selected' : ''}>Higienização</option><option value="gas" ${t.category === 'gas' ? 'selected' : ''}>Suspeita de falta de gás</option><option value="pmoc" ${t.category === 'pmoc' ? 'selected' : ''}>PMOC</option><option value="outros" ${t.category === 'outros' ? 'selected' : ''}>Outros</option>
         </select></div>
       </div>
@@ -315,6 +317,8 @@
             document.getElementById('detailFooter').style.display = 'flex';
             checkProposalEnabled(t, parts);
             initTimer(t);
+            // o que esta nos campos agora e o que esta gravado: o botao Salvar so acende quando algo mudar
+            if (typeof capturarEstadoChamado === 'function') capturarEstadoChamado();
             openModal('modalDetail');
             if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), id, { podeAlterar: true });
     if (window.ReagendamentoUi) ReagendamentoUi.montarCartao(document.getElementById('detailReagendamento'), id, { papel: 'tecnico' });
