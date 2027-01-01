@@ -10,7 +10,7 @@ const vm = require('vm');
 const { PARTES, lerTelaPortal } = require('./_telaPortal');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const SHA_ORIGINAL = '90e44948d25136dd9a894391b8834fb70104bd28b332a09e0de6756df7d7ac6e';
+const SHA_ORIGINAL = '6bba871f78929227bf38ad22b241a7e6677f549197ce106bfde8e923a9dca9e9';
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
 const html = () => fs.readFileSync(path.join(RAIZ, 'portal', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -40,7 +40,7 @@ test('portal dividido: a pagina carrega as 3 partes, em ordem, uma vez cada, com
     const h = html();
     const posicoes = PARTES.map((arq) => {
         // o portal__index.js subiu de versao na correcao da sessao (o cache servia o arquivo antigo); as outras partes seguem no lote anterior
-        const versao = arq === 'portal__index.js' ? '20270101' : '20261230';
+        const versao = (arq === 'portal__index.js' || arq === 'portal__index-assinatura.js') ? '20270102' : '20261230';
         const tag = `<script src="../js/pages/${arq}?v=${versao}"></script>`;
         assert.equal(h.split(tag).length, 2, `${arq}: tag deve aparecer uma vez, com ?v`);
         return h.indexOf(tag);
@@ -105,7 +105,7 @@ test('portal dividido: as 3 partes carregam juntas, as funcoes ficam visiveis en
         fetch: async () => ({ ok: true, json: async () => ({}) }),
         localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
         setTimeout, clearTimeout, URL, URLSearchParams, Blob, alert() {}, confirm: () => true,
-        location: { hash: '', href: '' }, navigator: {}, Intl, Date, JSON, Math, Number,
+        location: { hash: '', href: '', replace() {} }, navigator: {}, Intl, Date, JSON, Math, Number,
     };
     sandbox.window = sandbox;
     vm.createContext(sandbox);

@@ -17,9 +17,15 @@ if (existing && existing.accessToken) redirectToDashboard(existing.role);
 // O tipo de acesso (Admin, Tecnico, Cliente) e escolhido em index.html, que so tem os tres links:
 //   Admin   -> login-admin.html
 //   Tecnico -> login-tecnico.html
-//   Cliente -> portal/ (o Portal do Cliente tem login e cadastro proprios)
+//   Cliente -> login-cliente.html (mesmo login do ERP; a conta de cliente cai direto no portal/)
 // Esta pagina e as duas de login usam este mesmo script; quem decide para onde cada perfil vai depois de entrar
 // e o redirectToDashboard (js/auth.js), pelo perfil da conta, nao pela pagina.
+
+// volta da redefinição de senha do portal: avisa que já pode entrar
+if (/[?&]senha=criada/.test((window.location && window.location.search) || '')) {
+  const intro = document.querySelector && document.querySelector('#step1 p');
+  if (intro) intro.textContent = 'Senha criada. Entre com o seu e-mail e a nova senha.';
+}
 
 async function doLogin() {
   const email = document.getElementById('loginEmail').value.trim().toLowerCase();
@@ -55,6 +61,8 @@ async function doLogin() {
 }
 
 function concluirLogin(session) {
+    // Login único: conta de cliente (sessão do Portal do Cliente)
+    if (session.destino === 'portal') { window.location.href = 'portal/'; return; }
     if (session.mustChangePassword) {
       // Primeiro acesso (ou senha resetada pelo admin): troca obrigatoria
       window.location.href = 'trocar-senha.html';
