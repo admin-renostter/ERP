@@ -246,6 +246,10 @@ T('Fase 4: estoque, margem, técnico sem ficha, NPS baixo, NR vencida, rotina co
 
 T('relatório mensal: novos, resolvidos, correções e cobranças recuperadas; e-mail no dia 1', async () => {
     await db.dbRun(`UPDATE cobrancas SET status = 'PAID', data_pagamento = '2026-12-11 09:00:00' WHERE id = 'b-velha'`);
+    // as acoes acima gravam a auditoria com o relogio do banco; o relatorio e de dezembro/2026, entao o teste fixa essas datas
+    // (sem isso ele so passava durante dezembro e quebrou em 01/01/2027, quando o relogio real saiu do mes)
+    await db.dbRun(`UPDATE logs_auditoria SET created_at = '2026-12-10 15:00:00' WHERE acao LIKE 'problema.acao.%'`);
+    await db.dbRun(`UPDATE logs_auditoria SET created_at = '2026-12-10 16:00:00' WHERE entidade = 'reminder' AND acao = 'MANUAL'`);
     const r = await P.relatorio(db, { tenant: TN, mes: '2026-12', agora: AGORA });
     assert.ok(r.abertos_no_mes >= 10);
     assert.ok(r.resolvidos_no_mes >= 1, 'o chamado atribuído');

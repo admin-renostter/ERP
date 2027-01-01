@@ -37,12 +37,40 @@ function showError(elId, msg) {
   setTimeout(() => el.classList.remove('show'), 5000);
 }
 
-async function api(path, opts = {}) {
+// Sessao que so vence por falta de uso: o 401 tenta renovar com o refresh token (uso nos ultimos 30 min) e repete a chamada uma vez.
+let renovandoPortal = null;
+function renovarPortal() {
+  if (renovandoPortal) return renovandoPortal;
+  const usado = localStorage.getItem('portal_refresh');
+  const ativ = Number(localStorage.getItem('portal_ativ') || 0);
+  if (!usado || (ativ && Date.now() - ativ > 30 * 60 * 1000)) return Promise.resolve(false);
+  renovandoPortal = Http.requisitar('POST', `${API}/auth/refresh`, JSON.stringify({ refreshToken: usado }), { semSessao: true })
+    .then((r) => {
+      if (!r || !r.accessToken) return false;
+      authToken = r.accessToken;
+      localStorage.setItem('portal_token', authToken);
+      if (r.refreshToken) localStorage.setItem('portal_refresh', r.refreshToken);
+      return true;
+    })
+    .catch(() => {
+      // outra aba do portal pode ter renovado antes: usa o token que ela guardou
+      const novo = localStorage.getItem('portal_token');
+      if (novo && novo !== authToken) { authToken = novo; return true; }
+      return false;
+    })
+    .then((ok) => { renovandoPortal = null; return ok; });
+  return renovandoPortal;
+}
+
+async function api(path, opts = {}, jaRenovou = false) {
   const cabecalhos = Object.assign({}, authToken ? { Authorization: `Bearer ${authToken}` } : {}, opts.headers || {});
   try {
-    return await Http.requisitar(opts.method || 'GET', `${API}${path}`, opts.body, { semSessao: true, cabecalhos });
+    const resp = await Http.requisitar(opts.method || 'GET', `${API}${path}`, opts.body, { semSessao: true, cabecalhos });
+    if (authToken && !path.startsWith('/auth/')) localStorage.setItem('portal_ativ', String(Date.now()));
+    return resp;
   } catch (e) {
     if (e.status === 401 && authToken && !path.startsWith('/auth/')) {
+      if (!jaRenovou && await renovarPortal()) return api(path, opts, true);
       sairSemAviso();
       showNotification('Sua sessão expirou. Entre de novo.', 'info');
       throw new Error('Sessão expirada');
@@ -53,7 +81,7 @@ async function api(path, opts = {}) {
 
 function sairSemAviso() {
   authToken = null; portalUser = null; cliente = null;
-  ['portal_token', 'portal_user', 'portal_cliente'].forEach((k) => localStorage.removeItem(k));
+  ['portal_token', 'portal_refresh', 'portal_ativ', 'portal_user', 'portal_cliente'].forEach((k) => localStorage.removeItem(k));
   showLogin();
 }
 
@@ -73,11 +101,9 @@ function boot() {
   }
 }
 
+// Login único: quem não tem sessão do portal entra pelo login do /crm/ (aba Clientes)
 function showLogin() {
-  document.getElementById('resetPage').style.display = 'none';
-  document.getElementById('loginPage').style.display = 'flex';
-  document.getElementById('forgotPage').style.display = 'none';
-  document.getElementById('appPage').classList.remove('active');
+  location.replace('../login-cliente.html');
 }
 function showReset() {
   document.getElementById('loginPage').style.display = 'none';
@@ -114,6 +140,8 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
     portalUser = r.portalUser;
     cliente = r.cliente;
     localStorage.setItem('portal_token', authToken);
+    if (r.refreshToken) localStorage.setItem('portal_refresh', r.refreshToken);
+    localStorage.setItem('portal_ativ', String(Date.now()));
     localStorage.setItem('portal_user', JSON.stringify(portalUser));
     localStorage.setItem('portal_cliente', JSON.stringify(cliente));
     showApp();
@@ -143,6 +171,8 @@ async function logout() {
   try { await api('/auth/logout', { method: 'POST' }); } catch (_) {}
   authToken = null; portalUser = null; cliente = null;
   localStorage.removeItem('portal_token');
+  localStorage.removeItem('portal_refresh');
+  localStorage.removeItem('portal_ativ');
   localStorage.removeItem('portal_user');
   localStorage.removeItem('portal_cliente');
   showLogin();

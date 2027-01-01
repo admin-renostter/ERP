@@ -14,7 +14,7 @@ const { PARTES, lerTelaTickets, RAIZ } = require('./_telaTickets');
 // da divisao. Muda de proposito a cada alteracao da tela: quem mexe nas partes atualiza o valor no mesmo commit.
 // Historico: bba4fcf4... (divisao, sem mudar linha) -> fa654eb2... (botao e pop-up "Trocar cliente") -> d72f99fb...
 // (status atualiza o detalhe inteiro e o cartao "Historico do chamado").
-const SHA_ORIGINAL = '24eb159ef2482d4568235c612a2af9a25c1309afc68105873caa19fbb321a907';
+const SHA_ORIGINAL = '7c5aed87bf258edc74d56c438645901fac9c0fad582f76040f78171b305cfcb7';
 
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8').replace(/\r\n/g, '\n');
 

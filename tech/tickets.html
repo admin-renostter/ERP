@@ -326,7 +326,7 @@
                 </div>
                 <div style="display:flex;gap:8px;align-items:center">
                     <button class="btn btn-ghost btn-sm" data-on-click="openAddParts()">📦 Adicionar Peça</button>
-                    <select class="form-select" id="detailStatusSelect" data-on-change="changeStatus()"
+                    <select class="form-select" id="detailStatusSelect" data-on-change="marcarAlterado()"
                         style="font-size:0.8rem;padding:5px 10px"></select>
                     <button class="btn btn-ghost btn-sm" data-on-click="openTransferModal()">🔄 Transferir</button>
                     <button class="modal-close" data-on-click="closeModal('modalDetail')">✕</button>
@@ -341,6 +341,10 @@
             <div class="modal-footer" id="detailFooter" style="justify-content: space-between; display: none; background: var(--bg-inset); border-top: 1px solid var(--border)">
                 <div style="font-size: 0.9rem; font-weight: 600">Total Previsto: <span id="detailTotalPrevisto" style="color: var(--blue)">R$ 0,00</span></div>
                 <button class="btn btn-primary" data-on-click="gerarFaturaProposta()">📄 Gerar Proposta de Fatura</button>
+            </div>
+            <div class="modal-footer" id="detailSalvarRodape" style="position:sticky;bottom:0;background:var(--bg-modal);z-index:2">
+                <button class="btn btn-primary" id="btnSalvarChamado" data-on-click="salvarAlteracoes()" disabled
+                    title="Grava as alterações de status, prioridade e categoria">💾 Salvar</button>
             </div>
         </div>
     </div>
@@ -411,8 +415,8 @@
 <script src="../js/historico-chamado-ui.js?v=20261231"></script>
     <script src="../js/proposals.js"></script>
     <script src="../js/cora_integration.js?v=20261230"></script>
-    <script src="../js/pages/tech__tickets.js?v=20261230"></script>
-    <script src="../js/pages/tech__tickets-acoes.js?v=20261230"></script>
+    <script src="../js/pages/tech__tickets.js?v=20270103"></script>
+    <script src="../js/pages/tech__tickets-acoes.js?v=20270103"></script>
     <script src="../js/pages/tech__tickets-ferramentas.js?v=20261230"></script>
     <script src="../js/pages/pmoc-botao.js"></script>
     <div class="modal-overlay" id="modalTimeLog">
@@ -472,7 +476,7 @@
         </div>
     </div>
     <script src="../js/ia-menu.js"></script>
-    <script src="../js/http.js?v=20261230"></script>
+    <script src="../js/http.js?v=20270101"></script>
     <script src="../js/offline-tecnico.js"></script>
     <script src="../js/campo-guia.js"></script>
 </body>

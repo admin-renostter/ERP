@@ -597,7 +597,7 @@
                     <div id="detailNum" style="font-size:0.75rem;color:var(--text-secondary);margin-top:2px"></div>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center">
-                    <select class="form-select" id="detailStatusSelect" data-on-change="changeStatus()"
+                    <select class="form-select" id="detailStatusSelect" data-on-change="marcarAlterado()"
                         style="font-size:0.8rem;padding:5px 10px"></select>
                     <button class="btn btn-ghost btn-sm" id="btnTransfer" data-on-click="openTransferModal()"
                         style="display:none">🔄 Transferir</button>
@@ -613,6 +613,10 @@
 <div id="detailReagendamento"></div>
 <div id="detailHistorico"></div>
                 <div class="ticket-detail-grid" id="detailGrid"></div>
+            </div>
+            <div class="modal-footer" id="detailSalvarRodape" style="position:sticky;bottom:0;background:var(--bg-modal);z-index:2">
+                <button class="btn btn-primary" id="btnSalvarChamado" data-on-click="salvarAlteracoes()" disabled
+                    title="Grava as alterações de status, prioridade, categoria e técnico">💾 Salvar</button>
             </div>
         </div>
     </div>
@@ -727,7 +731,7 @@
     <script src="../js/db-remote.js"></script>
     <script src="../js/db-colecoes.js"></script>
     <script src="../js/auth.js"></script>
-    <script src="../js/http.js?v=20261230"></script>
+    <script src="../js/http.js?v=20270101"></script>
     <script src="../js/approval-banner.js?v=20261230"></script>
     <script src="../js/utils.js?v=20261230"></script>
     <script src="../js/approval-flow.js?v=20261230"></script>
@@ -737,8 +741,8 @@
     <script src="../js/espera-peca-ui.js"></script>
 <script src="../js/reagendamento-ui.js?v=20261230"></script>
 <script src="../js/historico-chamado-ui.js?v=20261231"></script>
-    <script src="../js/pages/admin__tickets.js?v=20261230"></script>
-<script src="../js/pages/admin__tickets-acoes.js?v=20261230"></script>
+    <script src="../js/pages/admin__tickets.js?v=20270103"></script>
+<script src="../js/pages/admin__tickets-acoes.js?v=20270103"></script>
 <script src="../js/pages/admin__tickets-novo.js?v=20261230"></script>
 <script src="../js/pages/admin__tickets-pecas.js?v=20261230"></script>
     <script src="../js/pages/pmoc-botao.js"></script>

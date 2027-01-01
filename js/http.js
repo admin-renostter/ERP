@@ -52,6 +52,48 @@
 
     var avisouSessao = false;
 
+    // Sessao que so vence por falta de uso: com refresh token e uso nos ultimos 30 min, o Http renova sozinho o
+    // token de acesso (15 min) quando o servidor responde 401, e repete a chamada uma vez.
+    var OCIOSO_MAX_MS = 30 * 60 * 1000;
+    var renovando = null;
+
+    function lerSessao() {
+        try { return JSON.parse(root.sessionStorage.getItem(CHAVE_SESSAO) || 'null'); } catch (_) { return null; }
+    }
+    function gravarSessao(s) {
+        try { root.sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(s)); } catch (_) { /* sem storage */ }
+    }
+    function marcarAtividade() {
+        var s = lerSessao();
+        if (s && s.accessToken) { s.ultimaAtividade = Date.now(); gravarSessao(s); }
+    }
+
+    function renovarSessao() {
+        if (renovando) return renovando;
+        var s = lerSessao();
+        if (!s || !s.refreshToken) return Promise.resolve(false);
+        if (s.ultimaAtividade && Date.now() - s.ultimaAtividade > OCIOSO_MAX_MS) return Promise.resolve(false);
+        renovando = root.fetch('/api/auth/refresh', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ refreshToken: s.refreshToken })
+        }).then(function (resp) {
+            return resp.text().then(function (texto) {
+                var j = null;
+                try { j = JSON.parse(texto); } catch (_) { j = null; }
+                if (!resp.ok || !j || !j.accessToken) return false;
+                var atual = lerSessao() || s;
+                atual.accessToken = j.accessToken;
+                if (j.refreshToken) atual.refreshToken = j.refreshToken;
+                atual.expiresAt = Date.now() + 14 * 60 * 1000;
+                atual.ultimaAtividade = Date.now();
+                gravarSessao(atual);
+                return true;
+            });
+        }).then(function (ok) { renovando = null; return ok; }, function () { renovando = null; return false; });
+        return renovando;
+    }
+
     function mensagemPadrao(status) {
         if (status === 401) return 'Sua sessão expirou. Entre de novo.';
         if (status === 403) return 'Seu usuário não tem permissão para isso.';
@@ -127,17 +169,31 @@
             var status = r.resp.status;
             var j = r.json;
             if (binario && r.resp.ok) return { blob: r.blob, cabecalho: function (nome) { return r.resp.headers ? r.resp.headers.get(nome) : null; } };
-            if (r.resp.ok && !(j && j.success === false)) return j;
+            if (r.resp.ok && !(j && j.success === false)) {
+                if (enviouToken && !opcoes.semSessao) marcarAtividade();
+                return j;
+            }
 
             var code = (j && j.code) || (status === 401 ? 'SESSAO' : status === 403 ? 'SEM_PERMISSAO' : 'ERRO');
             var msg = (j && (j.error || j.message)) || mensagemPadrao(status);
             if (status === 401 && enviouToken && !opcoes.semSessao) {
                 // sessao vencida: avisa uma vez so, mesmo que varias chamadas falhem juntas
-                if (!avisouSessao) {
-                    avisouSessao = true;
-                    try { api.aoExpirar(); } catch (_) { /* tela sem redirecionamento */ }
-                }
-                code = 'SESSAO';
+                var vencer = function () {
+                    if (!avisouSessao) {
+                        avisouSessao = true;
+                        try { api.aoExpirar(); } catch (_) { /* tela sem redirecionamento */ }
+                    }
+                    throw ErroHttp(msg, status, 'SESSAO', j);
+                };
+                if (opcoes._renovou) return vencer();
+                // primeiro tenta renovar com o refresh token; so sai para o login se nao houver como renovar
+                return renovarSessao().then(function (ok) {
+                    if (!ok) return vencer();
+                    var o = {};
+                    Object.keys(opcoes).forEach(function (k) { o[k] = opcoes[k]; });
+                    o._renovou = true;
+                    return requisitar(metodo, url, corpo, o);
+                });
             }
             throw ErroHttp(msg, status, code, j);
         });

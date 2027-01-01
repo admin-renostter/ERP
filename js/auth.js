@@ -11,7 +11,7 @@ function rootPath() {
     const path = window.location.pathname.replace(/\\/g, '/');
     const filename = path.split('/').pop() || '';
     // Files that live at CRM root
-    const rootFiles = ['index.html', 'login-admin.html', 'login-tecnico.html', 'forgot-password.html', 'trocar-senha.html', 'privacidade.html', 'avaliar.html', 'verificar.html', '404.html', ''];
+    const rootFiles = ['index.html', 'login-admin.html', 'login-tecnico.html', 'login-cliente.html', 'forgot-password.html', 'trocar-senha.html', 'privacidade.html', 'avaliar.html', 'verificar.html', '404.html', ''];
     return rootFiles.includes(filename) ? './' : '../';
 }
 
@@ -84,6 +84,18 @@ const auth = {
                 at: Date.now(),
             }));
             return { mustChangePassword: true };
+        }
+
+        // Login único: conta de cliente entra por aqui e recebe a sessão do Portal do Cliente
+        if (data.destino === 'portal') {
+            try {
+                localStorage.setItem('portal_token', data.accessToken);
+                if (data.refreshToken) localStorage.setItem('portal_refresh', data.refreshToken);
+                localStorage.setItem('portal_ativ', String(Date.now()));
+                localStorage.setItem('portal_user', JSON.stringify(data.portalUser || {}));
+                localStorage.setItem('portal_cliente', JSON.stringify(data.cliente || {}));
+            } catch (e) { /* navegador sem storage */ }
+            return { destino: 'portal', role: 'cliente' };
         }
 
         return this._storeSession(data);
@@ -204,7 +216,8 @@ const auth = {
             window.location.href = rootPath() + 'index.html';
             return null;
         }
-        if (session.expiresAt && Date.now() > session.expiresAt) {
+        // Com refresh token a sessao se renova sozinha na primeira chamada (js/http.js); so sai daqui se nao houver como renovar.
+        if (session.expiresAt && Date.now() > session.expiresAt && !session.refreshToken) {
             sessionStorage.removeItem(this.SESSION_KEY);
             window.location.href = rootPath() + 'index.html';
             return null;

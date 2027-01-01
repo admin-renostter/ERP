@@ -91,7 +91,7 @@ function renderTicketsTable(tickets, withActions = true) {
   return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Título</th><th>Status</th><th>Data</th>${withActions ? '<th></th>' : ''}</tr></thead><tbody>${
     tickets.map(t => `<tr>
       <td>${escapeHtml(t.titulo)}</td>
-      <td>${statusBadge(t.status)}</td>
+      <td>${statusBadge(t.status)}${t.retorno_previsto ? `<div style="font-size:.78rem;color:var(--text-secondary);margin-top:3px">Peça${t.peca_prevista ? ' (' + escapeHtml(t.peca_prevista) + ')' : ''} prevista para ${fmtDate(t.retorno_previsto)}</div>` : ''}</td>
       <td>${fmtDate(t.data_abertura)}</td>
       ${withActions ? `<td>${t.status === 'Em Andamento' ? `<button class="btn btn-sm btn-secondary" data-on-click="openTicketLocation('${t.id}')">📍 Técnico</button>` : ''}${['Resolvido', 'Fechado', 'Cancelado'].includes(t.status) ? '' : `<button class="btn btn-sm btn-secondary" data-on-click="openTicketReagendamento('${t.id}')">🔁 Reagendar</button>`}</td>` : ''}
     </tr>`).join('')

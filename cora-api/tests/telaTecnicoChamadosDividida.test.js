@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const { PARTES_TECH: PARTES, lerTelaTechTickets, RAIZ } = require('./_telaTickets');
 
 // sha256 do tech__tickets.js original (925 linhas, fim de linha LF), antes da divisao
-const SHA_ORIGINAL = 'd2f19a2e051960172eb261ed7c4e51018023aad7fed699428f1a7df20cfa1f5f';
+const SHA_ORIGINAL = 'be264b8adfa5c175d90d34d5eaba4ea35e209d5741fc9102aa2f185f475d7a94';
 
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8').replace(/\r\n/g, '\n');
 

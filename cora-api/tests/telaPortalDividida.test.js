@@ -10,7 +10,7 @@ const vm = require('vm');
 const { PARTES, lerTelaPortal } = require('./_telaPortal');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const SHA_ORIGINAL = '952f6cdfcda7ac748a3d989a76f9b7ee78c95aeb20ef3f7a13a566163f3edf20';
+const SHA_ORIGINAL = '6bba871f78929227bf38ad22b241a7e6677f549197ce106bfde8e923a9dca9e9';
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
 const html = () => fs.readFileSync(path.join(RAIZ, 'portal', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -39,7 +39,9 @@ test('portal dividido: nenhuma parte voltou a ser gigante e todas tem sintaxe va
 test('portal dividido: a pagina carrega as 3 partes, em ordem, uma vez cada, com ?v, depois do http.js e do reagendamento-ui e antes dos modulos do portal', () => {
     const h = html();
     const posicoes = PARTES.map((arq) => {
-        const tag = `<script src="../js/pages/${arq}?v=20261230"></script>`;
+        // o portal__index.js subiu de versao na correcao da sessao (o cache servia o arquivo antigo); as outras partes seguem no lote anterior
+        const versao = (arq === 'portal__index.js' || arq === 'portal__index-assinatura.js') ? '20270102' : '20261230';
+        const tag = `<script src="../js/pages/${arq}?v=${versao}"></script>`;
         assert.equal(h.split(tag).length, 2, `${arq}: tag deve aparecer uma vez, com ?v`);
         return h.indexOf(tag);
     });
@@ -75,7 +77,7 @@ test('portal dividido: CSP, estado e login na parte 1; painel e lista de contrat
         assert.ok(!p1.includes(n) && !p2.includes(n), `${n} fora da parte 3`);
     }
     // Http: o api() na parte 1, o PDF do contrato na parte 3, nenhuma na parte 2
-    assert.equal((p1.match(/Http\./g) || []).length, 1);
+    assert.equal((p1.match(/Http\./g) || []).length, 2); // api() e a renovacao da sessao (refresh)
     assert.ok(p1.includes("Http.requisitar(opts.method || 'GET', `${API}${path}`, opts.body, { semSessao: true, cabecalhos })"));
     assert.ok(!/Http\./.test(p2));
     assert.equal((p3.match(/Http\./g) || []).length, 1);
@@ -103,7 +105,7 @@ test('portal dividido: as 3 partes carregam juntas, as funcoes ficam visiveis en
         fetch: async () => ({ ok: true, json: async () => ({}) }),
         localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
         setTimeout, clearTimeout, URL, URLSearchParams, Blob, alert() {}, confirm: () => true,
-        location: { hash: '', href: '' }, navigator: {}, Intl, Date, JSON, Math, Number,
+        location: { hash: '', href: '', replace() {} }, navigator: {}, Intl, Date, JSON, Math, Number,
     };
     sandbox.window = sandbox;
     vm.createContext(sandbox);

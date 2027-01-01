@@ -36,6 +36,7 @@ const {
     signRefreshToken,
     verifyToken,
     parseTTL,
+    ACCESS_TOKEN_TTL,
 } = require('../middleware/authJWT');
 const { validate, schemas } = require('../middleware/validate');
 const JWTBlacklist = require('../services/JWTBlacklistService');
@@ -51,6 +52,7 @@ const PasswordPolicy = require('../services/PasswordPolicy');
 const LoginGuard = require('../services/LoginGuard');
 const SecurityLogger = require('../services/SecurityLogger');
 const DoisFatores = require('../services/DoisFatores');
+const LoginUnico = require('../services/LoginUnico');
 
 // Troca de senha do primeiro acesso: 10 tentativas / 15 min / IP.
 const setPasswordLimiter = new RateLimiter({ windowMs: 15 * 60_000, max: 10, message: 'Muitas tentativas de troca de senha. Aguarde alguns minutos.' });
@@ -191,7 +193,7 @@ router.post('/signup', signupLimiter.middleware(), validate(schemas.authSignup),
             accessToken,
             refreshToken,
             tokenType: 'Bearer',
-            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+            expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
             user: {
                 id: userId,
                 username: emailNorm,
@@ -278,7 +280,7 @@ async function buildSession(user, ip) {
         refreshToken,
         deviceToken: LoginGuard.issueDeviceToken(user.id), // dispositivo confiÃ¡vel (ver LoginGuard)
         tokenType: 'Bearer',
-        expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+        expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
         user: {
             id: user.id,
             username: user.username,
@@ -340,11 +342,27 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         const ativo = user && !(user.ativo === 0 || user.ativo === false || user.ativo === '0');
         if (!ativo) {
             await bcrypt.compare(password, DUMMY_HASH); // mesmo tempo de resposta de uma conta real
+            // Login único: e-mail/senha de um acesso do Portal do Cliente também entram por aqui
+            const viaPortal = await LoginUnico.sessaoDoPortal(identifier, password, ip, userAgent);
+            if (viaPortal) {
+                await LoginGuard.recordSuccess(identifier, ip);
+                SecurityLogger.loginSuccess({ userId: viaPortal.portalUser.id, email: viaPortal.portalUser.email, ip, userAgent }).catch(() => {});
+                return res.json(viaPortal);
+            }
             return fail(user ? 'inactive' : 'unknown_user', user);
         }
 
         const passwordOk = await verifyPassword(password, user.password);
-        if (!passwordOk) return fail('wrong_password', user);
+        if (!passwordOk) {
+            // Login único: e-mail/senha de um acesso do Portal do Cliente também entram por aqui
+            const viaPortal = await LoginUnico.sessaoDoPortal(identifier, password, ip, userAgent);
+            if (viaPortal) {
+                await LoginGuard.recordSuccess(identifier, ip);
+                SecurityLogger.loginSuccess({ userId: viaPortal.portalUser.id, email: viaPortal.portalUser.email, ip, userAgent }).catch(() => {});
+                return res.json(viaPortal);
+            }
+            return fail('wrong_password', user);
+        }
 
         // Onda 1 â€” 2FA no servidor: com o segredo cadastrado, o cÃ³digo Ã© obrigatÃ³rio
         // (aplicativo autenticador ou cÃ³digo de recuperaÃ§Ã£o de uso Ãºnico).
@@ -375,6 +393,9 @@ router.post('/login', validate(schemas.authLogin), async (req, res) => {
         }
 
         SecurityLogger.loginSuccess({ userId: user.id, email: user.email, ip, userAgent }).catch(() => {});
+        // Cliente do ERP (perfil "cliente"): a mesma senha vale no portal; entrega a sessão do portal
+        const viaErpCliente = await LoginUnico.sessaoDoClienteDoErp(user, ip, userAgent);
+        if (viaErpCliente) return res.json(viaErpCliente);
         return res.json(comAviso2fa(await buildSession(user, ip), user));
     } catch (err) {
         console.error('[Auth] Erro no login:', err);
@@ -418,7 +439,7 @@ router.post('/forgot-password', forgotLimiter.middleware(), async (req, res) => 
     try {
         const user = await Usuarios.buscarPorLogin(db, email);
         const ativo = user && !(user.ativo === 0 || user.ativo === false || user.ativo === '0') && !user.excluido_em;
-        if (!ativo || !user.email) return;
+        if (!ativo || !user.email) { await LoginUnico.enviarResetDoPortal(email); return; }
         const r = await require('../services/AccessInviteService').enviarConvite(user, 'esqueci', FORGOT_TTL);
         await Auditoria.registrar(db, {
             usuarioId: user.id, usuarioNome: user.name || user.nome || '', acao: 'SENHA_ESQUECIDA_LINK_ENVIADO',
@@ -543,7 +564,7 @@ router.post('/refresh', validate(schemas.authRefresh), async (req, res) => {
             success: true,
             accessToken: newAccess,
             tokenType: 'Bearer',
-            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+            expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
         });
     } catch (err) {
         console.error('[Auth] Erro no refresh:', err);
@@ -735,7 +756,7 @@ router.post('/switch-tenant', async (req, res) => {
             success: true,
             accessToken: newAccess,
             tokenType: 'Bearer',
-            expiresIn: Config.texto('JWT_ACCESS_TTL') || '2h',
+            expiresIn: ACCESS_TOKEN_TTL, // o mesmo valor do token assinado (antes dizia 2h para um token de 15 min)
             tenantId,
             tenantRole,
         });
