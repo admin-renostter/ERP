@@ -200,15 +200,17 @@
             viewTicket(currentDetailId); loadKpis(); renderTable();
         }
 
-        function changePriority(val) {
+        function changePriority(val, semTela) {
             db.update('tickets', currentDetailId, { priority: val });
             db.insert('comments', { ticketId: currentDetailId, authorId: session.userId, authorName: session.name, authorRole: session.role, text: `⚠️ Prioridade do chamado alterada para: ${val.toUpperCase()}. Prazos de SLA foram recalculados in loco.`, internal: true });
+            if (semTela) return; // vindo do botao Salvar: quem chamou mostra o aviso e relê a tela uma vez so
             toast('Prioridade e SLA atualizados!', '', 'success'); viewTicket(currentDetailId); renderTable();
         }
 
-        function changeCategory(val) {
+        function changeCategory(val, semTela) {
             db.update('tickets', currentDetailId, { category: val });
             db.insert('comments', { ticketId: currentDetailId, authorId: session.userId, authorName: session.name, authorRole: session.role, text: `🏷 Categoria do chamado alterada para: ${val.toUpperCase()}. Prazos de SLA foram recalculados.`, internal: true });
+            if (semTela) return;
             toast('Categoria e SLA atualizados!', '', 'success'); viewTicket(currentDetailId); renderTable();
         }
 
@@ -233,17 +235,70 @@
         }
 
         async function reassign() {
-            if (atribuindo) return;
+            if (atribuindo) return false;
             const ticketId = currentDetailId;
             const val = document.getElementById('assignSelect').value;
             const [uid, uname] = val.split('|');
             atribuindo = true;
             let nr;
             try { nr = await confirmarNrAntesDeAtribuir(uid); } finally { atribuindo = false; }
-            if (!nr.ok) { viewTicket(ticketId); return; }
+            if (!nr.ok) { viewTicket(ticketId); return false; }
             db.update('tickets', ticketId, { assignedTo: uid || null, assignedName: uname || null });
             registrarAtribuicaoNr(ticketId, uid, nr.justificativa);
             toast('Técnico atualizado', '', 'success'); renderTable();
+            return true;
+        }
+
+        // ─── Salvar alterações do chamado ───
+        // Status, prioridade, categoria e técnico só gravam quando o escritório clica em "Salvar"
+        // (antes cada seletor gravava sozinho ao ser trocado, sem chance de conferir).
+        let estadoChamado = null, salvandoChamado = false;
+
+        function lerCamposChamado() {
+            const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+            const atrib = v('assignSelect');
+            return { status: v('detailStatusSelect'), priority: v('detailPriority'), category: v('detailCategory'), tecnico: atrib === null ? null : (atrib.split('|')[0] || '') };
+        }
+        function camposAlterados() {
+            if (!estadoChamado) return [];
+            const agora = lerCamposChamado();
+            return ['status', 'priority', 'category', 'tecnico'].filter((k) => agora[k] !== null && agora[k] !== estadoChamado[k]);
+        }
+        function marcarAlterado() {
+            const b = document.getElementById('btnSalvarChamado'); if (!b) return;
+            const n = camposAlterados().length;
+            b.disabled = salvandoChamado || n === 0;
+            b.textContent = salvandoChamado ? 'Salvando…' : (n ? '💾 Salvar (' + n + ')' : '💾 Salvar');
+        }
+        function capturarEstadoChamado() { estadoChamado = lerCamposChamado(); marcarAlterado(); }
+
+        async function salvarAlteracoes() {
+            if (salvandoChamado) return;
+            const id = currentDetailId;
+            if (!db.find('tickets', id)) return;
+            const mudou = camposAlterados();
+            if (!mudou.length) { toast('Nada para salvar', 'Nenhum campo foi alterado.', 'info'); return; }
+            const novo = lerCamposChamado();
+            salvandoChamado = true; marcarAlterado();
+            let abortou = false; const falhas = [];
+            try {
+                // o técnico vem primeiro: pode pedir justificativa de NR vencida e, se o escritório cancelar, nada mais é gravado
+                if (mudou.includes('tecnico') && !(await reassign())) { abortou = true; }
+                if (!abortou && mudou.includes('priority')) changePriority(novo.priority, true);
+                if (!abortou && mudou.includes('category')) changeCategory(novo.category, true);
+                // o status vai por último: pode pedir data de peça ou baixa de estoque e o servidor pode recusar
+                if (!abortou && mudou.includes('status')) {
+                    await changeStatus();
+                    const atual = db.find('tickets', id);
+                    if (!atual || atual.status !== novo.status) falhas.push('status');
+                }
+            } finally {
+                salvandoChamado = false;
+                viewTicket(id); loadKpis(); renderTable();
+            }
+            if (abortou) toast('Nada foi salvo', 'A atribuição do técnico foi cancelada.', 'info');
+            else if (falhas.length) toast('Salvo em parte', 'Não foi possível alterar: ' + falhas.join(', ') + '. O restante foi salvo.', 'warning');
+            else toast('Alterações salvas', mudou.length + (mudou.length === 1 ? ' campo atualizado.' : ' campos atualizados.'), 'success');
         }
 
         function sendCSATRequest(id) {

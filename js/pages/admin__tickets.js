@@ -37,6 +37,8 @@
   def('openTimeLogModal', function () { return typeof openTimeLogModal !== 'undefined' ? openTimeLogModal : undefined; }, function (v) { openTimeLogModal = v; });
   def('openTransferModal', function () { return typeof openTransferModal !== 'undefined' ? openTransferModal : undefined; }, function (v) { openTransferModal = v; });
   def('p', function () { return typeof p !== 'undefined' ? p : undefined; }, function (v) { p = v; });
+  def('marcarAlterado', function () { return typeof marcarAlterado !== 'undefined' ? marcarAlterado : undefined; }, function (v) { marcarAlterado = v; });
+  def('salvarAlteracoes', function () { return typeof salvarAlteracoes !== 'undefined' ? salvarAlteracoes : undefined; }, function (v) { salvarAlteracoes = v; });
   def('reassign', function () { return typeof reassign !== 'undefined' ? reassign : undefined; }, function (v) { reassign = v; });
   def('rejectBatchPrompt', function () { return typeof rejectBatchPrompt !== 'undefined' ? rejectBatchPrompt : undefined; }, function (v) { rejectBatchPrompt = v; });
   def('renderAdminPartList', function () { return typeof renderAdminPartList !== 'undefined' ? renderAdminPartList : undefined; }, function (v) { renderAdminPartList = v; });
@@ -379,10 +381,10 @@
            <span style="font-size:0.85rem;font-weight:600;color:var(--text-secondary)">Total Previsto</span>
            <span id="detailTotalPrevisto" style="font-size:1.1rem;font-weight:700;color:var(--blue)">R$ 0,00</span>
         </div>
-        <div class="meta-item"><span class="meta-label">Prioridade</span><select id="detailPriority" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="changePriority(this.value)">
+        <div class="meta-item"><span class="meta-label">Prioridade</span><select id="detailPriority" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="marcarAlterado()">
             <option value="baixa" ${t.priority === 'baixa' ? 'selected' : ''}>🟢 Baixa</option><option value="media" ${t.priority === 'media' ? 'selected' : ''}>🔵 Média</option><option value="alta" ${t.priority === 'alta' ? 'selected' : ''}>🟡 Alta</option><option value="critica" ${t.priority === 'critica' ? 'selected' : ''}>🔴 Crítica</option>
           </select></div>
-        <div class="meta-item"><span class="meta-label">Categoria</span><select id="detailCategory" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="changeCategory(this.value)">
+        <div class="meta-item"><span class="meta-label">Categoria</span><select id="detailCategory" class="form-select" style="max-width:130px;padding:2px 6px;font-size:0.75rem" data-on-change="marcarAlterado()">
              <option value="corretiva" ${t.category === 'corretiva' ? 'selected' : ''}>Manutenção Corretiva</option><option value="preventiva" ${t.category === 'preventiva' ? 'selected' : ''}>Manutenção Preventiva</option><option value="instalacao" ${t.category === 'instalacao' ? 'selected' : ''}>Instalação</option><option value="higienizacao" ${t.category === 'higienizacao' ? 'selected' : ''}>Higienização</option><option value="gas" ${t.category === 'gas' ? 'selected' : ''}>Suspeita de falta de gás</option><option value="pmoc" ${t.category === 'pmoc' ? 'selected' : ''}>PMOC</option><option value="outros" ${t.category === 'outros' ? 'selected' : ''}>Outros</option>
         </select></div>
       </div>
@@ -408,14 +410,15 @@
         ${[['Contato', client.contato ? esc(client.contato) : '—'], ['Telefone', client.celular || client.telefone ? `<a href="tel:${(client.celular || client.telefone || '').replace(/\D/g, '')}" style="color:var(--blue)">${esc(client.celular || client.telefone)}</a>` : '—'], ['Contrato', badgeContractType(t.contractType)], ['SLA contratado', contract.slaH ? contract.slaH + 'h' : '—']].map(([l, v]) => `<div class="meta-item"><span class="meta-label">${l}</span><span class="meta-value">${v}</span></div>`).join('')}
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
-        <select class="form-select" id="assignSelect">
+        <select class="form-select" id="assignSelect" data-on-change="marcarAlterado()">
           <option value="">Sem atribuição</option>
           ${db.get('users').filter(u => ['tecnico', 'admin'].includes(u.role) && !u.deactivated).map(u => `<option value="${u.id}|${esc(u.name)}" ${t.assignedTo === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
         </select>
-        <button class="btn btn-ghost btn-sm" data-on-click="reassign()">Reatribuir Técnico</button>
       </div>
     </div>`;
             updateTotalPrevisto(t, parts);
+            // o que esta nos campos agora e o que esta gravado: o botao Salvar so acende quando algo mudar
+            if (typeof capturarEstadoChamado === 'function') capturarEstadoChamado();
             openModal('modalDetail');
             if (window.EsperaPecaUi) EsperaPecaUi.montarCartao(document.getElementById('detailPeca'), id, { podeAlterar: true });
             if (window.ReagendamentoUi) ReagendamentoUi.montarCartao(document.getElementById('detailReagendamento'), id, { papel: 'escritorio' });
