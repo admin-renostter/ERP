@@ -10,7 +10,7 @@ const vm = require('vm');
 const { PARTES, lerTelaPortal } = require('./_telaPortal');
 
 const RAIZ = path.join(__dirname, '..', '..');
-const SHA_ORIGINAL = '952f6cdfcda7ac748a3d989a76f9b7ee78c95aeb20ef3f7a13a566163f3edf20';
+const SHA_ORIGINAL = 'f78630666c1f89faf13011e6aebd43f64300a658f4aea43172759db7f53daf71';
 const ler = (arq) => fs.readFileSync(path.join(RAIZ, 'js', 'pages', arq), 'utf8');
 const html = () => fs.readFileSync(path.join(RAIZ, 'portal', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 

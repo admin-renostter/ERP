@@ -294,7 +294,15 @@ async function getTickets(portalUserId, { status = null, limit = 50 } = {}) {
                data_garantia_fim,
                CASE WHEN data_garantia_fim IS NOT NULL
                     THEN CAST((EXTRACT(EPOCH FROM CAST(NULLIF(CAST(data_garantia_fim AS TEXT), '') AS TIMESTAMP))/86400.0) - (EXTRACT(EPOCH FROM LOCALTIMESTAMP)/86400.0) AS INTEGER)
-                    ELSE NULL END as dias_garantia
+                    ELSE NULL END as dias_garantia,
+               CASE WHEN chamados.status = 'Aguardando Peça' THEN (
+                   SELECT TO_CHAR(e.retorno_previsto, 'YYYY-MM-DD') FROM chamado_espera_peca e
+                   WHERE e.chamado_id = chamados.id AND e.tenant_id = chamados.tenant_id AND e.encerrada_em IS NULL
+                   ORDER BY e.id DESC LIMIT 1) END as retorno_previsto,
+               CASE WHEN chamados.status = 'Aguardando Peça' THEN (
+                   SELECT e.peca FROM chamado_espera_peca e
+                   WHERE e.chamado_id = chamados.id AND e.tenant_id = chamados.tenant_id AND e.encerrada_em IS NULL
+                   ORDER BY e.id DESC LIMIT 1) END as peca_prevista
         FROM chamados
         WHERE cliente_id = ? AND COALESCE(deleted, 0) = 0
     `;
