@@ -110,7 +110,9 @@
             document.getElementById('detailTitle').textContent = t.title;
             document.getElementById('detailNum').textContent = `${t.num} · ${t.clientName}`;
             const sel = document.getElementById('detailStatusSelect');
-            sel.innerHTML = Object.entries(TICKET_STATUS).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${v.label}</option>`).join('');
+            // So oferece o que o servidor aceita a partir do status atual (ele continua conferindo na hora de gravar)
+            const permitidos = window.ChamadosApi && ChamadosApi.statusPermitidos ? ChamadosApi.statusPermitidos(t.status, session.role) : null;
+            sel.innerHTML = Object.entries(TICKET_STATUS).filter(([k]) => !permitidos || permitidos.includes(k)).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${v.label}</option>`).join('');
 
             const comments = db.findBy('comments', 'ticketId', id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
             const transfers = db.findBy('transfers', 'ticketId', id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));

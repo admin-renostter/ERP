@@ -235,9 +235,40 @@
             .catch(function () { return { ok: false }; });
     }
 
+    // Para que status o chamado pode ir, na linguagem da tela. Espelha a tabela TRANSICOES do servidor
+    // (cora-api/services/chamados/ciclo.js), que continua sendo quem decide: aqui so se deixa de oferecer o que ele recusaria.
+    // "Aguardando" e as duas aprovacoes sao o mesmo status "Aguardando Peça" no banco, por isso andam juntas.
+    var AGUARDA = ['aguardando', 'aguardando_aprovacao', 'aguardando_aprovacao_pecas'];
+    var TRANSICOES_TELA = {
+        aberto: ['andamento'].concat(AGUARDA, ['resolvido', 'cancelado']),
+        andamento: ['aberto'].concat(AGUARDA, ['resolvido', 'cancelado']),
+        aguardando: ['aberto', 'andamento', 'resolvido', 'cancelado'],
+        aguardando_aprovacao: ['aberto', 'andamento', 'resolvido', 'cancelado'],
+        aguardando_aprovacao_pecas: ['aberto', 'andamento', 'resolvido', 'cancelado'],
+        resolvido: ['andamento', 'fechado'],
+        fechado: [],
+        cancelado: ['aberto']
+    };
+    // Voltar um cancelado para aberto e decisao do escritorio, nao do tecnico (SO_ADMIN no servidor).
+    var SO_ESCRITORIO = { cancelado: { aberto: true } };
+
+    /**
+     * Status que o seletor da tela deve oferecer para um chamado: o atual (sempre) mais os permitidos pelo servidor.
+     * Devolve null quando nao conhece o status atual ou o papel, e a tela oferece todos como antes.
+     */
+    function statusPermitidos(statusAtual, papel) {
+        var lista = TRANSICOES_TELA[statusAtual];
+        if (!lista || !papel) return null;
+        var escritorio = papel === 'admin' || papel === 'superadmin';
+        var restritos = SO_ESCRITORIO[statusAtual] || {};
+        var out = [statusAtual];
+        lista.forEach(function (s) { if (escritorio || !restritos[s]) out.push(s); });
+        return out;
+    }
+
     function _limparCache() { cache = Object.create(null); }
 
-    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, historico: historico, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, trocarCliente: trocarCliente, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, _limparCache: _limparCache };
+    var api = { slaDe: slaDe, barraSla: barraSla, aplicarNaLista: aplicarNaLista, mudarStatus: mudarStatus, esperaPeca: esperaPeca, historico: historico, trocarRetornoPeca: trocarRetornoPeca, abrirRetorno: abrirRetorno, trocarCliente: trocarCliente, devolverPecasPendentes: devolverPecasPendentes, vistoSeguro: vistoSeguro, statusPermitidos: statusPermitidos, _limparCache: _limparCache };
     root.ChamadosApi = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

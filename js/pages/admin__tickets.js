@@ -189,7 +189,9 @@
             document.getElementById('detailTitle').textContent = t.title;
             document.getElementById('detailNum').textContent = `${t.num} · ${TICKET_STATUS[t.status]?.label || t.status}`;
             const sel = document.getElementById('detailStatusSelect');
-            sel.innerHTML = Object.entries(TICKET_STATUS).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${v.label}</option>`).join('');
+            // So oferece o que o servidor aceita a partir do status atual (ele continua conferindo na hora de gravar)
+            const permitidos = window.ChamadosApi && ChamadosApi.statusPermitidos ? ChamadosApi.statusPermitidos(t.status, session.role) : null;
+            sel.innerHTML = Object.entries(TICKET_STATUS).filter(([k]) => !permitidos || permitidos.includes(k)).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${v.label}</option>`).join('');
 
             // Show transfer button for admin/superadmin/tecnico
             document.getElementById('btnTransfer').style.display = ['admin', 'superadmin', 'tecnico'].includes(session.role) ? '' : 'none';
