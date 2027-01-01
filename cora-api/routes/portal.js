@@ -389,6 +389,27 @@ router.post('/reagendamentos/:pid/cancelar', portalAuthMiddleware, rotaReagendam
     return reagendamento().cancelar(db, ctx, { id: req.params.pid, motivo: b.motivo });
 }));
 
+// Fatura do chamado: o cliente ve, aprova ou recusa e escolhe como pagar (Pix, boleto ou cartao na pagina segura da operadora).
+// A regra fica em services/faturas/faturas.js, que so enxerga faturas do cliente logado.
+const faturas = () => require('../services/faturas/faturas');
+const rotaFatura = (fn) => asyncHandler(async (req, res) => {
+    try {
+        return res.json({ success: true, data: await fn(req, { ...ctxCliente(req), usuarioId: req.portalUser.id }) });
+    } catch (e) {
+        const s = e.status || 500;
+        if (s >= 500) console.error('[portal] fatura falhou:', e);
+        return res.status(s).json({ success: false, error: s >= 500 ? 'Não foi possível concluir agora. Tente de novo.' : e.message, code: s >= 500 ? undefined : e.code });
+    }
+});
+router.get('/faturas', portalAuthMiddleware, rotaFatura((req, ctx) => faturas().doCliente(db, ctx)));
+router.get('/faturas/:id', portalAuthMiddleware, rotaFatura((req, ctx) => faturas().obterDoCliente(db, ctx, req.params.id)));
+router.post('/faturas/:id/aprovar', portalAuthMiddleware, rotaFatura((req, ctx) => faturas().aprovar(db, ctx, req.params.id)));
+router.post('/faturas/:id/recusar', portalAuthMiddleware, rotaFatura((req, ctx) => faturas().recusar(db, ctx, req.params.id, (req.body || {}).motivo)));
+router.post('/faturas/:id/pagar', portalAuthMiddleware, rotaFatura((req, ctx) => {
+    const b = req.body || {};
+    return faturas().pagar(db, ctx, req.params.id, { forma: b.forma, parcelas: b.parcelas });
+}));
+
 router.post('/tickets', portalAuthMiddleware, validate(schemas.portalTicket), asyncHandler(async (req, res) => {
     const { titulo, descricao, categoria, prioridade, equipamento_id } = req.body;
     const result = await PortalService.createTicket(req.portalUser.id, {
