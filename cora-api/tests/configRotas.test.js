@@ -187,8 +187,10 @@ const conta = (src, trecho) => src.split(trecho).length - 1;
 test('rotas: cada expressao antiga virou a leitura equivalente, com o padrao de cada ponto no codigo', () => {
     const auth = ler('routes/auth.js');
     assert.equal(conta(auth, "parseInt(Config.texto('BCRYPT_ROUNDS'), 10)"), 2);
-    assert.equal(conta(auth, "Config.texto('JWT_ACCESS_TTL') || '2h'"), 4);
-    assert.equal(conta(auth, "Config.texto('JWT_ACCESS_TTL') || '15m'"), 1, 'o renovar token usa 15m, o login 2h');
+    // a validade informada ao navegador e a do token assinado (ACCESS_TOKEN_TTL, padrao 15m): antes o login e o refresh diziam 2h
+    assert.equal(conta(auth, "Config.texto('JWT_ACCESS_TTL') || '2h'"), 0, 'nao informar 2h para um token de 15 min');
+    assert.equal(conta(auth, 'expiresIn: ACCESS_TOKEN_TTL'), 4);
+    assert.equal(conta(auth, "Config.texto('JWT_ACCESS_TTL') || '15m'"), 1, 'o logout usa o mesmo padrao de 15m');
     assert.equal(conta(auth, "Config.texto('FORGOT_TOKEN_TTL') || '1h'"), 1);
 
     const modelos = ler('routes/contract-templates.js');

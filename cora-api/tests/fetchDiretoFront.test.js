@@ -11,7 +11,7 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 
 // arquivo (relativo a raiz, com /) -> quantos fetch( ele tem e o motivo de nao usar o Http
 const PERMITIDOS = {
-    'js/http.js': { n: 1, motivo: 'e a propria camada: ela chama o fetch do navegador (root.fetch)' },
+    'js/http.js': { n: 2, motivo: 'e a propria camada: o fetch do navegador (root.fetch) e a renovacao da sessao com o refresh token' },
     'js/auth.js': {
         n: 3,
         motivo: 'login, troca de senha do primeiro acesso e logout rodam antes/fora da sessao: um 401 de senha errada nao pode redirecionar para o login, '
