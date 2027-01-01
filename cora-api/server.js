@@ -492,6 +492,7 @@ app.use('/api/nps', require('./routes/nps').equipe);
 app.use('/api/colecoes', require('./routes/colecoes')); // Onda 1: dados que eram só do navegador
 app.use('/api/chamados', require('./routes/chamadosCiclo')); // Fase 3.2: ciclo do chamado no servidor (status, transferencia, historico)
 app.use('/api/estoque', require('./routes/estoque')); // Fase 3.1: regras do estoque no servidor (saldo nunca negativo, historico, papel)
+app.use('/api/fatura-chamado', require('./routes/faturaChamado')); // fatura do chamado: proposta do técnico, aprovação e pagamento pelo cliente
 app.use('/api/pmoc-visitas', require('./routes/pmoc-visitas')); // Onda 2: checklist PMOC, relatório e ART
 app.use('/api/contratos', require('./routes/contratos-esteira'));
 app.use('/api/contratos', contratosRouter);

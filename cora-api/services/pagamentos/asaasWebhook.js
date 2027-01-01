@@ -96,6 +96,9 @@ async function processar(db, body = {}) {
     await require('../financeiro/recebiveis').sincronizarCobranca(db, cob.id);
 
     if (novo === 'PAID' && cob.status !== 'PAID') {
+        // fatura do chamado ligada a esta cobranca fica paga (o portal e o chamado passam a mostrar "Paga")
+        try { await require('../faturas/faturas').marcarPagaPorCobranca(db, cob.id); }
+        catch (e) { console.warn('[asaas-webhook] marcar fatura paga:', e.message); }
         const forma = { BOLETO: 'boleto', PIX: 'Pix', CREDIT_CARD: 'cartão', DEBIT_CARD: 'débito' }[ev.billingType] || ev.billingType || '';
         // o historico do contrato (pagamento_recebido) e de quem escuta pagamento.confirmado (services/ouvintes.js)
         await Eventos.publicar(db, 'pagamento.confirmado', { cobrancaId: cob.id, contratoId: cob.contract_id || null, valor: Number(cob.valor), vencimento: iso(cob.data_vencimento), forma, gateway: 'Asaas', em: new Date().toISOString() });

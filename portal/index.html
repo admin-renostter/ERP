@@ -355,6 +355,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
     </div>
 
     <div class="tab-content" id="tab-bills">
+      <div id="faturasChamado" hidden></div>
       <div class="section">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <h2 style="margin:0">Minhas Cobranças</h2>
@@ -562,6 +563,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
   </div>
 </div>
 
+<!-- FATURA DO CHAMADO: aprovar/recusar e escolher como pagar (clicar fora não fecha: só os botões) -->
+<div class="modal-overlay" id="faturaModal" role="dialog" aria-modal="true" aria-labelledby="faturaTitulo">
+  <div class="modal" style="max-width:640px">
+    <h3 id="faturaTitulo">Fatura</h3>
+    <div id="faturaCorpo"></div>
+    <div class="error" id="faturaErro" style="display:none;margin-top:12px;background:rgba(239,68,68,.1);color:var(--red);padding:10px 14px;border-radius:8px;font-size:.85rem"></div>
+    <div class="modal-footer" id="faturaRodape"></div>
+  </div>
+</div>
+
 <div class="notification" id="notification"></div>
 
 <script src="../js/http.js?v=20270101"></script>
@@ -571,6 +582,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 <script src="../js/pages/portal__index-assinatura.js?v=20270102"></script>
 <script src="../js/pages/portal-alteracoes.js?v=20261230"></script>
 <script src="../js/pages/portal-pmoc.js?v=20261230"></script>
+<script src="../js/pages/portal-faturas.js?v=20270103"></script>
     <script src="../js/olho-senha.js"></script>
 </body>
 </html>

@@ -10,6 +10,7 @@
   def('loadGatewayLogs', function () { return typeof loadGatewayLogs !== 'undefined' ? loadGatewayLogs : undefined; }, function (v) { loadGatewayLogs = v; });
   def('loadLogsFull', function () { return typeof loadLogsFull !== 'undefined' ? loadLogsFull : undefined; }, function (v) { loadLogsFull = v; });
   def('openAmbienteModal', function () { return typeof openAmbienteModal !== 'undefined' ? openAmbienteModal : undefined; }, function (v) { openAmbienteModal = v; });
+  def('mostrarOperadora', function () { return typeof mostrarOperadora !== 'undefined' ? mostrarOperadora : undefined; }, function (v) { mostrarOperadora = v; });
   def('openProviderWizard', function () { return typeof openProviderWizard !== 'undefined' ? openProviderWizard : undefined; }, function (v) { openProviderWizard = v; });
   def('openUploadCertModal', function () { return typeof openUploadCertModal !== 'undefined' ? openUploadCertModal : undefined; }, function (v) { openUploadCertModal = v; });
   def('openWebhookConfigModal', function () { return typeof openWebhookConfigModal !== 'undefined' ? openWebhookConfigModal : undefined; }, function (v) { openWebhookConfigModal = v; });
@@ -31,7 +32,9 @@
             { id: 'itau', name: 'Itaú', icon: '🏛️', desc: 'Banking Itaú — boletos registrados, PIX', supported: true },
             { id: 'bradesco', name: 'Bradesco', icon: '🟡', desc: 'API Bradesco — boletos + Cobrança Direta', supported: false },
             { id: 'santander', name: 'Santander', icon: '🔴', desc: 'API Santander — boletos + PIX', supported: false },
-            { id: 'mercado_pago', name: 'Mercado Pago', icon: '💙', desc: 'Checkout + QR PIX dinâmico', supported: false },
+            { id: 'mercado_pago', name: 'Mercado Pago', icon: '💙', desc: 'Checkout com Pix, boleto e cartão (fatura do cliente)', supported: false, pronta: true },
+            { id: 'picpay', name: 'PicPay', icon: '💚', desc: 'Carteira PicPay e Pix (fatura do cliente)', supported: false, pronta: true },
+            { id: 'payoneer', name: 'Payoneer', icon: '🟧', desc: 'Cobrança internacional no cartão (fatura do cliente)', supported: false, pronta: true },
             { id: 'pix_direto', name: 'PIX Direto (BACEN)', icon: '⚡', desc: 'Cobrança direta sem intermediário', supported: false },
             { id: 'stripe', name: 'Stripe', icon: '💜', desc: 'Cartão de crédito + PIX (internacional)', supported: false }
         ];
@@ -305,12 +308,13 @@
         function renderProviderTiles() {
             const el = document.getElementById('providerTiles');
             el.innerHTML = providerList.map(p => `
-                <div class="provider-tile ${p.supported ? '' : 'disabled'}" data-on-click="${p.supported ? `openProviderWizard('${p.id}')` : ''}">
+                <div class="provider-tile ${p.supported || p.pronta ? '' : 'disabled'}" data-on-click="${p.supported ? `openProviderWizard('${p.id}')` : p.pronta ? `mostrarOperadora('${p.id}')` : ''}">
                     <div style="font-size:1.6rem;margin-bottom:8px">${p.icon}</div>
                     <div style="font-weight:600;font-size:0.9rem;margin-bottom:4px">${esc(p.name)}</div>
                     <div style="font-size:0.75rem;color:var(--text-secondary);line-height:1.35">${esc(p.desc)}</div>
                     ${p.supported
                         ? '<div style="margin-top:10px;font-size:0.7rem;color:var(--blue);font-weight:600">Pronto para configurar →</div>'
+                        : p.pronta ? '<div style="margin-top:10px;font-size:0.7rem;color:var(--blue);font-weight:600">Configuração pronta · ver campos →</div>'
                         : '<div style="margin-top:10px;font-size:0.7rem;color:var(--text-muted)">🚧 Em breve</div>'}
                 </div>
             `).join('');
@@ -320,6 +324,20 @@
             const p = providerList.find(x => x.id === providerId);
             if (!p) return;
             toast('Wizard de provider', `Para configurar ${p.name}, abra uma issue ou entre em contato com o admin — driver ainda não implementado nesta release.`, 'info');
+        }
+
+        // Operadoras da fatura do cliente: o catálogo (formas, campos de credencial e webhook) vem do servidor.
+        // Mercado Pago, PicPay e Payoneer já têm a configuração definida; falta só o adaptador de cada uma.
+        async function mostrarOperadora(id) {
+            try {
+                const json = await Http.get('/api/fatura-chamado/operadoras');
+                const o = (json.data || []).find(x => x.id === id);
+                if (!o) { toast('Operadora', 'Operadora não encontrada no catálogo.', 'error'); return; }
+                const campos = o.credenciais.map(c => '• ' + c.rotulo + (c.segredo ? ' (secreto)' : '')).join('\n');
+                toast(o.nome + ': configuração pronta',
+                    'Formas: ' + o.formas.join(', ') + (o.parcelasMax > 1 ? ' (cartão em até ' + o.parcelasMax + 'x)' : '') + '\nCampos: \n' + campos
+                    + '\nAviso de pagamento: ' + location.origin + o.webhook + '\nFalta só ligar o adaptador; a fatura e o portal já estão prontos.', 'info');
+            } catch (e) { toast('Operadora', e.message || 'Não foi possível carregar o catálogo.', 'error'); }
         }
 
         // ─── Init ───
