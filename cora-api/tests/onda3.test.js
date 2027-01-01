@@ -116,10 +116,13 @@ T('mensagens: WhatsApp só autorizado, fila com template, repetição não reenv
     assert.deepEqual([falha.status, falha.erro], ['erro', 'Template não aprovado']);
 });
 
+// O painel conta o mes no fuso de Sao Paulo; CURRENT_DATE do Postgres e UTC. Entre 21h e meia-noite em Brasilia (ou no
+// ultimo dia do mes em UTC) os dois caem em meses diferentes e o teste falhava so nessa janela. Aqui a data e a de Brasilia.
+const HOJE_BR = "(NOW() AT TIME ZONE 'America/Sao_Paulo')::date";
 T('painel executivo: MRR, churn do mês, margem do contrato com peças e horas', async () => {
     await db.dbRun(`INSERT INTO fin_contas (tipo, descricao, cliente_id, valor_inicial, data_vencimento, data_pagamento, status, tenant_id, origem, contrato_id, valor_pago)
-        VALUES ('receber', 'Mensalidade', 'c1', 1000, CURRENT_DATE, CURRENT_DATE, 'pago', '${TN}', 'cobranca', 'CT-A', 990)`);
-    await db.dbRun(`INSERT INTO fin_fluxo_caixa (tipo, categoria, descricao, valor, data, data_realizado, status, tenant_id) VALUES ('entrada', 'fcat_cob', 'Mensalidade', 990, CURRENT_DATE, CURRENT_DATE, 'realizado', '${TN}')`);
+        VALUES ('receber', 'Mensalidade', 'c1', 1000, ${HOJE_BR}, ${HOJE_BR}, 'pago', '${TN}', 'cobranca', 'CT-A', 990)`);
+    await db.dbRun(`INSERT INTO fin_fluxo_caixa (tipo, categoria, descricao, valor, data, data_realizado, status, tenant_id) VALUES ('entrada', 'fcat_cob', 'Mensalidade', 990, ${HOJE_BR}, ${HOJE_BR}, 'realizado', '${TN}')`);
     await db.dbRun(`INSERT INTO erp_colecoes (tenant_id, colecao, id, dados) VALUES
         ('${TN}', 'inventory', 'p_cap', '{"id":"p_cap","costPrice":40}'),
         ('${TN}', 'stock_movements', 'sm_x1', '{"id":"sm_x1","type":"saida","quantity":2,"productId":"p_cap","ticketId":"ch1"}')`);
